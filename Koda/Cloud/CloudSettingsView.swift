@@ -38,18 +38,10 @@ struct CloudSettingsView: View {
             }
         }
         .sheet(isPresented: $isJoining) {
-            JoinSheet { code, server in
-                isJoining = false
-                let p = CloudPairing(role: .join, cloud: cloud)
-                pairing = p
-                p.startJoining(code: code, server: server)
-            } scanned: { link in
-                isJoining = false
-                let p = CloudPairing(role: .join, cloud: cloud)
-                pairing = p
-                p.startJoining(link: link)
-            }
-            .appEnvironment(app)
+            // Joining and its pairing share one sheet: presenting a second while the first
+            // goes away can be refused.
+            JoinSheet()
+                .appEnvironment(app)
         }
     }
 
@@ -197,17 +189,36 @@ struct RecoveryWordsView: View {
     }
 }
 
-/// Typing the code another device shows.
+/// Joining an account: scanning or typing the code another device shows, then the pairing.
 private struct JoinSheet: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
     @State private var code = ""
     @State private var server = ""
     @State private var isScanning = false
-    let join: (String, String) -> Void
-    let scanned: (String) -> Void
+    @State private var pairing: CloudPairing?
 
     var body: some View {
+        if let pairing {
+            PairingSheet(pairing: pairing) { dismiss() }
+        } else {
+            form
+        }
+    }
+
+    private func join(_ code: String, _ server: String) {
+        let p = CloudPairing(role: .join, cloud: app.cloud)
+        p.startJoining(code: code, server: server)
+        pairing = p
+    }
+
+    private func scanned(_ link: String) {
+        let p = CloudPairing(role: .join, cloud: app.cloud)
+        p.startJoining(link: link)
+        pairing = p
+    }
+
+    private var form: some View {
         NavigationStack {
             Form {
                 #if os(iOS)

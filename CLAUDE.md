@@ -77,7 +77,7 @@ KodaWidgets/         widget sources, built twice: KodaWidgets (iPhone, ivors.Kod
 KodaShare/           share extension (ivors.Koda.Share, iPhone only: `platformFilter = ios` on its embed and dependency): ShareViewController
 CloudFFI/            the Koda Cloud client's header + module map (include/), build-client.sh; lib/ is built, not committed
 Koda-iOS.entitlements  the app group, put on the .ipa's bundles by CI's ad-hoc signature (not a project build setting)
-docs/                mac.md (Mac decisions and scars), lastfm.md
+docs/                mac.md (Mac decisions and scars), lastfm.md, cloud.md (Koda Cloud: done and next)
 Packaging/           make-dmg.sh (CI's Mac .dmg: Finder lays out the install window on dmg-background.tiff through AppleScript,
                      disk icon = AppIcon.icns), dmg-background.swift (draws the TIFF, 1× + 2×; rerun and commit after changing it)
 Koda-Info.plist      extra Info.plist keys: URL scheme koda://, background audio, Live Activities, permission strings

@@ -306,6 +306,74 @@ public final class Library {
         save()
     }
 
+    // MARK: Koda Cloud
+
+    /// A like or save another of the listener's devices made, through Koda Cloud. Saved, and
+    /// not told to `onChange`: it was the listener's own change, already made elsewhere.
+    public func applySynced(liked song: Song, _ isLiked: Bool) {
+        let index = liked.firstIndex { $0.id == song.id }
+        switch (isLiked, index) {
+        case (true, nil): liked.insert(song, at: 0)
+        case (true, let index?): liked[index] = song
+        case (false, let index?): liked.remove(at: index)
+        case (false, nil): return
+        }
+        save()
+    }
+
+    public func applySynced(album: AlbumSummary, saved: Bool, at date: Date = Date()) {
+        if setSynced(album, saved, in: &albums) {
+            savedDates[Self.savedKey(album: album.id)] = saved ? date : nil
+        }
+        save()
+    }
+
+    public func applySynced(playlist: PlaylistSummary, saved: Bool, at date: Date = Date()) {
+        if setSynced(playlist, saved, in: &playlists) {
+            savedDates[Self.savedKey(playlist: playlist.id)] = saved ? date : nil
+        }
+        save()
+    }
+
+    public func applySynced(artist: ArtistSummary, saved: Bool) {
+        setSynced(artist, saved, in: &artists)
+        save()
+    }
+
+    /// Returns whether the item came or went (not merely refreshed).
+    @discardableResult
+    private func setSynced<T: Identifiable>(_ item: T, _ saved: Bool, in list: inout [T]) -> Bool {
+        let index = list.firstIndex { $0.id == item.id }
+        switch (saved, index) {
+        case (true, nil): list.insert(item, at: 0); return true
+        case (true, let index?): list[index] = item; return false
+        case (false, let index?): list.remove(at: index); return true
+        case (false, nil): return false
+        }
+    }
+
+    /// A playlist of the listener's own as another device last wrote it; its photo stays as
+    /// this device has it (photos don't travel yet).
+    public func applySynced(userPlaylist id: UUID, name: String, summary: String?, songs: [Song], created: Date) {
+        if let index = userPlaylists.firstIndex(where: { $0.id == id }) {
+            userPlaylists[index].name = name
+            userPlaylists[index].summary = summary
+            userPlaylists[index].songs = Self.unique(songs)
+            userPlaylists[index].modified = Date()
+        } else {
+            var playlist = UserPlaylist(id: id, name: name, songs: Self.unique(songs), created: created)
+            playlist.summary = summary
+            userPlaylists.insert(playlist, at: 0)
+        }
+        save()
+    }
+
+    /// A playlist another device deleted.
+    public func applySyncedDelete(userPlaylist id: UUID) {
+        guard userPlaylist(id) != nil else { return }
+        deletePlaylist(id)
+    }
+
     /// Remove what the account no longer holds, after `mergeAccount`, when the listener chose to
     /// mirror the account: likes and saves undone on another device go here too.
     public func dropMissing(liked keep: Set<String>?, albums keepAlbums: Set<String>?, playlists keepPlaylists: Set<String>?, artists keepArtists: Set<String>?) {

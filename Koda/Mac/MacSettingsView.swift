@@ -5,13 +5,14 @@ import UniformTypeIdentifiers
 
 /// A part of the Mac's Settings window.
 enum MacSettingsPane: String, CaseIterable, Identifiable {
-    case profile, playback, lyrics, appearance, lastFM, discord, privacy, storage, backup, about
+    case profile, cloud, playback, lyrics, appearance, lastFM, discord, privacy, storage, backup, about
 
     var id: Self { self }
 
     var title: String {
         switch self {
         case .profile: "Profiles"
+        case .cloud: "Koda Cloud"
         case .playback: "Playback"
         case .lyrics: "Lyrics"
         case .appearance: "Appearance"
@@ -27,6 +28,7 @@ enum MacSettingsPane: String, CaseIterable, Identifiable {
     var systemImage: String {
         switch self {
         case .profile: "person.crop.circle.fill"
+        case .cloud: "cloud.fill"
         case .playback: "play.fill"
         case .lyrics: "quote.bubble.fill"
         case .appearance: "circle.lefthalf.filled"
@@ -42,6 +44,7 @@ enum MacSettingsPane: String, CaseIterable, Identifiable {
     var tint: Color {
         switch self {
         case .profile: .accentColor
+        case .cloud: .cyan
         case .playback: .indigo
         case .lyrics: .purple
         case .appearance: .blue
@@ -73,9 +76,14 @@ struct MacSettingsView: View {
         TabView(selection: $pane) {
             ForEach(MacSettingsPane.allCases) { item in
                 Tab(item.title, systemImage: item.systemImage, value: item) {
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 22) { paneContent(item) }
-                            .padding(24)
+                    if item == .cloud {
+                        // A grouped Form scrolls by itself.
+                        CloudSettingsView()
+                    } else {
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: 22) { paneContent(item) }
+                                .padding(24)
+                        }
                     }
                 }
             }
@@ -137,6 +145,7 @@ struct MacSettingsView: View {
     private func paneContent(_ pane: MacSettingsPane) -> some View {
         switch pane {
         case .profile: MacProfilePane()
+        case .cloud: CloudSettingsView()
         case .playback: MacPlaybackPane()
         case .lyrics: MacLyricsPane()
         case .appearance: MacAppearancePane()

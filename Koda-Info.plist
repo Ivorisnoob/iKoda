@@ -13,6 +13,8 @@
 			</array>
 		</dict>
 	</array>
+	<key>NSCameraUsageDescription</key>
+	<string>Koda uses the camera to scan the code another of your devices shows when you add this one to Koda Cloud.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Koda listens only while you search by voice.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>

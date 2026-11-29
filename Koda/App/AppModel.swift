@@ -29,6 +29,8 @@ final class AppModel {
     let videos: VideoPlayback
     /// The playing song on Discord; the Mac only, where the Discord app takes it from Koda directly.
     let discord: DiscordPresence?
+    /// Koda Cloud: the active profile's library in step with its other devices (Koda/Cloud).
+    let cloud: CloudService
 
     var isNowPlayingPresented = false
     /// A song list is selecting (iPhone): the mini player steps away with the tab bar, as
@@ -131,6 +133,7 @@ final class AppModel {
         roster = ProfileRoster(root: directory, legacyName: UserDefaults.standard.string(forKey: "koda.profile.name"))
         profilePhotos = ProfilePhotos(roster: roster)
         library = Library(directory: roster.folder(for: roster.activeID))
+        cloud = CloudService(library: library)
         home = HomeModel(profile: roster.activeID)
         sleepTimer = SleepTimer(player: player)
         let settings = settings
@@ -201,6 +204,7 @@ final class AppModel {
             return await LockScreenAnimatedArt.artwork(for: song, app: self)
         }
         connectAccounts()
+        cloud.open(profile: roster.activeID, folder: roster.folder(for: roster.activeID))
         Task { [weak self, motionArtwork] in
             let known = await motionArtwork.knownAlbumCovers()
             self?.albumMotion.merge(known) { found, _ in found }
@@ -233,6 +237,7 @@ final class AppModel {
         library.open(directory: roster.folder(for: id))
         home = HomeModel(profile: id)
         roster.setActive(id)
+        cloud.open(profile: id, folder: roster.folder(for: id))
         moveSession(from: leaving, to: profile)
     }
 
@@ -240,10 +245,14 @@ final class AppModel {
     func deleteProfile(_ id: UUID) {
         guard let profile = roster.profile(id) else { return }
         var next: KodaProfile?
+        if id == roster.activeID { cloud.leave() } else {
+            CloudKeyStore(profile: id, folder: roster.folder(for: id)).delete()
+        }
         let deleted = roster.delete(id) { nextID in
             library.open(directory: roster.folder(for: nextID))
             home = HomeModel(profile: nextID)
             next = roster.profile(nextID)
+            cloud.open(profile: nextID, folder: roster.folder(for: nextID))
         }
         guard deleted else { return }
         forgetVideoState()
@@ -419,6 +428,7 @@ final class AppModel {
     func saveState() {
         player.persistQueueNow()
         library.flush()
+        cloud.save()
         downloads.store.flush()
         if Platform.isMac { UserDefaults.standard.set(player.volume, forKey: "volume") }
     }

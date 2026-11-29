@@ -15,6 +15,20 @@ struct SettingsView: View {
         NavigationStack {
             Form {
                 Section {
+                    NavigationLink {
+                        CloudSettingsView()
+                    } label: {
+                        LabeledContent {
+                            Text(app.cloud.hasAccount ? "On" : "Off")
+                        } label: {
+                            SettingLabel("Koda Cloud", systemImage: "cloud.fill", tint: .cyan)
+                        }
+                    }
+                } footer: {
+                    Text("Your library on every device, end-to-end encrypted.")
+                }
+
+                Section {
                     Toggle(isOn: $player.autoplay) {
                         SettingLabel("Autoplay", systemImage: "infinity", tint: .indigo)
                     }

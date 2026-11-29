@@ -45,6 +45,7 @@ struct KodaApp: App {
             if phase == .active {
                 model.lastFM.syncSoon()
                 model.accountsBecameActive()
+                model.cloud.becameActive()
             }
         }
 

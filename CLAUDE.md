@@ -63,7 +63,8 @@ Koda/                the app target
                      SongSelection (SongSelectionBar: multi-select, iPhone)
   Images/            ArtworkView, ImagePipeline (downsampled, memory + 300 MB URLCache on disk), Palette
   Cloud/             Koda Cloud: CloudCore (the Rust client through its C ABI; CloudHTTP; CloudKeyStore), CloudService
-                     (the profile's account, sync), CloudPairing (adding/joining a device), CloudSettingsView, CloudQR
+                     (the profile's account, sync), CloudPairing (adding/joining a device), CloudSettingsView, CloudViews (mark, hero, code cells,
+                     digits, outcome, recovery words: plain values only, so they render in previews), CloudQR
   Intents/           KodaIntents (App Intents + App Shortcuts + Spotlight, iPhone and Mac),
                      SiriSchemas (iOS 27 audio schemas for the new Siri; only built with the iOS 27 SDK, iPhone only)
 Shared/              compiled into the app AND the widget extensions: PlaybackIntents (PlayLikedSongs, TogglePlayback, NextSong, PreviousSong,

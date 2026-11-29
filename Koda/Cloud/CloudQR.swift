@@ -17,9 +17,10 @@ struct PairingQRCode: View {
                 .interpolation(.none)
                 .resizable()
                 .scaledToFit()
-                .padding(14)
-                .background(.white, in: .rect(cornerRadius: 20))
-                .frame(width: 210, height: 210)
+                .padding(16)
+                .background(.white, in: .rect(cornerRadius: 24, style: .continuous))
+                .shadow(color: .black.opacity(0.1), radius: 16, y: 6)
+                .frame(width: 216, height: 216)
                 .accessibilityLabel("Pairing QR code")
         }
     }

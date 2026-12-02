@@ -203,7 +203,7 @@ The optimized .ipa and .dmg come only from CI; never ship or test a local Debug 
    mv "$tmp"/Koda-[0-9a-f]*/Koda.ipa ~/Downloads/Koda-$sha.ipa # iPhone, unsigned
    rm -r "$tmp"
    ```
-   Tell the person the folder path.
+   Tell the person the folder path. On the Windows PC download only the .ipa (there's no Mac there to open the .dmg).
 5. Install:
    - **iPhone:** with **AltServer's "Sideload .ipa"** on the PC.
    - **Mac:** open the .dmg, drag Koda to Applications (replace the old one). It's ad-hoc signed and not notarized, so the first launch needs System Settings → Privacy & Security → **Open Anyway**.

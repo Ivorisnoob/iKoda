@@ -444,7 +444,7 @@ nonisolated final class PairingField: @unchecked Sendable {
         if plan.formation == .done { drawBloom(in: &context, layout, e: e, dark: dark) }
 
         let card = cardPresence(t)
-        let palette = Palette(dark: dark, deep: card)
+        let palette = PairingPalette(dark: dark, deep: card)
         if card > 0 {
             drawCard(in: &context, layout, presence: card, t: t, dark: dark)
             context.drawLayer { layer in
@@ -460,7 +460,7 @@ nonisolated final class PairingField: @unchecked Sendable {
     }
 
     /// The squares, gathered into one path per look so a thousand of them cost a few fills.
-    private func drawSquares(in context: inout GraphicsContext, _ layout: Layout, t: Double, palette: Palette) {
+    private func drawSquares(in context: inout GraphicsContext, _ layout: Layout, t: Double, palette: PairingPalette) {
         var paths: [Int: Path] = [:]
         func add(_ pose: PairingPose) {
             guard pose.alpha > 0.01, pose.size > 0.3 else { return }
@@ -525,7 +525,7 @@ nonisolated final class PairingField: @unchecked Sendable {
     }
 
     /// The code's three corner squares: each ring draws itself, then its centre lands.
-    private func drawFinders(in context: inout GraphicsContext, _ layout: Layout, presence: Double, t: Double, palette: Palette) {
+    private func drawFinders(in context: inout GraphicsContext, _ layout: Layout, presence: Double, t: Double, palette: PairingPalette) {
         let m = layout.module
         let middle = Double(qrSide - 1) / 2
         let corners = [SIMD2(3.0, 3.0), SIMD2(Double(qrSide) - 4, 3), SIMD2(3, Double(qrSide) - 4)]
@@ -584,14 +584,14 @@ nonisolated final class PairingField: @unchecked Sendable {
         let rise = e < 0.7 ? Self.smooth(e / 0.7) : exp(-(e - 0.7) * 1.5)
         let alpha = (dark ? 0.3 : 0.22) * rise + 0.08 * Self.smooth(min(1, e / 1.5))
         let reach = layout.radius * 1.7
-        let lime = Palette.lime(dark: dark).0
+        let lime = PairingPalette.lime(dark: dark).0
         context.fill(Path(ellipseIn: CGRect(x: -reach, y: -reach, width: 2 * reach, height: 2 * reach)),
                      with: .radialGradient(Gradient(colors: [lime.opacity(alpha), lime.opacity(0)]),
                                            center: .zero, startRadius: 0, endRadius: reach))
     }
 
     /// One ring of light leaving the circle as the checkmark lands.
-    private func drawRingOfLight(in context: inout GraphicsContext, _ layout: Layout, e: Double, palette: Palette) {
+    private func drawRingOfLight(in context: inout GraphicsContext, _ layout: Layout, e: Double, palette: PairingPalette) {
         let q = (e - 0.85) / 1.1
         guard q > 0, q < 1 else { return }
         let eased = 1 - pow(1 - q, 3)
@@ -613,7 +613,7 @@ nonisolated final class PairingField: @unchecked Sendable {
 
 /// Koda Cloud's colours for the squares: its blue, deeper on the QR code's white card (it must
 /// read as dark to a camera), lime when it worked, orange for a problem, grey for what's lost.
-nonisolated private struct Palette {
+nonisolated private struct PairingPalette {
     nonisolated struct RGB {
         var r, g, b: Double
         func mixed(_ other: RGB, _ t: Double) -> RGB {

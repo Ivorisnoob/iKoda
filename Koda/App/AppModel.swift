@@ -134,6 +134,7 @@ final class AppModel {
         profilePhotos = ProfilePhotos(roster: roster)
         library = Library(directory: roster.folder(for: roster.activeID))
         cloud = CloudService(library: library)
+        cloud.profileName = { [roster] in roster.active.name }
         home = HomeModel(profile: roster.activeID)
         sleepTimer = SleepTimer(player: player)
         let settings = settings
@@ -164,8 +165,11 @@ final class AppModel {
         videos.pauseMusic = { [player] in
             if player.wantsToPlay { player.togglePlayPause(from: "a video starting") }
         }
-        player.onListened = { [library] song, seconds in
-            if settings.savesListeningHistory { library.addListening(seconds, to: song) }
+        player.onListened = { [library, cloud] song, seconds in
+            if settings.savesListeningHistory {
+                library.addListening(seconds, to: song)
+                cloud.heard(seconds, of: song)
+            }
         }
         player.isUnwanted = { [library] song in library.isHidden(song) }
         let lastFM = LastFM(directory: directory)

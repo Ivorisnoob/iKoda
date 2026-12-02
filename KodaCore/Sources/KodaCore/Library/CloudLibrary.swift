@@ -106,6 +106,58 @@ public enum CloudLibrary {
         return (key, value)
     }
 
+    // MARK: Snapshots
+
+    /// One key of a snapshot: its newest change and that change's clock.
+    public struct SnapshotItem: Equatable, Sendable {
+        public var key: String
+        public var value: Data?
+        public var version: Version
+
+        public init(key: String, value: Data?, version: Version) {
+            self.key = key
+            self.value = value
+            self.version = version
+        }
+    }
+
+    /// A snapshot's body (collections.md, "Snapshots"): `{"items": [{"k", "v", "c"}, …]}`,
+    /// in key order by UTF-8 bytes, each key once.
+    public static func snapshot(_ items: [SnapshotItem]) -> Data {
+        let sorted = items.sorted { $0.key.utf8.lexicographicallyPrecedes($1.key.utf8) }
+        var json = Data(#"{"items":["#.utf8)
+        for (i, item) in sorted.enumerated() {
+            if i > 0 { json.append(Data(",".utf8)) }
+            json.append(Data(#"{"c":["#.utf8))
+            json.append(Data("\(item.version.ms),\(item.version.count),".utf8))
+            json.append(encode(item.version.device))
+            json.append(Data(#"],"k":"#.utf8))
+            json.append(encode(item.key))
+            json.append(Data(#","v":"#.utf8))
+            json.append(item.value ?? Data("null".utf8))
+            json.append(Data("}".utf8))
+        }
+        json.append(Data("]}".utf8))
+        return json
+    }
+
+    /// A snapshot's items read back; an item that can't be read is skipped, as a change would be.
+    public static func readSnapshot(_ body: Data) -> [SnapshotItem]? {
+        guard let object = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any],
+              let items = object["items"] as? [[String: Any]] else { return nil }
+        return items.compactMap { item in
+            guard let key = item["k"] as? String, let clock = item["c"] as? [Any], clock.count == 3,
+                  let ms = CloudHistory.int(clock[0]), let count = CloudHistory.int(clock[1]),
+                  count >= 0, count <= Int64(UInt32.max), let device = clock[2] as? String else { return nil }
+            var value: Data?
+            if let v = item["v"], !(v is NSNull) {
+                guard let data = try? JSONSerialization.data(withJSONObject: v, options: [.withoutEscapingSlashes]) else { return nil }
+                value = data
+            }
+            return SnapshotItem(key: key, value: value, version: Version(ms: ms, count: UInt32(count), device: device))
+        }
+    }
+
     /// Merges a change another device made: applied when it is newer than what this device
     /// knows of the key, then remembered. Returns whether the library changed.
     @MainActor
@@ -207,4 +259,14 @@ public struct CloudMirror: Codable, Sendable, Equatable {
     }
 
     public var isEmpty: Bool { values.isEmpty && versions.isEmpty }
+
+    /// Every key of `collection` this device has written or merged, removals included, with
+    /// its newest change: a snapshot's items.
+    public func snapshotItems(of collection: String) -> [CloudLibrary.SnapshotItem] {
+        let prefix = "\(collection)|"
+        return versions.compactMap { id, version in
+            guard id.hasPrefix(prefix) else { return nil }
+            return CloudLibrary.SnapshotItem(key: String(id.dropFirst(prefix.count)), value: values[id], version: version)
+        }
+    }
 }

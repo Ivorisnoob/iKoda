@@ -192,6 +192,8 @@ final class CloudPairing {
                 guard let handle = (account["account"] as? NSNumber)?.uint64Value else { continue }
                 newAccount = handle
                 let session = try await cloud.session(for: handle, origin: http.origin)
+                // The chain and then the key updates of links after the one adding this device,
+                // so it can join an account whose keys moved while it paired (keys.md).
                 try await cloud.fetchChain(account: handle, origin: http.origin, token: session)
                 try await self.handle(try CloudCore.call("pair.chain_fetched", ["pair": pair, "now_ms": CloudCore.nowMs]))
             case "install":
@@ -201,6 +203,9 @@ final class CloudPairing {
                 try await self.handle(try CloudCore.call("pair.installed", ["pair": pair, "now_ms": CloudCore.nowMs]))
                 phase = .done
                 closePair()
+                // Holding the account's keys now, it can seal its own name into the chain.
+                let cloud = cloud
+                Task { await cloud.nameThisDevice() }
             case "done":
                 phase = .done
                 cloud.refreshInfo()

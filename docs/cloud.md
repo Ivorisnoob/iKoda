@@ -10,16 +10,24 @@ Where the app's side of Koda Cloud stands and what comes next. The protocol, the
 - Checked live: two devices in the Debug Mac app created, paired and synced both ways through the app's code against a test server. Not yet checked on an iPhone.
 - Pairing's look (2 December 2026): one animated field of squares for every step (`PairingField.swift`: galaxy, QR code, dot-matrix digits, working ring, checkmark or fall), split-flap code, mesh backdrop, a viewfinder that closes on the scanned code. Tried on the iPhone against a test server behind a Cloudflare quick tunnel, and approved. More polish later; the recovery words and the cloud mark's syncing animation are the ideas not built yet.
 
+## Done (2 December 2026)
+
+Built and compiled in the Debug Mac app; not yet tried against a server or on an iPhone.
+
+- **Removing a device**: swipe or context menu on another device in the list, with a confirmation. It writes a removal link and a new epoch; the removed device's next sync is refused and it can only leave.
+- **History**: every play and how long it was heard, and clearing history or removing one play, sync through the `history` collection (`CloudHistory`, tested in `CloudHistoryTests`).
+- **Device names**: each device names itself (the Mac's name; on iPhone the profile's name and the model), and any can be renamed from the list. The list shows each device's platform and when it was added.
+- **Recovery**: Settings → Koda Cloud → Recover With Words. Twenty-four cells, each checked against the word list as it is typed, with completions and paste; then the pairing field shows the work. The account moves to a new epoch afterwards, so a lost device reads nothing new.
+- **Snapshots**: written when the client says one is due, restored on a device's first sync.
+- **The account**: Replace Recovery Words and Delete Koda Cloud Account, both behind a confirmation.
+
+Needs koda-cloud with `snapshot.created` and `recovery.word_list` in the client (koda-cloud PR #2): merge that first, since CI builds the client from koda-cloud `main`.
+
 ## Next
 
-In the order of koda-cloud's roadmap, the app's part of each:
-
-1. **Removing a device**: a Remove action on other devices in the list (swipe and context menu), once the client has key updates. A device that was added but never confirmed (pairing's `unconfirmed_device`) shows there to remove.
-2. **History**: map `Library.history` (`PlayEvent`, its id as the play id) and clearing history into the `history` collection; snapshots come with it.
-3. **Device names**: name this device after joining (the device's model and the profile's name, sealed by the client) and show names in the list instead of This iPhone / Another Device.
-4. **Recovery**: Settings → Koda Cloud → Recover With Words, for a device that lost every other.
-5. **More collections**: Suggest Less (`blocklist`), taste setup, video progress, searches, some settings, the profile's YouTube account names.
-6. **Playlist photos**, once the client has blobs.
+1. **Try it**: two devices against a test server: remove, rename, recover on a third, history both ways.
+2. **More collections**: Suggest Less (`blocklist`), taste setup, video progress, searches, some settings, the profile's YouTube account names. Held back for now.
+3. **Playlist photos**, once the client has blobs.
 
 ## Testing on another machine
 

@@ -51,6 +51,10 @@ public final class Library {
     /// for sending them to a signed-in account.
     @ObservationIgnored public var onChange: ((LibraryChange) -> Void)?
 
+    /// Told when the listener removes plays from the history, so Koda Cloud can clear them on
+    /// their other devices too. Plays dropped for age (`historyLimit`) aren't told.
+    @ObservationIgnored public var onHistoryRemoved: ((HistoryRemoval) -> Void)?
+
     /// The folder the library is read from and written to; nil keeps it in memory only.
     public private(set) var directory: URL?
     private var file: URL? { directory?.appending(path: "library.json") }
@@ -139,6 +143,7 @@ public final class Library {
         videoProgress = [:]
         save()
         saveHistory()
+        onHistoryRemoved?(.all(through: Date()))
     }
 
     /// Forget one play. A song with no play left in the history leaves Recently Played too.
@@ -149,12 +154,14 @@ public final class Library {
 
     public func removeFromHistory(_ id: PlayEvent.ID) {
         guard let index = history.firstIndex(where: { $0.id == id }) else { return }
-        let songId = history.remove(at: index).song.id
+        let event = history.remove(at: index)
+        let songId = event.song.id
         if !history.contains(where: { $0.song.id == songId }) {
             recent.removeAll { $0.id == songId }
             save()
         }
         saveHistory()
+        onHistoryRemoved?(.play(song: songId, at: event.date))
     }
 
     /// Forget play counts and listening time; history and likes stay.
@@ -372,6 +379,64 @@ public final class Library {
     public func applySyncedDelete(userPlaylist id: UUID) {
         guard userPlaylist(id) != nil else { return }
         deletePlaylist(id)
+    }
+
+    /// Plays another of the listener's devices made: into the history in date order (one
+    /// already here, the same song at the same millisecond, is left alone), and into the
+    /// stats and Recently Played as an imported play is.
+    public func applySynced(plays: [SyncedPlay], calendar: Calendar = .current) {
+        var known = Set(history.map { PlayKey(song: $0.song.id, date: $0.date) })
+        var fresh: [SyncedPlay] = []
+        for play in plays where known.insert(PlayKey(song: play.song.id, date: play.date)).inserted {
+            fresh.append(play)
+        }
+        guard !fresh.isEmpty else { return }
+        for play in fresh {
+            var stats = songStats[play.song.id] ?? SongStats(song: play.song, firstPlayed: play.date)
+            stats.plays += 1
+            stats.seconds += play.heard
+            stats.firstPlayed = min(stats.firstPlayed, play.date)
+            stats.lastPlayed = max(stats.lastPlayed, play.date)
+            songStats[play.song.id] = stats
+            if play.heard > 0 { dailyListening[Self.dayKey(play.date, calendar: calendar), default: 0] += play.heard }
+        }
+        let events = history + fresh.map { PlayEvent(song: $0.song, date: $0.date) }
+        history = Array(events.sorted { $0.date > $1.date }.prefix(Self.historyLimit))
+
+        // Recently played, newest first: each song where it was last played on any device.
+        var lastPlayed: [String: (Song, Date)] = [:]
+        for song in recent { lastPlayed[song.id] = (song, songStats[song.id]?.lastPlayed ?? .distantPast) }
+        for play in fresh where (lastPlayed[play.song.id]?.1 ?? .distantPast) <= play.date {
+            lastPlayed[play.song.id] = (lastPlayed[play.song.id]?.0 ?? play.song, play.date)
+        }
+        recent = lastPlayed.values.sorted { $0.1 > $1.1 }.prefix(Self.recentLimit).map(\.0)
+        save()
+        saveHistory()
+    }
+
+    /// A clear another device made: the plays from `from` to `to` go, or only `song`'s, and a
+    /// song with no play left leaves Recently Played, as removing it here would.
+    public func applySyncedClear(from: Date, to: Date, song: String?) {
+        let covered = history.filter { $0.date >= from && $0.date <= to && (song == nil || $0.song.id == song) }
+        guard !covered.isEmpty else { return }
+        let gone = Set(covered.map(\.id))
+        history.removeAll { gone.contains($0.id) }
+        let left = Set(history.map(\.song.id))
+        let emptied = Set(covered.map(\.song.id)).subtracting(left)
+        if !emptied.isEmpty {
+            recent.removeAll { emptied.contains($0.id) }
+            save()
+        }
+        saveHistory()
+    }
+
+    private struct PlayKey: Hashable {
+        let song: String
+        let ms: Int64
+        init(song: String, date: Date) {
+            self.song = song
+            ms = Int64((date.timeIntervalSince1970 * 1000).rounded())
+        }
     }
 
     /// Remove what the account no longer holds, after `mergeAccount`, when the listener chose to
@@ -841,6 +906,26 @@ public enum LibraryChange: Codable, Hashable, Sendable {
         switch self {
         case .liked(_, let on), .album(_, let on), .playlist(_, let on), .artist(_, let on): on
         }
+    }
+}
+
+/// Plays the listener removed from the history: every one up to a time, or one play.
+public enum HistoryRemoval: Hashable, Sendable {
+    case all(through: Date)
+    case play(song: String, at: Date)
+}
+
+/// A play another device made, as Koda Cloud brings it.
+public struct SyncedPlay: Hashable, Sendable {
+    public var song: Song
+    public var date: Date
+    /// Seconds it was heard; 0 when the device that played it didn't say.
+    public var heard: TimeInterval
+
+    public init(song: Song, date: Date, heard: TimeInterval) {
+        self.song = song
+        self.date = date
+        self.heard = heard
     }
 }
 

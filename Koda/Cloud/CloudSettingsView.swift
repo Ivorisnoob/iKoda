@@ -363,39 +363,129 @@ private struct JoinSheet: View {
 }
 
 #if os(iOS)
-/// The camera over the whole screen, a hint in glass at its foot, as the system's scanners look.
+/// The camera over the whole screen, a hint in glass at its foot. Koda's own viewfinder hunts
+/// around the middle; when the code is read it closes on the code's real corners and turns
+/// lime, and the pairing starts a moment later, so the catch is seen.
 private struct ScanCodeView: View {
     let found: (String) -> Void
     let cancel: () -> Void
+    @State private var caught: [CGPoint]?
 
     var body: some View {
-        PairingScanner(found: found)
-            .ignoresSafeArea()
-            .overlay(alignment: .topLeading) {
-                Button(action: cancel) {
-                    Image(systemName: "xmark")
-                        .font(.body.weight(.semibold))
-                        .frame(width: 44, height: 44)
+        ZStack {
+            PairingScanner { link, corners in
+                guard caught == nil else { return }
+                withAnimation(.spring(duration: 0.45, bounce: 0.28)) { caught = corners }
+                Task {
+                    try? await Task.sleep(for: .milliseconds(650))
+                    found(link)
                 }
-                .buttonStyle(.glass)
-                .buttonBorderShape(.circle)
-                .padding()
-                .accessibilityLabel("Cancel")
             }
-            .overlay(alignment: .bottom) {
-                Label("Point at the code on your other device", systemImage: "qrcode")
-                    .font(.subheadline.weight(.medium))
-                    .padding(.horizontal, 18)
-                    .padding(.vertical, 12)
-                    .glassEffect(.regular, in: .capsule)
-                    .padding(.bottom, 40)
+            .ignoresSafeArea()
+            ScanReticle(caught: caught)
+        }
+        .sensoryFeedback(.success, trigger: caught != nil)
+        .overlay(alignment: .topLeading) {
+            Button(action: cancel) {
+                Image(systemName: "xmark")
+                    .font(.body.weight(.semibold))
+                    .frame(width: 44, height: 44)
             }
+            .buttonStyle(.glass)
+            .buttonBorderShape(.circle)
+            .padding()
+            .accessibilityLabel("Cancel")
+        }
+        .overlay(alignment: .bottom) {
+            Label(caught == nil ? "Point at the code on your other device" : "Got It",
+                  systemImage: caught == nil ? "qrcode" : "checkmark")
+                .font(.subheadline.weight(.medium))
+                .contentTransition(.symbolEffect(.replace))
+                .padding(.horizontal, 18)
+                .padding(.vertical, 12)
+                .glassEffect(.regular, in: .capsule)
+                .padding(.bottom, 40)
+                .animation(.smooth, value: caught != nil)
+        }
+    }
+}
+
+/// Four corners around where the code should be: they breathe and drift while looking, then
+/// spring onto the code that was read.
+private struct ScanReticle: View {
+    /// The code's corners, in window coordinates.
+    let caught: [CGPoint]?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private static let lime = Color(red: 0.61, green: 0.91, blue: 0.25)
+
+    var body: some View {
+        GeometryReader { proxy in
+            let origin = proxy.frame(in: .global).origin
+            TimelineView(.animation(paused: caught != nil || reduceMotion)) { timeline in
+                let rect = frame(in: proxy.size, origin: origin, at: timeline.date.timeIntervalSinceReferenceDate)
+                ZStack {
+                    RoundedRectangle(cornerRadius: 20, style: .continuous)
+                        .fill(Self.lime.opacity(caught == nil ? 0 : 0.2))
+                        .frame(width: rect.width, height: rect.height)
+                        .position(x: rect.midX, y: rect.midY)
+                    ReticleCorners(rect: rect)
+                        .stroke(caught == nil ? Color.white : Self.lime,
+                                style: StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round))
+                        .shadow(color: .black.opacity(0.35), radius: 6)
+                }
+            }
+        }
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    private func frame(in size: CGSize, origin: CGPoint, at t: Double) -> CGRect {
+        if let caught, !caught.isEmpty {
+            let xs = caught.map { $0.x - origin.x }, ys = caught.map { $0.y - origin.y }
+            return CGRect(x: xs.min()!, y: ys.min()!, width: xs.max()! - xs.min()!, height: ys.max()! - ys.min()!)
+                .insetBy(dx: -14, dy: -14)
+        }
+        let breathe = reduceMotion ? 1 : 1 + 0.035 * sin(t * 2.2)
+        let side = min(size.width, size.height) * 0.62 * breathe
+        let drift = reduceMotion ? CGSize.zero : CGSize(width: 7 * sin(t * 0.9), height: 6 * sin(t * 1.3 + 1))
+        return CGRect(x: (size.width - side) / 2 + drift.width, y: size.height * 0.44 - side / 2 + drift.height,
+                      width: side, height: side)
+    }
+}
+
+nonisolated private struct ReticleCorners: Shape {
+    var rect: CGRect
+
+    var animatableData: AnimatablePair<AnimatablePair<CGFloat, CGFloat>, AnimatablePair<CGFloat, CGFloat>> {
+        get { AnimatablePair(AnimatablePair(rect.minX, rect.minY), AnimatablePair(rect.width, rect.height)) }
+        set { rect = CGRect(x: newValue.first.first, y: newValue.first.second, width: newValue.second.first, height: newValue.second.second) }
+    }
+
+    func path(in _: CGRect) -> Path {
+        var path = Path()
+        let length = min(rect.width, rect.height) * 0.22
+        let radius = min(16, length * 0.6)
+        // Each corner: along one edge, round the corner, along the other.
+        let corners: [(CGPoint, CGFloat, CGFloat)] = [
+            (CGPoint(x: rect.minX, y: rect.minY), 1, 1), (CGPoint(x: rect.maxX, y: rect.minY), -1, 1),
+            (CGPoint(x: rect.maxX, y: rect.maxY), -1, -1), (CGPoint(x: rect.minX, y: rect.maxY), 1, -1),
+        ]
+        for (corner, dx, dy) in corners {
+            path.move(to: CGPoint(x: corner.x, y: corner.y + dy * length))
+            path.addArc(tangent1End: corner, tangent2End: CGPoint(x: corner.x + dx * length, y: corner.y), radius: radius)
+            path.addLine(to: CGPoint(x: corner.x + dx * length, y: corner.y))
+        }
+        return path
     }
 }
 #endif
 
-/// One pairing attempt on screen: the code, the digits to compare, the outcome. Each step
-/// gives way to the next with a soft blur, or a fade with Reduce Motion.
+/// One pairing attempt on screen. The picture is one field of squares that never leaves: it
+/// gathers while connecting, builds the QR code, swirls into the six digits, spins while the
+/// account is handed over and ends as a checkmark (`PairingFieldView`). The words above and
+/// under it give way to each step's with a soft blur, or a fade with Reduce Motion.
 private struct PairingSheet: View {
     let pairing: CloudPairing
     let close: () -> Void
@@ -417,18 +507,107 @@ private struct PairingSheet: View {
         if case .waiting = pairing.phase { true } else { false }
     }
 
+    private var adding: Bool { pairing.role == .addDevice }
+
+    private var formation: PairingFormation {
+        switch pairing.phase {
+        case .starting: .gathering
+        case .showingCode(_, let link): PairingQR(link: link).map(PairingFormation.code) ?? .gathering
+        case .comparing(let digits): .digits(digits, confirmed: false)
+        case .waiting(let digits): .digits(digits, confirmed: true)
+        case .finishing: .working
+        case .done: .done
+        case .failed: .failed
+        }
+    }
+
+    private var title: String {
+        switch pairing.phase {
+        case .starting: "Connecting"
+        case .showingCode: "Add a Device"
+        case .comparing, .waiting: "Do the Numbers Match?"
+        case .finishing: adding ? "Adding the Device" : "Joining"
+        case .done: adding ? "Device Added" : "You're In"
+        case .failed: "Couldn't Pair"
+        }
+    }
+
+    private var message: String {
+        switch pairing.phase {
+        case .starting: adding ? "Getting a code ready for the new device." : "Reaching your other device."
+        case .showingCode: "On the new device, open Settings → Koda Cloud → Join From Another Device, and scan this code."
+        case .comparing: "Check that the other device shows the same six digits. This makes sure no one else is joining."
+        case .waiting: "Waiting for the other device to confirm."
+        case .finishing: adding ? "Sending it your account's keys, encrypted end to end." : "Checking the account and setting up this device."
+        case .done: adding ? "Its library joins yours, and they stay the same from now on." : "Your library is syncing with your other devices."
+        case .failed(let reason): reason
+        }
+    }
+
+    /// What VoiceOver hears for the picture.
+    private var pictureLabel: String {
+        switch pairing.phase {
+        case .showingCode: "Pairing QR code"
+        case .comparing(let digits), .waiting(let digits): "Pairing number \(digits.map(String.init).joined(separator: " "))"
+        case .done: "Done"
+        default: ""
+        }
+    }
+
+    private var mood: PairingBackdrop.Mood {
+        switch step {
+        case 4: .lime
+        case 5: .gray
+        default: .blue
+        }
+    }
+
+    private var stepTransition: AnyTransition {
+        reduceMotion ? .opacity : AnyTransition(.blurReplace)
+    }
+
     var body: some View {
         NavigationStack {
-            VStack {
-                Spacer(minLength: 0)
-                content
-                    .id(step)
-                    .transition(reduceMotion ? AnyTransition.opacity : AnyTransition(.blurReplace))
+            VStack(spacing: 0) {
+                Spacer(minLength: 4)
+                Text(title)
+                    .font(.title2.bold())
+                    .multilineTextAlignment(.center)
                     .padding(.horizontal, 28)
-                Spacer(minLength: 0)
+                    .id("title \(step)")
+                    .transition(stepTransition)
+                PairingFieldView(formation: formation)
+                    .frame(maxWidth: 380, minHeight: 230, maxHeight: 300)
+                    .accessibilityElement()
+                    .accessibilityLabel(pictureLabel)
+                    .accessibilityHidden(pictureLabel.isEmpty)
+                Text(message)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .contentTransition(.opacity)
+                    .animation(.smooth, value: isWaiting)
+                    .padding(.horizontal, 28)
+                    .id("message \(step)")
+                    .transition(stepTransition)
+                if case .showingCode(let code, _) = pairing.phase {
+                    VStack(spacing: 10) {
+                        Text("Or type").font(.footnote).foregroundStyle(.secondary)
+                        PairingCodeView(code: code)
+                        HStack(spacing: 8) {
+                            WaitingSquares()
+                            Text("Waiting for the other device").font(.footnote).foregroundStyle(.secondary)
+                        }
+                        .padding(.top, 6)
+                    }
+                    .padding(.top, 18)
+                    .transition(stepTransition)
+                }
+                Spacer(minLength: 4)
             }
             .frame(maxWidth: .infinity)
             .animation(reduceMotion ? .easeInOut(duration: 0.2) : .smooth(duration: 0.45), value: step)
+            .background { PairingBackdrop(mood: mood).ignoresSafeArea() }
             .safeAreaInset(edge: .bottom) {
                 actions
                     .padding(.horizontal, 24)
@@ -442,64 +621,11 @@ private struct PairingSheet: View {
                 }
             }
         }
-        .frame(minWidth: Platform.isMac ? 440 : nil, minHeight: Platform.isMac ? 540 : nil)
+        .frame(minWidth: Platform.isMac ? 460 : nil, minHeight: Platform.isMac ? 640 : nil)
         .interactiveDismissDisabled(!pairing.isFinished)
+        .sensoryFeedback(.impact(flexibility: .soft), trigger: step) { _, new in new == 2 }
         .sensoryFeedback(.success, trigger: step == 4)
         .sensoryFeedback(.error, trigger: step == 5)
-    }
-
-    @ViewBuilder private var content: some View {
-        switch pairing.phase {
-        case .starting:
-            VStack(spacing: 16) {
-                ProgressView().controlSize(.large)
-                Text("Connecting…").foregroundStyle(.secondary)
-            }
-        case .showingCode(let code, let link):
-            VStack(spacing: 22) {
-                VStack(spacing: 8) {
-                    Text("Add a Device").font(.title2.bold())
-                    Text("On the new device, open Settings → Koda Cloud → Join, and scan this code.")
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                }
-                PairingQRCode(link: link)
-                VStack(spacing: 10) {
-                    Text("Or type").font(.footnote).foregroundStyle(.secondary)
-                    PairingCodeView(code: code)
-                }
-                HStack(spacing: 8) {
-                    ProgressView().controlSize(.small)
-                    Text("Waiting for the other device").font(.footnote).foregroundStyle(.secondary)
-                }
-            }
-        case .comparing(let digits), .waiting(let digits):
-            VStack(spacing: 18) {
-                Image(systemName: "lock.shield.fill")
-                    .font(.system(size: 40))
-                    .foregroundStyle(.tint)
-                Text("Do the Numbers Match?").font(.title2.bold())
-                PairingDigits(digits: digits, dimmed: isWaiting)
-                    .padding(.vertical, 6)
-                    .animation(.smooth, value: isWaiting)
-                Text(isWaiting ? "Waiting for the other device to confirm." : "Check that the other device shows the same six digits. This makes sure no one else is joining.")
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .contentTransition(.opacity)
-                    .animation(.smooth, value: isWaiting)
-            }
-        case .finishing:
-            VStack(spacing: 16) {
-                ProgressView().controlSize(.large)
-                Text(pairing.role == .addDevice ? "Adding the device…" : "Joining…").foregroundStyle(.secondary)
-            }
-        case .done:
-            CloudOutcome(symbol: "checkmark.circle.fill", tint: .green,
-                         title: pairing.role == .addDevice ? "Device Added" : "You're In",
-                         message: pairing.role == .addDevice ? "Its library joins yours, and they stay the same from now on." : "Your library is syncing with your other devices.")
-        case .failed(let reason):
-            CloudOutcome(symbol: "exclamationmark.triangle.fill", tint: .orange, title: "Couldn't Pair", message: reason)
-        }
     }
 
     @ViewBuilder private var actions: some View {

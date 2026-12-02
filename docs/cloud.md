@@ -8,6 +8,7 @@ Where the app's side of Koda Cloud stands and what comes next. The protocol, the
 - Sync of `likes` (liked songs, saved albums, playlists, artists) and `playlists` (the listener's own, without photos): `CloudLibrary` in KodaCore, tested in `CloudLibraryTests`; last-writer-wins by each op's clock.
 - The Rust client linked through `CloudFFI/`; CI builds it from koda-cloud `main` and fails if the app was built without it.
 - Checked live: two devices in the Debug Mac app created, paired and synced both ways through the app's code against a test server. Not yet checked on an iPhone.
+- Pairing's look (2 December 2026): one animated field of squares for every step (`PairingField.swift`: galaxy, QR code, dot-matrix digits, working ring, checkmark or fall), split-flap code, mesh backdrop, a viewfinder that closes on the scanned code. Tried on the iPhone against a test server behind a Cloudflare quick tunnel, and approved. More polish later; the recovery words and the cloud mark's syncing animation are the ideas not built yet.
 
 ## Next
 

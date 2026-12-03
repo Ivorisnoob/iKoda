@@ -590,17 +590,20 @@ struct RecapSummaryGrid: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
-            HStack(spacing: 16) {
-                ArtworkView(artwork: recap.topSongs.first?.song.artwork, size: RecapStory.Size.summary, cornerRadius: 10)
-                    .shadow(color: .black.opacity(0.3), radius: 14, y: 8)
-                if let artist = recap.topArtists.first {
-                    ArtworkView(artwork: artistPhoto ?? artist.topSongs.first?.artwork, size: RecapStory.Size.summary, circle: true)
-                        .shadow(color: .black.opacity(0.3), radius: 14, y: 8)
-                }
-            }
+            // Each picture heads its own list, so the artist's circle stands over Top Artists
+            // rather than beside the cover.
             HStack(alignment: .top, spacing: 16) {
-                column("Top Songs", recap.topSongs.prefix(5).map(\.song.title))
-                column("Top Artists", recap.topArtists.prefix(5).map(\.name))
+                column("Top Songs", recap.topSongs.prefix(5).map(\.song.title)) {
+                    ArtworkView(artwork: recap.topSongs.first?.song.artwork, size: RecapStory.Size.summary, cornerRadius: 10)
+                }
+                column("Top Artists", recap.topArtists.prefix(5).map(\.name)) {
+                    if let artist = recap.topArtists.first {
+                        ArtworkView(artwork: artistPhoto ?? artist.topSongs.first?.artwork, size: RecapStory.Size.summary, circle: true)
+                    } else {
+                        // Keeps both headings level.
+                        Color.clear.frame(width: RecapStory.Size.summary, height: RecapStory.Size.summary)
+                    }
+                }
             }
             if showsNumbers {
                 HStack(alignment: .top, spacing: 16) {
@@ -611,16 +614,20 @@ struct RecapSummaryGrid: View {
         }
     }
 
-    private func column(_ title: String, _ names: [String]) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title)
-                .font(.scaled(.footnote).weight(.semibold))
-                .textCase(.uppercase)
-                .foregroundStyle(.white.opacity(0.7))
-            ForEach(Array(names.enumerated()), id: \.offset) { index, name in
-                Text("\(index + 1)  \(name)")
-                    .font(.scaled(.subheadline).weight(.semibold))
-                    .lineLimit(1)
+    private func column(_ title: String, _ names: [String], @ViewBuilder picture: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: 22) {
+            picture()
+                .shadow(color: .black.opacity(0.3), radius: 14, y: 8)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title)
+                    .font(.scaled(.footnote).weight(.semibold))
+                    .textCase(.uppercase)
+                    .foregroundStyle(.white.opacity(0.7))
+                ForEach(Array(names.enumerated()), id: \.offset) { index, name in
+                    Text("\(index + 1)  \(name)")
+                        .font(.scaled(.subheadline).weight(.semibold))
+                        .lineLimit(1)
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

@@ -148,17 +148,19 @@ struct RecapStoryView: View {
             Spacer()
             if card == .closing {
                 GlassEffectContainer(spacing: 12) {
+                    // Half the width wasn't enough for "Play Top Songs" on one line, so Share
+                    // is a circle like the buttons at the top and Play takes the rest.
                     HStack(spacing: 12) {
-                        Button {
-                            sharing = true
-                        } label: {
-                            Label("Share", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity)
-                        }
                         Button {
                             playTopSongs()
                         } label: {
-                            Label("Play Top Songs", systemImage: "play.fill").frame(maxWidth: .infinity)
+                            Label("Play Top Songs", systemImage: "play.fill")
+                                .lineLimit(1)
+                                .frame(maxWidth: .infinity)
                         }
+                        Button("Share", systemImage: "square.and.arrow.up") { sharing = true }
+                            .labelStyle(.iconOnly)
+                            .buttonBorderShape(.circle)
                     }
                     .font(.scaled(.body).weight(.semibold))
                     .buttonStyle(.glass)

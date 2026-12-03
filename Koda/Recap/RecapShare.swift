@@ -150,15 +150,18 @@ struct RecapShareCard: View {
                         .minimumScaleFactor(0.7)
                 }
                 if !square { Spacer(minLength: 0) }
-                HStack(spacing: 12) {
-                    picture(recap.topSongs.first?.song.artwork, size: square ? 86 : 132, circle: false)
-                    if let artist = recap.topArtists.first {
-                        picture(artistPhoto ?? artist.topSongs.first?.artwork, size: square ? 86 : 132, circle: true)
-                    }
-                }
+                // Each picture heads its own list, as on the story's last card.
                 HStack(alignment: .top, spacing: 14) {
-                    column("Top Songs", recap.topSongs.prefix(square ? 3 : 5).map(\.song.title))
-                    column("Top Artists", recap.topArtists.prefix(square ? 3 : 5).map(\.name))
+                    column("Top Songs", recap.topSongs.prefix(square ? 3 : 5).map(\.song.title), square: square) {
+                        picture(recap.topSongs.first?.song.artwork, size: square ? 86 : 132, circle: false)
+                    }
+                    column("Top Artists", recap.topArtists.prefix(square ? 3 : 5).map(\.name), square: square) {
+                        if let artist = recap.topArtists.first {
+                            picture(artistPhoto ?? artist.topSongs.first?.artwork, size: square ? 86 : 132, circle: true)
+                        } else {
+                            Color.clear.frame(width: square ? 86 : 132, height: square ? 86 : 132)
+                        }
+                    }
                 }
                 if showsNumbers {
                     HStack(alignment: .top, spacing: 14) {
@@ -196,16 +199,19 @@ struct RecapShareCard: View {
             .shadow(color: .black.opacity(0.3), radius: 10, y: 6)
     }
 
-    private func column(_ title: String, _ names: [String]) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(title)
-                .font(.system(size: 10, weight: .semibold))
-                .textCase(.uppercase)
-                .opacity(0.7)
-            ForEach(Array(names.enumerated()), id: \.offset) { index, name in
-                Text("\(index + 1)  \(name)")
-                    .font(.system(size: 13, weight: .semibold))
-                    .lineLimit(1)
+    private func column(_ title: String, _ names: [String], square: Bool, @ViewBuilder picture: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: square ? 12 : 18) {
+            picture()
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                    .font(.system(size: 10, weight: .semibold))
+                    .textCase(.uppercase)
+                    .opacity(0.7)
+                ForEach(Array(names.enumerated()), id: \.offset) { index, name in
+                    Text("\(index + 1)  \(name)")
+                        .font(.system(size: 13, weight: .semibold))
+                        .lineLimit(1)
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

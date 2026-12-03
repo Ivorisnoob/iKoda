@@ -1,4 +1,3 @@
-import Charts
 import KodaCore
 import SwiftUI
 
@@ -122,57 +121,5 @@ struct RecapCalendarGrid: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(days.filter { $0.plays > 0 }.count) of \(days.count) days with listening")
-    }
-}
-
-/// Two songs' plays as they added up, day by day, and the day one overtook the other.
-struct RecapRaceChart: View {
-    let race: RecapRace
-    var tint: Color = .primary
-    var shown = true
-
-    private struct Point: Identifiable {
-        let song: String
-        let day: Int
-        let plays: Int
-        var id: String { "\(song)-\(day)" }
-    }
-
-    private var points: [Point] {
-        // Series by id: two versions of a song can share a title.
-        let leader = race.leaderSoFar.enumerated().map { Point(song: race.leader.song.id, day: $0.offset, plays: $0.element) }
-        let passed = race.passedSoFar.enumerated().map { Point(song: race.passed.song.id, day: $0.offset, plays: $0.element) }
-        return leader + passed
-    }
-
-    var body: some View {
-        Chart {
-            ForEach(points) { point in
-                LineMark(x: .value("Day", point.day), y: .value("Plays", point.plays))
-                    .foregroundStyle(by: .value("Song", point.song))
-                    .interpolationMethod(.monotone)
-                    .lineStyle(StrokeStyle(lineWidth: 4, lineCap: .round, lineJoin: .round))
-            }
-            RuleMark(x: .value("Overtaken", race.day))
-                .foregroundStyle(tint.opacity(0.4))
-                .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4]))
-        }
-        .chartForegroundStyleScale([race.leader.song.id: tint, race.passed.song.id: tint.opacity(0.35)])
-        .chartLegend(.hidden)
-        .chartXAxis(.hidden)
-        .chartYAxis {
-            AxisMarks(position: .trailing, values: .automatic(desiredCount: 3)) { _ in
-                AxisValueLabel().foregroundStyle(tint.opacity(0.6))
-            }
-        }
-        .mask {
-            // Drawn from the left as the card appears.
-            GeometryReader { proxy in
-                Rectangle().frame(width: shown ? proxy.size.width : 0)
-            }
-        }
-        .animation(.smooth(duration: 1.8).delay(0.3), value: shown)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(race.leader.song.title) overtook \(race.passed.song.title)")
     }
 }

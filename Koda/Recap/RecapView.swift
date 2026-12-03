@@ -112,7 +112,8 @@ struct RecapView: View {
         guard built.hasStory else { return }
         try? await Task.sleep(for: .milliseconds(600))
         guard !Task.isCancelled else { return }
-        await RecapPreload.story(RecapStory(built), app: app, scale: scale)
+        let story = await Task.detached(priority: .utility) { RecapStory(built) }.value
+        await RecapPreload.story(story, app: app, scale: scale)
     }
 
     // MARK: Shelf

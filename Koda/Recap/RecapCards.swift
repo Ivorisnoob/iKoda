@@ -2,34 +2,66 @@ import KodaCore
 import SwiftUI
 
 /// One card of a recap's story.
-enum RecapCard: String, Hashable, Identifiable {
-    case opening, minutes, topSong, topSongs, race, topArtist, topArtists, topAlbum, hours, calendar
-    case cameBack, sitting, newArtist, oddHour, milestones, closing
+nonisolated enum RecapCard: String, Hashable, Identifiable, Sendable {
+    case opening, minutes, topSong, topSongs, race, topArtist, topArtists, ridge, topAlbum, hours, calendar
+    case cameBack, sitting, newArtist, oddHour, milestones, pressing, closing
     var id: Self { self }
 }
 
-/// A recap as a story: the cards its plays support, in order, and what each one plays and is
-/// coloured by. A card whose story the plays don't hold up is left out, never padded.
-struct RecapStory {
+/// A recap as a story: the cards its plays support, in order, what each one plays and is
+/// coloured by, and what the drawings on them are made of. A card whose story the plays don't
+/// hold up is left out, never padded. Built off the main thread: a year's plays are read through.
+nonisolated struct RecapStory: Sendable {
     let recap: Recap
     let cards: [RecapCard]
+    /// The song heard most in each hour of the day, midnight first.
+    let hourSongs: [Song?]
+    /// Every play cut into the record, oldest first.
+    let grooves: [RecapGroove]
+    /// The record's catalogue number.
+    let catalog: String
+    /// The longest sitting's plays, in order.
+    let sitting: [PlayEvent]
+    /// Artists played enough for their day to have a shape, up to five.
+    let ridgeArtists: [RecapArtist]
+    /// The rings on the record: a day each, the period's days or as many as the plays reach.
+    let pressingDays: Int
+    /// The artist found in the period, among those ranked, for their face.
+    let newArtistEntry: RecapArtist?
 
     init(_ recap: Recap) {
+        let calendar = Calendar.current
+        let ridgeArtists = Array(recap.topArtists.prefix(5).filter { $0.plays >= 5 })
+        let grooves = recap.grooves(calendar: calendar)
         self.recap = recap
+        self.hourSongs = Self.hourSongs(recap, calendar: calendar)
+        self.grooves = grooves
+        self.catalog = recap.catalogNumber
+        self.sitting = Self.sittingPlays(recap)
+        self.ridgeArtists = ridgeArtists
+        self.pressingDays = max(1, recap.elapsedDays, (grooves.map(\.day).max() ?? 0) + 1)
+        if let found = recap.newArtist, let id = found.ref?.id {
+            self.newArtistEntry = recap.topArtists.first { $0.ref?.id == id }
+        } else {
+            self.newArtistEntry = nil
+        }
+
         var cards: [RecapCard] = [.opening, .minutes]
         if !recap.topSongs.isEmpty { cards.append(.topSong) }
         if recap.topSongs.count >= 4 { cards.append(.topSongs) }
         if recap.race != nil { cards.append(.race) }
         if !recap.topArtists.isEmpty { cards.append(.topArtist) }
         if recap.topArtists.count >= 4 { cards.append(.topArtists) }
+        if ridgeArtists.count >= 2 { cards.append(.ridge) }
         if Self.album(recap) != nil { cards.append(.topAlbum) }
         if recap.plays >= 20 { cards.append(.hours) }
-        if recap.period.kind != .week { cards.append(.calendar) }
+        if recap.period.kind != .week, recap.activeDays >= 3 { cards.append(.calendar) }
         if recap.cameBack != nil { cards.append(.cameBack) }
         if recap.longSitting != nil { cards.append(.sitting) }
         if recap.newArtist != nil { cards.append(.newArtist) }
         if recap.oddHour != nil { cards.append(.oddHour) }
         if !recap.milestones.isEmpty { cards.append(.milestones) }
+        if !grooves.isEmpty { cards.append(.pressing) }
         cards.append(.closing)
         self.cards = cards
     }
@@ -43,10 +75,13 @@ struct RecapStory {
     /// Seconds a card stays before the next; the closing card stays until closed.
     func duration(_ card: RecapCard) -> TimeInterval? {
         switch card {
-        case .opening: 5
-        case .topSongs, .topArtists, .milestones, .race: 8.5
+        case .opening: 6
+        case .topSong, .topArtist, .newArtist, .oddHour, .topAlbum: 7.5
+        case .minutes, .cameBack: 8
+        case .topSongs, .topArtists, .hours, .milestones: 8.5
+        case .race, .ridge, .calendar, .sitting: 9.5
+        case .pressing: 11
         case .closing: nil
-        default: 7
         }
     }
 
@@ -59,6 +94,7 @@ struct RecapStory {
         case .race: return recap.race?.leader.song ?? top
         case .topArtist: return recap.topArtists.first?.topSongs.first ?? top
         case .topArtists: return recap.topArtists.dropFirst().first?.topSongs.first ?? top
+        case .ridge: return ridgeArtists.dropFirst().first?.topSongs.first ?? top
         case .topAlbum:
             guard let album = Self.album(recap) else { return top }
             return recap.topSongs.first { $0.song.album?.id == album.album.id }?.song ?? top
@@ -69,16 +105,19 @@ struct RecapStory {
         case .newArtist: return recap.newArtist?.song ?? top
         case .oddHour: return recap.oddHour?.song ?? top
         case .milestones: return recap.milestones.last { $0.song != nil }?.song ?? top
+        case .pressing: return recap.topSongs.dropFirst(2).first?.song ?? top
         }
     }
 
     /// The covers the card's colours come from.
     func artworks(_ card: RecapCard) -> [Artwork] {
         switch card {
-        case .opening, .closing, .topSongs:
+        case .opening, .closing, .topSongs, .pressing:
             return recap.topSongs.prefix(3).compactMap(\.song.artwork)
         case .topArtists:
             return recap.topArtists.prefix(3).compactMap { $0.topSongs.first?.artwork }
+        case .ridge:
+            return ridgeArtists.prefix(3).compactMap { $0.topSongs.first?.artwork }
         case .topAlbum:
             return Self.album(recap)?.artwork.map { [$0] } ?? []
         case .sitting:
@@ -87,6 +126,89 @@ struct RecapStory {
             return song(card)?.artwork.map { [$0] } ?? []
         }
     }
+
+    /// The songs whose colours the story draws in, the soonest seen first.
+    var coloredSongs: [Song] {
+        var songs: [Song] = recap.topSongs.prefix(12).map(\.song)
+        songs += hourSongs.compactMap { $0 }
+        songs += ridgeArtists.compactMap { $0.topSongs.first }
+        songs += recap.days.compactMap(\.song)
+        songs += sitting.map(\.song)
+        songs += recap.topSongs.dropFirst(12).prefix(60).map(\.song)
+        // Each is a palette read on the main thread: enough to colour what shows, no more.
+        var seen = Set<String>()
+        return Array(songs.filter { seen.insert($0.id).inserted }.prefix(220))
+    }
+
+    /// Up to six different covers of the period's top songs, the top song's first: what the
+    /// opening flicks through.
+    static func openingCovers(_ recap: Recap) -> [Artwork] {
+        var seen = Set<Artwork>()
+        var covers: [Artwork] = []
+        for entry in recap.topSongs.prefix(10) {
+            guard let artwork = entry.song.artwork, seen.insert(artwork).inserted else { continue }
+            covers.append(artwork)
+            if covers.count == 6 { break }
+        }
+        return covers
+    }
+
+    /// The song of `day`, else of the nearest day before it with any: a quiet day keeps the cover
+    /// of the last one heard.
+    static func song(near day: Int, in days: [RecapDay]) -> Song? {
+        guard !days.isEmpty else { return nil }
+        var index = min(day, days.count - 1)
+        while index >= 0 {
+            if let song = days[index].song { return song }
+            index -= 1
+        }
+        return days.first { $0.song != nil }?.song
+    }
+
+    /// Days the minutes card's cover rides through as the days are drawn: as many as it can show
+    /// at a readable pace, spread over the period.
+    static func ridingDays(_ count: Int) -> [Int] {
+        guard count > 0 else { return [] }
+        let steps = min(count, RecapRide.steps)
+        return (0..<steps).map { step in
+            steps == 1 ? 0 : Int((Double(step) / Double(steps - 1) * Double(count - 1)).rounded())
+        }
+    }
+
+    private static func hourSongs(_ recap: Recap, calendar: Calendar) -> [Song?] {
+        var heard = Array(repeating: [String: TimeInterval](), count: 24)
+        var songs: [String: Song] = [:]
+        for play in recap.events {
+            let hour = calendar.component(.hour, from: play.date)
+            heard[hour][play.song.id, default: 0] += play.heard ?? play.song.duration ?? 180
+            songs[play.song.id] = play.song
+        }
+        return heard.map { hour -> Song? in
+            guard let best = hour.max(by: { $0.value < $1.value }) else { return nil }
+            return songs[best.key]
+        }
+    }
+
+    private static func sittingPlays(_ recap: Recap) -> [PlayEvent] {
+        guard let session = recap.longSitting else { return [] }
+        var plays: [PlayEvent] = []
+        for play in recap.events.reversed() where play.date >= session.started.addingTimeInterval(-1) {
+            if let last = plays.last {
+                let end = last.date.addingTimeInterval(last.heard ?? last.song.duration ?? 180)
+                if play.date.timeIntervalSince(end) > 30 * 60 { break }
+            }
+            plays.append(play)
+            if plays.count >= session.plays { break }
+        }
+        return plays
+    }
+}
+
+/// The minutes card's ride through the days: when it starts, how long, how many covers it shows.
+nonisolated enum RecapRide {
+    static let start = 0.6
+    static let duration = 2.6
+    static let steps = 22
 }
 
 // MARK: - Card views
@@ -96,29 +218,28 @@ struct RecapCardView: View {
     let card: RecapCard
     let story: RecapStory
     let shown: Bool
-    let photo: (RecapArtist) -> Artwork?
-
-    private var recap: Recap { story.recap }
 
     var body: some View {
         Group {
             switch card {
-            case .opening: OpeningCard(recap: recap, shown: shown)
-            case .minutes: MinutesCard(recap: recap, shown: shown)
-            case .topSong: if let top = recap.topSongs.first { TopSongCard(entry: top, shown: shown) }
-            case .topSongs: RankedSongsCard(songs: Array(recap.topSongs.prefix(5)), shown: shown)
-            case .race: if let race = recap.race { RaceCard(race: race, period: recap.period, shown: shown) }
-            case .topArtist: if let artist = recap.topArtists.first { TopArtistCard(artist: artist, recap: recap, photo: photo(artist), shown: shown) }
-            case .topArtists: RankedArtistsCard(artists: Array(recap.topArtists.prefix(5)), photo: photo, shown: shown)
-            case .topAlbum: if let album = RecapStory.album(recap) { TopAlbumCard(album: album, shown: shown) }
-            case .hours: HoursCard(hours: recap.hours, shown: shown)
-            case .calendar: CalendarCard(recap: recap, shown: shown)
-            case .cameBack: if let back = recap.cameBack { CameBackCard(back: back, shown: shown) }
-            case .sitting: if let sitting = recap.longSitting { SittingCard(sitting: sitting, shown: shown) }
-            case .newArtist: if let found = recap.newArtist { NewArtistCard(found: found, shown: shown) }
-            case .oddHour: if let play = recap.oddHour { OddHourCard(play: play, shown: shown) }
-            case .milestones: MilestonesCard(milestones: recap.milestones, shown: shown)
-            case .closing: ClosingCard(recap: recap, photo: recap.topArtists.first.flatMap(photo), shown: shown)
+            case .opening: OpeningCard(story: story, shown: shown)
+            case .minutes: MinutesCard(story: story, shown: shown)
+            case .topSong: TopSongCard(story: story, shown: shown)
+            case .topSongs: ChartCard(story: story, shown: shown)
+            case .race: RaceCard(story: story, shown: shown)
+            case .topArtist: TopArtistCard(story: story, shown: shown)
+            case .topArtists: RegularsCard(story: story, shown: shown)
+            case .ridge: RidgeCard(story: story, shown: shown)
+            case .topAlbum: TopAlbumCard(story: story, shown: shown)
+            case .hours: HoursCard(story: story, shown: shown)
+            case .calendar: CalendarCard(story: story, shown: shown)
+            case .cameBack: CameBackCard(story: story, shown: shown)
+            case .sitting: SittingCard(story: story, shown: shown)
+            case .newArtist: NewArtistCard(story: story, shown: shown)
+            case .oddHour: OddHourCard(story: story, shown: shown)
+            case .milestones: MilestonesCard(story: story, shown: shown)
+            case .pressing: PressingCard(story: story, shown: shown)
+            case .closing: ClosingCard(story: story, shown: shown)
             }
         }
         .foregroundStyle(.white)
@@ -126,8 +247,10 @@ struct RecapCardView: View {
     }
 }
 
+// MARK: - Type
+
 /// The small line above a card's headline.
-private struct Eyebrow: View {
+struct RecapEyebrow: View {
     let text: String
     var body: some View {
         Text(text)
@@ -135,458 +258,79 @@ private struct Eyebrow: View {
             .textCase(.uppercase)
             .tracking(0.6)
             .foregroundStyle(.white.opacity(0.75))
+            .lineLimit(1)
     }
 }
 
 /// A card's headline, in the serif Apple sets its editorial pages in.
-private struct Headline: View {
-    let text: String
+struct RecapHeadline: View {
+    let text: Text
     var size: CGFloat = 38
+
+    init(_ text: String, size: CGFloat = 38) {
+        self.text = Text(text)
+        self.size = size
+    }
+
+    init(_ text: Text, size: CGFloat = 38) {
+        self.text = text
+        self.size = size
+    }
+
     var body: some View {
-        Text(text)
+        text
             .font(.scaledSystem(size: size, weight: .bold, design: .serif))
             .fixedSize(horizontal: false, vertical: true)
-            .minimumScaleFactor(0.7)
+            .minimumScaleFactor(0.6)
     }
 }
 
 /// Body text on a card.
-private struct Line: View {
-    let text: String
+struct RecapLine: View {
+    let text: Text
+    var quiet = false
+
+    init(_ text: String, quiet: Bool = false) {
+        self.text = Text(text)
+        self.quiet = quiet
+    }
+
+    init(_ text: Text, quiet: Bool = false) {
+        self.text = text
+        self.quiet = quiet
+    }
+
     var body: some View {
-        Text(text)
-            .font(.scaled(.title3).weight(.medium))
-            .foregroundStyle(.white.opacity(0.85))
+        text
+            .font(.scaled(quiet ? .subheadline : .title3).weight(.medium))
+            .foregroundStyle(.white.opacity(quiet ? 0.65 : 0.85))
             .fixedSize(horizontal: false, vertical: true)
     }
 }
 
-/// A cover large and lifted off the card.
-private struct BigCover: View {
-    let artwork: Artwork?
-    let size: CGFloat
-    var circle = false
+/// A small label set in Koda's monospaced figures: dates under a line, a catalogue number.
+struct RecapMark: View {
+    let text: String
     var body: some View {
-        ArtworkView(artwork: artwork, size: size, cornerRadius: size * 0.06, circle: circle)
-            .background(Color(white: 0.18), in: circle ? AnyShape(Circle()) : AnyShape(RoundedRectangle(cornerRadius: size * 0.06, style: .continuous)))
-            .shadow(color: .black.opacity(0.4), radius: 30, y: 16)
+        Text(text)
+            .font(.system(size: 11, weight: .semibold, design: .monospaced))
+            .textCase(.uppercase)
+            .tracking(0.8)
+            .foregroundStyle(.white.opacity(0.6))
+            .lineLimit(1)
     }
 }
 
-private struct OpeningCard: View {
-    let recap: Recap
-    let shown: Bool
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Spacer(minLength: 0)
-            CoverFan(covers: recap.topSongs.prefix(4).compactMap(\.song.artwork), size: RecapStory.Size.fan)
-                .frame(maxWidth: .infinity)
-                .scaleEffect(shown ? 1 : 0.85)
-                .recapRise(shown)
-            Spacer(minLength: 0)
-            Eyebrow(text: "Koda Recap").recapRise(shown, delay: 0.3)
-            Headline(text: recap.period.storyTitle, size: 52).recapRise(shown, delay: 0.45)
-            Line(text: recap.period.caption(historyStarts: recap.historyStarts)).recapRise(shown, delay: 0.6)
-        }
-    }
-}
-
-private struct MinutesCard: View {
-    let recap: Recap
-    let shown: Bool
-
-    var body: some View {
-        let minutes = recap.heard.recapMinutes
-        VStack(alignment: .leading, spacing: 14) {
-            Spacer(minLength: 0)
-            Eyebrow(text: "You listened for").recapRise(shown)
-            RecapCount(value: minutes, shown: shown)
-                .font(.scaledSystem(size: 92, weight: .heavy, design: .rounded))
-                .lineLimit(1)
-                .minimumScaleFactor(0.5)
-                .recapRise(shown, delay: 0.1)
-            Headline(text: minutes == 1 ? "minute" : "minutes", size: 34).recapRise(shown, delay: 0.25)
-            Line(text: daysLine).recapRise(shown, delay: 0.9)
-            if recap.longestStreak >= 3 {
-                Line(text: "Your longest run was \(recap.longestStreak) days in a row.").recapRise(shown, delay: 1.1)
-            }
-            Spacer(minLength: 0)
-            if recap.measuredShare < 0.5 {
-                Text("Plays from before Koda measured listening are counted at the song's length.")
-                    .font(.scaled(.footnote))
-                    .foregroundStyle(.white.opacity(0.6))
-                    .recapRise(shown, delay: 1.3)
-            }
-        }
-    }
-
-    private var daysLine: String {
-        let hours = recap.heard / 3600
-        let lead = hours >= 2 ? "That's \(Int(hours.rounded())) hours" : "That's \(recap.plays.counted("song", "songs"))"
-        return "\(lead), on \(recap.activeDays) of \(recap.elapsedDays.counted("day", "days"))."
-    }
-}
-
-private struct TopSongCard: View {
-    let entry: RecapSong
-    let shown: Bool
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Eyebrow(text: "Your top song").recapRise(shown)
-            Spacer(minLength: 0)
-            BigCover(artwork: entry.song.artwork, size: RecapStory.Size.cover)
-                .frame(maxWidth: .infinity)
-                .scaleEffect(shown ? 1 : 0.9)
-                .recapRise(shown, delay: 0.1)
-            Spacer(minLength: 0)
-            Headline(text: entry.song.title).lineLimit(3).recapRise(shown, delay: 0.35)
-            Line(text: entry.song.artistLine).recapRise(shown, delay: 0.45)
-            Line(text: "\(entry.plays.counted("play", "plays")) on \(entry.days.counted("day", "different days")), \(entry.heard.recapMinutes.counted("minute", "minutes")) in all.")
-                .recapRise(shown, delay: 0.8)
-        }
-    }
-}
-
-private struct RankedSongsCard: View {
-    let songs: [RecapSong]
-    let shown: Bool
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            Eyebrow(text: "Your top songs").recapRise(shown)
-            Spacer(minLength: 0)
-            ForEach(Array(songs.enumerated()), id: \.element.id) { index, entry in
-                HStack(spacing: 14) {
-                    Text("\(index + 1)")
-                        .font(.scaledSystem(size: 28, weight: .bold, design: .serif))
-                        .frame(width: 30)
-                    ArtworkView(artwork: entry.song.artwork, size: RecapStory.Size.row, cornerRadius: 8)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(entry.song.title).font(.scaled(.title3).weight(.semibold)).lineLimit(1)
-                        Text("\(entry.song.artistLine) · \(entry.plays.counted("play", "plays"))")
-                            .font(.scaled(.subheadline))
-                            .foregroundStyle(.white.opacity(0.75))
-                            .lineLimit(1)
-                    }
-                }
-                .recapRise(shown, delay: 0.2 + Double(index) * 0.12)
-            }
-            Spacer(minLength: 0)
-        }
-    }
-}
-
-private struct RaceCard: View {
-    let race: RecapRace
-    let period: RecapPeriod
-    let shown: Bool
-
-    var body: some View {
-        let day = Calendar.current.date(byAdding: .day, value: race.day, to: period.start) ?? period.start
-        VStack(alignment: .leading, spacing: 14) {
-            Eyebrow(text: "The overtake").recapRise(shown)
-            Headline(text: "\(race.leader.song.title) took the lead on \(day.formatted(.dateTime.day().month(.wide))).")
-                .recapRise(shown, delay: 0.15)
-            Line(text: "It passed \(race.passed.song.title), which led until then, and never looked back.")
-                .recapRise(shown, delay: 0.35)
-            Spacer(minLength: 0)
-            RecapRaceChart(race: race, tint: .white, shown: shown)
-                .frame(height: 220)
-            HStack(spacing: 16) {
-                legend(race.leader, opacity: 1)
-                legend(race.passed, opacity: 0.35)
-            }
-            .recapRise(shown, delay: 1.2)
-        }
-    }
-
-    private func legend(_ entry: RecapSong, opacity: Double) -> some View {
-        HStack(spacing: 8) {
-            Capsule().fill(.white.opacity(opacity)).frame(width: 18, height: 4)
-            Text("\(entry.song.title) · \(entry.plays)").font(.scaled(.footnote).weight(.medium)).lineLimit(1)
-        }
-    }
-}
-
-private struct TopArtistCard: View {
-    let artist: RecapArtist
-    let recap: Recap
-    let photo: Artwork?
-    let shown: Bool
-    @Environment(AppModel.self) private var app
-    @State private var apple: AppleArtist?
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Eyebrow(text: "Your top artist").recapRise(shown)
-            Spacer(minLength: 0)
-            ZStack {
-                BigCover(artwork: apple?.still(.square, pixels: RecapStory.Size.appleStill) ?? photo, size: RecapStory.Size.artist, circle: true)
-                MotionLoop(covers: apple?.motion, shape: .square, isPlaying: shown)
-                    .frame(width: RecapStory.Size.artist, height: RecapStory.Size.artist)
-                    .clipShape(.circle)
-            }
-            .frame(maxWidth: .infinity)
-            .scaleEffect(shown ? 1 : 0.88)
-            .recapRise(shown, delay: 0.1)
-            Spacer(minLength: 0)
-            Headline(text: artist.name, size: 44).lineLimit(2).recapRise(shown, delay: 0.35)
-            Line(text: "\(artist.heard.recapMinutes.counted("minute", "minutes")), \(artist.songs.counted("song", "different songs")).")
-                .recapRise(shown, delay: 0.55)
-            Line(text: shareLine).recapRise(shown, delay: 0.8)
-        }
-        .task(id: artist.ref?.id) {
-            guard let id = artist.ref?.id else { return }
-            apple = await app.appleArtist(ArtistSummary(id: id, name: artist.name, artwork: photo))
-        }
-    }
-
-    private var shareLine: String {
-        let share = Int((recap.topArtistShare * 100).rounded())
-        var line = share >= 5 ? "\(share)% of everything you played, mostly \(artist.dayPart.phrase)." : "Mostly \(artist.dayPart.phrase)."
-        if artist.everyWeek, recap.elapsedDays >= 14 { line += " Every single week." }
-        return line
-    }
-}
-
-private struct RankedArtistsCard: View {
-    let artists: [RecapArtist]
-    let photo: (RecapArtist) -> Artwork?
-    let shown: Bool
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            Eyebrow(text: "Your top artists").recapRise(shown)
-            Spacer(minLength: 0)
-            ForEach(Array(artists.enumerated()), id: \.element.id) { index, artist in
-                HStack(spacing: 14) {
-                    Text("\(index + 1)")
-                        .font(.scaledSystem(size: 28, weight: .bold, design: .serif))
-                        .frame(width: 30)
-                    ArtworkView(artwork: photo(artist), size: RecapStory.Size.row, circle: true)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(artist.name).font(.scaled(.title3).weight(.semibold)).lineLimit(1)
-                        Text(artist.heard.recapMinutes.counted("minute", "minutes"))
-                            .font(.scaled(.subheadline))
-                            .foregroundStyle(.white.opacity(0.75))
-                    }
-                }
-                .recapRise(shown, delay: 0.2 + Double(index) * 0.12)
-            }
-            Spacer(minLength: 0)
-        }
-    }
-}
-
-private struct TopAlbumCard: View {
-    let album: RecapAlbum
-    let shown: Bool
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Eyebrow(text: "Your top album").recapRise(shown)
-            Spacer(minLength: 0)
-            BigCover(artwork: album.artwork, size: RecapStory.Size.cover)
-                .frame(maxWidth: .infinity)
-                .rotation3DEffect(.degrees(shown ? 0 : 25), axis: (x: 0, y: 1, z: 0), perspective: 0.6)
-                .recapRise(shown, delay: 0.1)
-            Spacer(minLength: 0)
-            Headline(text: album.album.title).lineLimit(3).recapRise(shown, delay: 0.35)
-            Line(text: album.artistLine).recapRise(shown, delay: 0.45)
-            Line(text: "\(album.plays.counted("play", "plays")) across \(album.songs) of its songs.").recapRise(shown, delay: 0.75)
-        }
-    }
-}
-
-private struct HoursCard: View {
-    let hours: RecapHours
-    let shown: Bool
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Eyebrow(text: "Your hour").recapRise(shown)
-            Headline(text: "You listened most from \(RecapHoursDial.hourText(hours.bandStart)) to \(RecapHoursDial.hourText((hours.bandStart + 2) % 24)).")
-                .recapRise(shown, delay: 0.15)
-            Spacer(minLength: 0)
-            RecapHoursDial(hours: hours, tint: .white, shown: shown)
-                .frame(maxWidth: 320, maxHeight: 320)
-                .frame(maxWidth: .infinity)
-                .recapRise(shown, delay: 0.3)
-            Spacer(minLength: 0)
-            if let artist = hours.bandArtist {
-                Line(text: "Mostly with \(artist)\(hours.bandSong.map { ", and \($0.title) more than anything" } ?? "").")
-                    .recapRise(shown, delay: 1)
-            }
-        }
-    }
-}
-
-private struct CalendarCard: View {
-    let recap: Recap
-    let shown: Bool
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Eyebrow(text: "Your days").recapRise(shown)
-            Headline(text: "Music on \(recap.activeDays) of \(recap.elapsedDays.counted("day", "days")).")
-                .recapRise(shown, delay: 0.15)
-            Spacer(minLength: 0)
-            RecapCalendarGrid(days: recap.days, tint: .white, shown: shown)
-                .frame(maxWidth: recap.days.count > 62 ? .infinity : 320)
-                .frame(maxWidth: .infinity)
-            Spacer(minLength: 0)
-            if let busiest = recap.days.max(by: { $0.heard < $1.heard }), busiest.heard > 0 {
-                Line(text: "Your biggest day was \(busiest.date.formatted(.dateTime.weekday(.wide).day().month(.wide))): \(busiest.heard.recapMinutes.counted("minute", "minutes")).")
-                    .recapRise(shown, delay: 1.1)
-            }
-        }
-    }
-}
-
-private struct CameBackCard: View {
-    let back: RecapReturn
-    let shown: Bool
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Eyebrow(text: "Back again").recapRise(shown)
-            Spacer(minLength: 0)
-            BigCover(artwork: back.song.song.artwork, size: RecapStory.Size.moment)
-                .frame(maxWidth: .infinity)
-                .recapRise(shown, delay: 0.1)
-            Spacer(minLength: 0)
-            Headline(text: "\(back.gapDays) days without \(back.song.song.title).").recapRise(shown, delay: 0.35)
-            Line(text: "Then on \(back.returned.formatted(.dateTime.day().month(.wide))) it came back\(back.playsWithinWeek > 1 ? ", and you played it \(back.playsWithinWeek) times that week" : "").")
-                .recapRise(shown, delay: 0.7)
-        }
-    }
-}
-
-private struct SittingCard: View {
-    let sitting: RecapSession
-    let shown: Bool
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Eyebrow(text: "Your longest session").recapRise(shown)
-            Spacer(minLength: 0)
-            CoverFan(covers: sitting.songs.prefix(4).compactMap(\.artwork), size: RecapStory.Size.sittingFan)
-                .frame(maxWidth: .infinity)
-                .recapRise(shown, delay: 0.1)
-            Spacer(minLength: 0)
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                RecapCount(value: sitting.heard.recapMinutes, shown: shown)
-                    .font(.scaledSystem(size: 64, weight: .heavy, design: .rounded))
-                Text("minutes").font(.scaledSystem(size: 28, weight: .bold, design: .serif))
-            }
-            .recapRise(shown, delay: 0.3)
-            Line(text: "\(sitting.plays) songs without a break, \(sitting.started.formatted(.dateTime.weekday(.wide).day().month(.wide))) from \(sitting.started.formatted(.dateTime.hour().minute())).")
-                .recapRise(shown, delay: 0.7)
-        }
-    }
-}
-
-private struct NewArtistCard: View {
-    let found: RecapNewArtist
-    let shown: Bool
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Eyebrow(text: "New to you").recapRise(shown)
-            Spacer(minLength: 0)
-            BigCover(artwork: found.song.artwork, size: RecapStory.Size.moment)
-                .frame(maxWidth: .infinity)
-                .recapRise(shown, delay: 0.1)
-            Spacer(minLength: 0)
-            Headline(text: "You found \(found.name) on \(found.firstPlayed.formatted(.dateTime.day().month(.wide))).")
-                .recapRise(shown, delay: 0.35)
-            Line(text: "Since then they've been back on \(found.days.counted("day", "days")), \(found.song.title) most of all.")
-                .recapRise(shown, delay: 0.7)
-        }
-    }
-}
-
-private struct OddHourCard: View {
-    let play: PlayEvent
-    let shown: Bool
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Eyebrow(text: "In the small hours").recapRise(shown)
-            Spacer(minLength: 0)
-            Text(play.date.formatted(.dateTime.hour().minute()))
-                .font(.scaledSystem(size: 88, weight: .heavy, design: .rounded))
-                .monospacedDigit()
-                .recapRise(shown, delay: 0.1)
-            Line(text: play.date.formatted(.dateTime.weekday(.wide).day().month(.wide))).recapRise(shown, delay: 0.25)
-            Spacer(minLength: 0)
-            HStack(spacing: 14) {
-                ArtworkView(artwork: play.song.artwork, size: RecapStory.Size.odd, cornerRadius: 9)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(play.song.title).font(.scaled(.title3).weight(.semibold)).lineLimit(2)
-                    Text(play.song.artistLine).font(.scaled(.subheadline)).foregroundStyle(.white.opacity(0.75)).lineLimit(1)
-                }
-            }
-            .recapRise(shown, delay: 0.5)
-            Line(text: "An hour you hardly ever listen at, and this is what was on.").recapRise(shown, delay: 0.8)
-        }
-    }
-}
-
-private struct MilestonesCard: View {
-    let milestones: [RecapMilestone]
-    let shown: Bool
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Eyebrow(text: "Milestones").recapRise(shown)
-            Spacer(minLength: 0)
-            ForEach(Array(milestones.suffix(5).enumerated()), id: \.element.id) { index, milestone in
-                HStack(spacing: 14) {
-                    Image(systemName: milestone.symbol)
-                        .font(.scaled(.title3).weight(.semibold))
-                        .frame(width: 44, height: 44)
-                        .background(.white.opacity(0.16), in: .circle)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(milestone.text).font(.scaled(.title3).weight(.semibold)).fixedSize(horizontal: false, vertical: true)
-                        Text(milestone.reached.formatted(.dateTime.day().month(.wide)))
-                            .font(.scaled(.subheadline))
-                            .foregroundStyle(.white.opacity(0.75))
-                    }
-                }
-                .recapRise(shown, delay: 0.2 + Double(index) * 0.15)
-            }
-            Spacer(minLength: 0)
-        }
-    }
-}
-
-private struct ClosingCard: View {
-    let recap: Recap
-    let photo: Artwork?
-    let shown: Bool
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            Eyebrow(text: recap.period.storyTitle).recapRise(shown)
-            Spacer(minLength: 0)
-            RecapSummaryGrid(recap: recap, artistPhoto: photo)
-                .recapRise(shown, delay: 0.15)
-            Spacer(minLength: 0)
-            // Room for the share and play buttons, which the story lays over the card.
-            Color.clear.frame(height: 60)
-        }
-    }
-}
+// MARK: - Closing
 
 /// The recap at a glance: top songs and artists side by side, then the figures. The closing
-/// card and the shared image draw the same thing.
+/// card draws it, its top song's cover being where the travelling cover comes to rest.
 struct RecapSummaryGrid: View {
     let recap: Recap
     let artistPhoto: Artwork?
     var showsNumbers = true
+    /// The top song's cover is the story's travelling one rather than a picture of its own.
+    var holdsCover = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
@@ -594,11 +338,19 @@ struct RecapSummaryGrid: View {
             // rather than beside the cover.
             HStack(alignment: .top, spacing: 16) {
                 column("Top Songs", recap.topSongs.prefix(5).map(\.song.title)) {
-                    ArtworkView(artwork: recap.topSongs.first?.song.artwork, size: RecapStory.Size.summary, cornerRadius: 10)
+                    if holdsCover {
+                        Color.clear
+                            .frame(width: RecapStory.Size.summary, height: RecapStory.Size.summary)
+                            .recapSlot(RecapSlot(artwork: recap.topSongs.first?.song.artwork, roundness: 0.12))
+                    } else {
+                        ArtworkView(artwork: recap.topSongs.first?.song.artwork, size: RecapStory.Size.summary, cornerRadius: 10)
+                            .shadow(color: .black.opacity(0.3), radius: 14, y: 8)
+                    }
                 }
                 column("Top Artists", recap.topArtists.prefix(5).map(\.name)) {
                     if let artist = recap.topArtists.first {
                         ArtworkView(artwork: artistPhoto ?? artist.topSongs.first?.artwork, size: RecapStory.Size.summary, circle: true)
+                            .shadow(color: .black.opacity(0.3), radius: 14, y: 8)
                     } else {
                         // Keeps both headings level.
                         Color.clear.frame(width: RecapStory.Size.summary, height: RecapStory.Size.summary)
@@ -617,7 +369,6 @@ struct RecapSummaryGrid: View {
     private func column(_ title: String, _ names: [String], @ViewBuilder picture: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: 22) {
             picture()
-                .shadow(color: .black.opacity(0.3), radius: 14, y: 8)
             VStack(alignment: .leading, spacing: 4) {
                 Text(title)
                     .font(.scaled(.footnote).weight(.semibold))

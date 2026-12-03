@@ -3,9 +3,12 @@ import SwiftUI
 
 /// A recap told card by card over the full screen, as stories are: each card for a few
 /// seconds under a bar of its own, the card's song playing beneath and its covers' colours
-/// moving behind. Tap the right of the screen for the next card and the left for the one
-/// before, hold to pause, swipe down to close. With VoiceOver the cards wait to be moved
-/// through (swipe up and down), and with Reduce Motion they change by fading.
+/// moving behind. One cover travels through the whole story, from the opening's crate to the
+/// record's label, each card giving it a place (`recapSlot`). Tap the right of the screen for
+/// the next card and the left for the one before, hold to pause, swipe down to close; on the
+/// calendar a finger drawn across the days scrubs them. With VoiceOver the cards wait to be
+/// moved through (swipe up and down) and show as they end, and with Reduce Motion they change
+/// by fading and hold still.
 struct RecapStoryView: View {
     let period: RecapPeriod
     @Environment(AppModel.self) private var app
@@ -20,22 +23,23 @@ struct RecapStoryView: View {
     @State private var index = 0
     @State private var shown = false
     @State private var colors = RecapColors()
+    @State private var songColors = RecapSongColors()
+    @State private var stage = RecapStage()
     @State private var sound: RecapSound?
-    /// Time the card has shown before the last pause.
-    @State private var playedBefore: TimeInterval = 0
-    /// When the card last started or resumed; nil while paused.
-    @State private var resumedAt: Date?
     @State private var isHeld = false
     @State private var holding: Task<Void, Never>?
     @State private var touching = false
+    /// A touch that began on the calendar: a tap still moves on, a drag or a hold scrubs.
+    @State private var onScrubArea = false
+    @State private var scrubbing = false
     @State private var pull: CGFloat = 0
     @State private var sharing = false
     @State private var steps = 0
 
     private var card: RecapCard? { story.flatMap { $0.cards.indices.contains(index) ? $0.cards[index] : nil } }
-    private var isPaused: Bool { isHeld || voiceOver || sharing || scenePhase != .active || story == nil }
+    private var isPaused: Bool { isHeld || scrubbing || voiceOver || sharing || scenePhase != .active || story == nil }
     /// The music waits only for what stops the story itself; with VoiceOver the cards wait to be
-    /// moved through, but their songs play on.
+    /// moved through, but their songs play on, and a finger on the calendar is still listening.
     private var holdsSound: Bool { isHeld || sharing || scenePhase != .active }
 
     var body: some View {
@@ -43,36 +47,17 @@ struct RecapStoryView: View {
             ZStack {
                 RecapMesh(colors: colors.mesh)
                     .ignoresSafeArea()
-                if let story, let card {
-                    RecapCardView(card: card, story: story, shown: shown) { app.recap.photo(of: $0) }
-                        .padding(.horizontal, 24)
-                        .padding(.top, 96)
-                        .padding(.bottom, 32)
-                        .id(card)
-                        .transition(cardTransition)
-                        .allowsHitTesting(false)
-                        .accessibilityElement(children: .combine)
-                        .accessibilityAddTraits(.isSummaryElement)
-                        .accessibilityHint("Swipe up or down for the next or previous card.")
-                        .accessibilityAdjustableAction { direction in
-                            switch direction {
-                            case .increment: next()
-                            case .decrement: previous()
-                            @unknown default: break
-                            }
-                        }
-                } else {
-                    ProgressView()
-                        .controlSize(.large)
-                        .tint(.white)
-                }
+                cards
                 touchLayer(width: proxy.size.width)
                 chrome
             }
+            .coordinateSpace(.named(RecapSpace.story))
             .offset(y: pull)
             .scaleEffect(1 - min(pull, 300) / 3000, anchor: .top)
         }
         .environment(\.colorScheme, .dark)
+        .environment(stage)
+        .environment(songColors)
         #if os(iOS)
         .statusBarHidden()
         .persistentSystemOverlays(.hidden)
@@ -81,13 +66,9 @@ struct RecapStoryView: View {
         .task { await begin() }
         .onDisappear { sound?.end() }
         .onChange(of: isPaused, initial: true) { _, paused in
-            if paused {
-                if let resumedAt { playedBefore += Date().timeIntervalSince(resumedAt) }
-                resumedAt = nil
-            } else if resumedAt == nil {
-                resumedAt = Date()
-            }
+            paused ? stage.pause() : stage.resume()
         }
+        .onChange(of: reduceMotion || voiceOver, initial: true) { _, still in stage.isStill = still }
         .onChange(of: holdsSound) { _, held in sound?.hold(held) }
         .task(id: Advance(index: index, paused: isPaused)) { await advanceWhenDone() }
         .sheet(isPresented: $sharing) {
@@ -102,11 +83,52 @@ struct RecapStoryView: View {
         var paused: Bool
     }
 
+    // MARK: Cards
+
+    /// The card showing, and over it the travelling cover, drawn where that card wants it.
+    private var cards: some View {
+        ZStack {
+            if let story, let card {
+                RecapCardView(card: card, story: story, shown: shown)
+                    .environment(\.recapCard, card)
+                    .padding(.horizontal, 24)
+                    .padding(.top, 96)
+                    .padding(.bottom, 32)
+                    .id(card)
+                    .transition(cardTransition)
+                    .allowsHitTesting(false)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityAddTraits(.isSummaryElement)
+                    .accessibilityHint("Swipe up or down for the next or previous card.")
+                    .accessibilityAdjustableAction { direction in
+                        switch direction {
+                        case .increment: next()
+                        case .decrement: previous()
+                        @unknown default: break
+                        }
+                    }
+            } else {
+                ProgressView()
+                    .controlSize(.large)
+                    .tint(.white)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .overlayPreferenceValue(RecapSlotKey.self) { slots in
+            GeometryReader { proxy in
+                let placed = card.flatMap { slots[$0] }
+                RecapHero(slot: placed?.slot, frame: placed.map { proxy[$0.bounds] }, card: card)
+            }
+        }
+    }
+
     private var cardTransition: AnyTransition {
+        // The cover travels between cards, so the cards themselves only dissolve, the coming one
+        // settling from a little closer.
         reduceMotion
             ? .opacity
-            : .asymmetric(insertion: .opacity.combined(with: .scale(scale: 1.06)),
-                          removal: .opacity.combined(with: .scale(scale: 0.94)))
+            : .asymmetric(insertion: .opacity.combined(with: .scale(scale: 1.03)),
+                          removal: .opacity.combined(with: .scale(scale: 0.98)))
     }
 
     // MARK: Chrome
@@ -182,25 +204,43 @@ struct RecapStoryView: View {
     /// The current card's share of its time, as of `date`.
     private func progress(at date: Date) -> Double {
         guard let story, let card, let duration = story.duration(card) else { return card == .closing ? 1 : 0 }
-        let played = playedBefore + (resumedAt.map { date.timeIntervalSince($0) } ?? 0)
+        // The bar runs on the story's own time, which VoiceOver and Reduce Motion don't stop.
+        let played = stage.playedBefore + (stage.resumedAt.map { max(0, date.timeIntervalSince($0)) } ?? 0)
         return min(1, max(0, played / duration))
     }
 
     // MARK: Touch
 
-    /// Under the card and the chrome: a tap moves on or back, a hold pauses, a pull down closes.
+    /// Under the card and the chrome: a tap moves on or back, a hold pauses, a pull down closes,
+    /// and on the calendar a drag or a hold scrubs the days.
     private func touchLayer(width: CGFloat) -> some View {
         Color.clear
             .contentShape(.rect)
             .gesture(
-                DragGesture(minimumDistance: 0)
+                DragGesture(minimumDistance: 0, coordinateSpace: .named(RecapSpace.story))
                     .onChanged { value in
                         if !touching {
                             touching = true
+                            onScrubArea = canScrub(at: value.startLocation)
                             holding = Task {
-                                try? await Task.sleep(for: .milliseconds(220))
-                                if !Task.isCancelled { isHeld = true }
+                                try? await Task.sleep(for: .milliseconds(onScrubArea ? 180 : 220))
+                                guard !Task.isCancelled else { return }
+                                if onScrubArea {
+                                    scrubbing = true
+                                    stage.scrub = value.startLocation
+                                } else {
+                                    isHeld = true
+                                }
                             }
+                        }
+                        if onScrubArea {
+                            if !scrubbing, hypot(value.translation.width, value.translation.height) > 8 {
+                                holding?.cancel()
+                                scrubbing = true
+                            }
+                            // The cover follows the finger, with no animation.
+                            if scrubbing { stage.scrub = value.location }
+                            return
                         }
                         // The card follows a pull down only, as a sheet would.
                         if value.translation.height > 12, abs(value.translation.height) > abs(value.translation.width) {
@@ -211,6 +251,14 @@ struct RecapStoryView: View {
                     .onEnded { value in
                         touching = false
                         holding?.cancel()
+                        if onScrubArea {
+                            onScrubArea = false
+                            let scrubbed = scrubbing
+                            scrubbing = false
+                            stage.scrub = nil
+                            if !scrubbed { value.location.x < width * 0.3 ? previous() : next() }
+                            return
+                        }
                         let wasHeld = isHeld
                         isHeld = false
                         if pull > 140 || (pull > 0 && value.predictedEndTranslation.height > 420) {
@@ -229,6 +277,12 @@ struct RecapStoryView: View {
             .accessibilityHidden(true)
     }
 
+    /// Whether a touch starting at `point` is on the part of the card a finger can scrub.
+    private func canScrub(at point: CGPoint) -> Bool {
+        guard card == .calendar, let area = stage.scrubArea else { return false }
+        return area.insetBy(dx: -12, dy: -12).contains(point)
+    }
+
     // MARK: Moving through
 
     private func begin() async {
@@ -242,11 +296,16 @@ struct RecapStoryView: View {
             dismiss()
             return
         }
-        let story = RecapStory(recap)
+        // A year's plays are read through for the hours' songs and the record's grooves.
+        let story = await Task.detached(priority: .userInitiated) { RecapStory(recap) }.value
         // Not waited for: the first cards need no faces, and the artists' cards take theirs as
         // they come (the model is observed).
         let model = app.recap, music = app.music, known = app.home.artistPhotos
-        Task { await model.loadPhotos(for: Array(recap.topArtists.prefix(5)), music: music, known: known) }
+        let faces = Array(recap.topArtists.prefix(5)) + (story.newArtistEntry.map { [$0] } ?? [])
+        Task { await model.loadPhotos(for: faces, music: music, known: known) }
+        let stage = stage, songColors = songColors, app = app, scale = scale
+        Task { stage.topApple = await RecapPreload.appleArtist(of: story, app: app, scale: scale) }
+        Task { await songColors.load(story.coloredSongs) }
         // The first card's song loads while its pictures do, and the story opens with both
         // when they come in time.
         sound.prepare(story.cards.prefix(3).map(story.song))
@@ -260,10 +319,11 @@ struct RecapStoryView: View {
     private func show(_ next: Int) async {
         guard let story else { return }
         shown = false
-        withAnimation(reduceMotion ? .easeInOut(duration: 0.35) : .smooth(duration: 0.55)) { index = next }
-        playedBefore = 0
-        resumedAt = isPaused ? nil : Date()
         let card = story.cards[next]
+        // The clock moves to the coming card in the same moment it comes on, so neither card
+        // draws a frame on the other's time.
+        stage.restart(on: card, paused: isPaused)
+        withAnimation(reduceMotion ? .easeInOut(duration: 0.35) : .smooth(duration: 0.55)) { index = next }
         sound?.play(story.song(card))
         let colors = colors
         let artworks = story.artworks(card)
@@ -290,8 +350,7 @@ struct RecapStoryView: View {
         steps += 1
         if index == 0 {
             // The first card starts over.
-            playedBefore = 0
-            resumedAt = isPaused ? nil : Date()
+            if let card { stage.restart(on: card, paused: isPaused) }
             return
         }
         Task { await show(index - 1) }
@@ -299,8 +358,8 @@ struct RecapStoryView: View {
 
     private func advanceWhenDone() async {
         guard !isPaused, let story, let card, let duration = story.duration(card) else { return }
-        let remaining = duration - playedBefore - (resumedAt.map { Date().timeIntervalSince($0) } ?? 0)
-        try? await Task.sleep(for: .seconds(max(0, remaining)))
+        let played = stage.playedBefore + (stage.resumedAt.map { Date().timeIntervalSince($0) } ?? 0)
+        try? await Task.sleep(for: .seconds(max(0, duration - played)))
         guard !Task.isCancelled else { return }
         next()
     }
@@ -341,7 +400,7 @@ private struct RecapStoryPresenter: ViewModifier {
             .sheet(item: $period) { period in
                 RecapStoryView(period: period)
                     .appEnvironment(app)
-                    .frame(minWidth: 420, minHeight: 720)
+                    .frame(minWidth: 420, minHeight: 760)
             }
         #endif
     }

@@ -69,7 +69,8 @@ struct RecapHomeCard: View {
         .task(id: preview.id) {
             guard let recap = await app.recap.recap(preview.period), recap.hasStory else { return }
             await app.recap.loadPhotos(for: Array(recap.topArtists.prefix(5)), music: app.music, known: app.home.artistPhotos)
-            await RecapPreload.story(RecapStory(recap), app: app, scale: scale)
+            let story = await Task.detached(priority: .utility) { RecapStory(recap) }.value
+            await RecapPreload.story(story, app: app, scale: scale)
         }
         .accessibilityElement(children: .contain)
     }

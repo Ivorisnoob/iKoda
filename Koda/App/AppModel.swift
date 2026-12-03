@@ -146,10 +146,17 @@ final class AppModel {
         let audio = AudioStore(directory: audioDirectory, cacheLimit: settings.cacheLimit.rawValue)
         player.audioStore = audio
         downloads = Downloads(store: audio, music: music)
-        player.onSongStarted = { [library, videos] song in
+        player.onSongStarted = { [videos] _ in
             // A song and a video never play over each other.
             videos.pause()
-            if settings.savesListeningHistory { library.recordPlay(song) }
+        }
+        // A play enters the history once heard for 15 s, as on Android: skips leave nothing,
+        // and each play keeps how long it was heard (what Recap is told from).
+        player.onPlayCounted = { [library] id, song, started, heard in
+            if settings.savesListeningHistory { library.recordPlay(song, at: started, heard: heard, id: id) }
+        }
+        player.onPlayHeard = { [library] id, heard in
+            if settings.savesListeningHistory { library.amendPlay(id, heard: heard) }
         }
         videos.onWatch = { [library] video in
             if settings.savesListeningHistory { library.recordWatch(video) }
@@ -427,6 +434,7 @@ final class AppModel {
     /// The app is leaving the screen: write what is only kept in memory.
     func saveState() {
         player.persistQueueNow()
+        player.checkpointListening()
         library.flush()
         cloud.save()
         downloads.store.flush()

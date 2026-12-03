@@ -203,8 +203,13 @@ public final class Player {
         didSet { avPlayer.actionAtItemEnd = stopsAtEndOfSong ? .pause : .advance }
     }
 
-    /// Called when a song starts playing, for history.
+    /// Called when a song starts playing.
     public var onSongStarted: ((Song) -> Void)?
+    /// A song heard long enough to count as a play (`ListeningLedger`): the play's id, the song,
+    /// when it started and how long it has been heard. For the listening history.
+    public var onPlayCounted: ((_ play: UUID, _ song: Song, _ started: Date, _ heard: TimeInterval) -> Void)?
+    /// A counted play heard for longer, by its id.
+    public var onPlayHeard: ((_ play: UUID, _ heard: TimeInterval) -> Void)?
     /// Called every few seconds of actual sound with the seconds heard since the last call, for listening stats.
     public var onListened: ((Song, TimeInterval) -> Void)?
     /// The same two moments for one occurrence in the queue, so a song repeated is a new play: for scrobbling.
@@ -251,6 +256,12 @@ public final class Player {
     private var nowPlayingArtworkFor: URL?
     private var nowPlayingAnimatedFor: String?
     private var lastListenedTick: Date?
+    /// What counts as a play, and how long each was heard.
+    private var ledger = ListeningLedger()
+    /// The occurrence the ledger was last told about, for the play it may record as it moves on.
+    private var ledgerItem: QueueItem?
+    /// When that occurrence first sounded: when its play started, paused time and all.
+    private var ledgerItemStarted: Date?
     /// The playing song's loudness above target, kept so normalization can be switched mid-song.
     private var currentLoudnessDb: Double?
     /// The queue player's volume before any fade: Koda's level with normalization applied.
@@ -1250,6 +1261,8 @@ public final class Player {
         let loops = startsFresh && queue.current?.id == id
         if loops {
             startedReported = nil
+            if let closing = ledger.restart(at: ProcessInfo.processInfo.systemUptime) { report([closing]) }
+            ledgerItemStarted = Date()
             // The same song again: iOS's Lock Screen keeps its own clock per song and, given the
             // same song with a new elapsed time, can stay at its end (-0:00). A fresh entry
             // makes it start over, as for a new song; `updateNowPlaying` below fills it.
@@ -1316,8 +1329,43 @@ public final class Player {
             if let item = queue.current { onItemHeard?(item, heard) }
         }
         lastListenedTick = playing ? now : nil
+        sampleLedger()
         // iOS can end the app in the background without warning; keep the saved position recent.
         if playing, now.timeIntervalSince(lastPersisted) > 20 { persistQueue() }
+    }
+
+    /// Tell the ledger what is on and whether it sounds. Runs on every tick (five seconds while
+    /// playing, and whenever playback starts or stops) and when a song starts.
+    private func sampleLedger() {
+        let current = queue.current
+        let playing = avPlayer.timeControlStatus == .playing
+        report(ledger.sample(occurrence: current?.id, playing: playing, at: ProcessInfo.processInfo.systemUptime))
+        if current?.id != ledgerItem?.id {
+            ledgerItemStarted = playing ? Date() : nil
+        } else if ledgerItemStarted == nil, playing {
+            ledgerItemStarted = Date()
+        }
+        ledgerItem = current
+    }
+
+    private func report(_ actions: [ListeningLedger.Action]) {
+        for action in actions {
+            switch action {
+            case let .record(play, occurrence, heard):
+                // Recorded as it moves on, the play is the occurrence the ledger was counting.
+                guard let item = [ledgerItem, queue.current].lazy.compactMap({ $0 }).first(where: { $0.id == occurrence }) else { continue }
+                let started = item.id == ledgerItem?.id ? ledgerItemStarted : nil
+                onPlayCounted?(play, item.song, started ?? Date().addingTimeInterval(-heard), heard)
+            case let .amend(play, heard):
+                onPlayHeard?(play, heard)
+            }
+        }
+    }
+
+    /// Write down how far the playing song has got: for when the app leaves the screen and may
+    /// be ended without another tick.
+    public func checkpointListening() {
+        if let action = ledger.checkpoint(at: ProcessInfo.processInfo.systemUptime) { report([action]) }
     }
 
     /// A song ended with nothing preloaded behind it, so AVQueuePlayer stopped.
@@ -1380,6 +1428,7 @@ public final class Player {
     private func reportStart() {
         guard let item = queue.current, startedReported != item.id else { return }
         startedReported = item.id
+        sampleLedger()
         onSongStarted?(item.song)
         onItemStarted?(item)
     }

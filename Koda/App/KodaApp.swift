@@ -24,6 +24,9 @@ struct KodaApp: App {
         WidgetTapRelay.shared.start(app: model)
         #if os(macOS)
         KodaMacAppDelegate.model = model
+        #else
+        // Taps on Recap's monthly notification open that month's story.
+        RecapNotifications.start(app: model)
         #endif
     }
 
@@ -48,6 +51,9 @@ struct KodaApp: App {
                 model.lastFM.syncSoon()
                 model.accountsBecameActive()
                 model.cloud.becameActive()
+                #if os(iOS)
+                RecapNotifications.update(app: model)
+                #endif
             }
         }
 

@@ -198,7 +198,8 @@ public struct CloudHistory: Codable, Sendable, Equatable {
         for (index, event) in library.history.enumerated() {
             let at = Self.ms(event.date)
             let key = Self.playKey(song: event.song.id, at: at)
-            let heardMs = heard[key]
+            // The play's own time as the log had it at launch, or this run's, whichever is further.
+            let heardMs = [heard[key], event.heard.map { Int64($0 * 1000) }].compactMap { $0 }.max()
             if let kept = plays[key] {
                 // Written already; again only when noticeably more of it was heard since.
                 guard let heardMs, heardMs > (kept.heardMs ?? 0) + 5000 else { continue }

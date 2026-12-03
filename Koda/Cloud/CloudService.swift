@@ -67,8 +67,7 @@ final class CloudService {
     @ObservationIgnored private var mirror = CloudMirror()
     @ObservationIgnored private var history = CloudHistory()
     @ObservationIgnored private var historyChanged = false
-    /// How long each recent play was heard, by its key, while this run of the app heard it:
-    /// written with the play.
+    /// How long each recent play has been heard this run, by its key: written with the play.
     @ObservationIgnored private var heard: [String: Int64] = [:]
     @ObservationIgnored private var profile: UUID?
     @ObservationIgnored private var folder: URL?
@@ -363,12 +362,13 @@ final class CloudService {
 
     func becameActive() { syncSoon(after: .milliseconds(500)) }
 
-    /// Listening time the player credits to `song`: kept for the play it belongs to, the
-    /// newest in the history, and written with it.
-    func heard(_ seconds: TimeInterval, of song: Song) {
-        guard hasAccount, seconds > 0, let newest = library.history.first, newest.song.id == song.id else { return }
-        let key = CloudHistory.playKey(song: song.id, at: CloudHistory.ms(newest.date))
-        heard[key, default: 0] += Int64(seconds * 1000)
+    /// How long a counted play has now been heard in all (the player's `onPlayHeard`): kept by
+    /// the play's key and written with it. The history's own copy isn't updated as the song
+    /// goes on, only the log on disk.
+    func heard(play id: UUID, seconds: TimeInterval) {
+        guard hasAccount, seconds > 0, let event = library.history.prefix(50).first(where: { $0.id == id }) else { return }
+        let key = CloudHistory.playKey(song: event.song.id, at: CloudHistory.ms(event.date))
+        heard[key] = max(heard[key] ?? 0, Int64(seconds * 1000))
         if heard.count > 100 {
             let recent = Set(library.history.prefix(50).map { CloudHistory.playKey(song: $0.song.id, at: CloudHistory.ms($0.date)) })
             heard = heard.filter { recent.contains($0.key) }

@@ -22,6 +22,10 @@ final class AppModel {
     let profilePhotos: ProfilePhotos
     /// The active profile's Home, shared by the phone's tab and the Mac's page; a new one per profile.
     private(set) var home: HomeModel
+    /// The active profile's plays and the recaps told from them (Koda/Recap).
+    let recap: RecapModel
+    /// A recap's story asked for from outside a page (its notification, Siri), shown over the app.
+    var recapStory: RecapPeriod?
     let settings = AppSettings()
     let downloads: Downloads
     let lastFM: LastFM
@@ -136,6 +140,7 @@ final class AppModel {
         cloud = CloudService(library: library)
         cloud.profileName = { [roster] in roster.active.name }
         home = HomeModel(profile: roster.activeID)
+        recap = RecapModel(library: library)
         sleepTimer = SleepTimer(player: player)
         let settings = settings
         // Songs can be gigabytes; they come back from YouTube, so they stay out of iCloud backups.
@@ -147,10 +152,20 @@ final class AppModel {
         let audio = AudioStore(directory: audioDirectory, cacheLimit: settings.cacheLimit.rawValue)
         player.audioStore = audio
         downloads = Downloads(store: audio, music: music)
-        player.onSongStarted = { [library, videos] song in
+        player.onSongStarted = { [videos] _ in
             // A song and a video never play over each other.
             videos.pause()
-            if settings.savesListeningHistory { library.recordPlay(song) }
+        }
+        // A play enters the history once heard for 15 s, as on Android: skips leave nothing,
+        // and each play keeps how long it was heard (what Recap is told from).
+        player.onPlayCounted = { [library] id, song, started, heard in
+            if settings.savesListeningHistory { library.recordPlay(song, at: started, heard: heard, id: id) }
+        }
+        player.onPlayHeard = { [library, cloud] id, heard in
+            if settings.savesListeningHistory {
+                library.amendPlay(id, heard: heard)
+                cloud.heard(play: id, seconds: heard)
+            }
         }
         videos.onWatch = { [library] video in
             if settings.savesListeningHistory { library.recordWatch(video) }
@@ -165,11 +180,8 @@ final class AppModel {
         videos.pauseMusic = { [player] in
             if player.wantsToPlay { player.togglePlayPause(from: "a video starting") }
         }
-        player.onListened = { [library, cloud] song, seconds in
-            if settings.savesListeningHistory {
-                library.addListening(seconds, to: song)
-                cloud.heard(seconds, of: song)
-            }
+        player.onListened = { [library] song, seconds in
+            if settings.savesListeningHistory { library.addListening(seconds, to: song) }
         }
         player.isUnwanted = { [library] song in library.isHidden(song) }
         let lastFM = LastFM(directory: directory)
@@ -311,6 +323,29 @@ final class AppModel {
         pendingRoute = route
     }
 
+    /// A recap's story over the whole app; what covers the app gives way to it.
+    func showRecapStory(_ period: RecapPeriod) {
+        let covered = isNowPlayingPresented || isProfilePresented
+        isNowPlayingPresented = false
+        isProfilePresented = false
+        // A cover can't be presented while another is still leaving: wait for it to go.
+        Task {
+            if covered { try? await Task.sleep(for: .milliseconds(600)) }
+            recapStory = period
+        }
+    }
+
+    /// Recap itself (Siri, Shortcuts): its page on the Library tab, or the Mac's Listening Stats.
+    func showRecap() {
+        if Platform.isMac {
+            requestedMacSection = .stats
+        } else {
+            isProfilePresented = false
+            go(to: .library)
+            open(.recap(nil))
+        }
+    }
+
     /// Open Now Playing on one of its panels.
     func showNowPlaying(_ panel: NowPlayingView.Panel) {
         guard player.current != nil else { return }
@@ -431,6 +466,7 @@ final class AppModel {
     /// The app is leaving the screen: write what is only kept in memory.
     func saveState() {
         player.persistQueueNow()
+        player.checkpointListening()
         library.flush()
         cloud.save()
         downloads.store.flush()

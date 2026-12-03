@@ -130,6 +130,51 @@ import Testing
         #expect(told.first == .play(song: song.id, at: start))
     }
 
+    @Test func removingARunTellsEachPlay() {
+        let library = Library(directory: nil)
+        var told: [HistoryRemoval] = []
+        library.onHistoryRemoved = { told.append($0) }
+        let start = Date(timeIntervalSince1970: 1_764_000_000)
+        library.recordPlay(song, at: start)
+        library.recordPlay(song, at: start.addingTimeInterval(300))
+        let run = try! #require(PlayRun.runs(library.history).first)
+        library.removeFromHistory(run)
+        #expect(Set(told) == [.play(song: song.id, at: start), .play(song: song.id, at: start.addingTimeInterval(300))])
+    }
+
+    @Test func aPlaysOwnHeardTimeIsSent() {
+        let library = Library(directory: nil)
+        let start = Date(timeIntervalSince1970: 1_764_000_000)
+        library.recordPlay(song, at: start, heard: 42)
+        let h = CloudHistory()
+        let sent = h.unsent(in: library, heard: [:], now: start.addingTimeInterval(900))
+        let item = try! #require(sent.first?.value)
+        let object = try! JSONSerialization.jsonObject(with: item) as! [String: Any]
+        #expect(object["heard_ms"] as? Int == 42_000)
+    }
+
+    /// Synced plays reach the log Recap reads, keep their millisecond (so they aren't written
+    /// back as new plays), and a clear reaches plays older than History holds.
+    @Test func syncedPlaysAndClearsReachTheWholeLog() async {
+        let dir = FileManager.default.temporaryDirectory.appending(path: "koda-cloud-history-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let library = Library(directory: dir)
+        let start = Date(timeIntervalSince1970: 1_764_000_000.123)
+        let version = library.playsVersion
+        library.applySynced(plays: [SyncedPlay(song: other, date: start, heard: 90)])
+        #expect(library.playsVersion > version, "Recap reads again")
+        var all = await library.allPlays()
+        #expect(all.map(\.syncKey) == [CloudHistory.playKey(song: other.id, at: 1_764_000_000_123)])
+        #expect(all.first?.heard == 90)
+        #expect(CloudHistory().unsent(in: library, heard: [:], now: start.addingTimeInterval(900)).map(\.key)
+                == [CloudHistory.playKey(song: other.id, at: 1_764_000_000_123)],
+                "the same key as the account's, so writing it again changes nothing")
+
+        library.applySyncedClear(from: .distantPast, to: start, song: other.id)
+        all = await library.allPlays()
+        #expect(all.isEmpty && library.history.isEmpty)
+    }
+
     @Test func aSnapshotCarriesEveryPlayAndClearAndRestoresTheSame() {
         var h = CloudHistory()
         let a = play(song, at: 1000, heard: 5), b = play(other, at: 3000)

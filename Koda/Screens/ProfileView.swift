@@ -93,8 +93,9 @@ struct ProfileView: View {
                         .padding(.horizontal, 20)
                     topSongs(summary)
                     topArtists(summary)
-                    NavigationLink(value: Route.stats) {
-                        Label("All Listening Stats", systemImage: "chart.bar.xaxis")
+                    NavigationLink(value: Platform.isMac ? Route.stats : Route.recap(nil)) {
+                        Label(Platform.isMac ? "All Listening Stats" : "Your Recap",
+                              systemImage: Platform.isMac ? "chart.bar.xaxis" : "sparkles.rectangle.stack")
                             .font(.scaled(.body).weight(.semibold))
                             .frame(maxWidth: .infinity)
                     }

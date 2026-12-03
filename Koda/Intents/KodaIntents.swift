@@ -257,6 +257,23 @@ struct LikeCurrentSongIntent: AppIntent {
     }
 }
 
+// MARK: - Recap
+
+struct ShowRecapIntent: AppIntent {
+    static let title: LocalizedStringResource = "Show My Recap"
+    static let description = IntentDescription("Opens your Recap: your top songs, artists and albums, week by week, month by month and by the year.",
+                                               categoryName: "Library", searchKeywords: ["recap", "replay", "wrapped", "stats", "top songs"])
+    static let openAppWhenRun = true
+
+    @Dependency private var app: AppModel
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        app.showRecap()
+        return .result()
+    }
+}
+
 // MARK: - App Shortcuts
 
 /// Phrases Siri knows without setup, and the actions Shortcuts and Spotlight show first.
@@ -288,6 +305,11 @@ struct KodaShortcuts: AppShortcutsProvider {
             "Like this song in \(.applicationName)",
             "Love this song in \(.applicationName)",
         ], shortTitle: "Like Song", systemImageName: "heart")
+        AppShortcut(intent: ShowRecapIntent(), phrases: [
+            "Show my Recap in \(.applicationName)",
+            "Show my \(.applicationName) Recap",
+            "What have I been listening to in \(.applicationName)",
+        ], shortTitle: "Recap", systemImageName: "sparkles.rectangle.stack")
     }
 }
 

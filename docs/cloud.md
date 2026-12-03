@@ -15,7 +15,7 @@ Where the app's side of Koda Cloud stands and what comes next. The protocol, the
 Built and compiled in the Debug Mac app; not yet tried against a server or on an iPhone.
 
 - **Removing a device**: swipe or context menu on another device in the list, with a confirmation. It writes a removal link and a new epoch; the removed device's next sync is refused and it can only leave.
-- **History**: every play and how long it was heard, and clearing history or removing one play, sync through the `history` collection (`CloudHistory`, tested in `CloudHistoryTests`).
+- **History**: every play and how long it was heard, and clearing history or removing one play, sync through the `history` collection (`CloudHistory`, tested in `CloudHistoryTests`). Plays from other devices go into the play log (`plays.jsonl`), so Recap counts them.
 - **Device names**: each device names itself (the Mac's name; on iPhone the profile's name and the model), and any can be renamed from the list. The list shows each device's platform and when it was added.
 - **Recovery**: Settings → Koda Cloud → Recover With Words. Twenty-four cells, each checked against the word list as it is typed, with completions and paste; then the pairing field shows the work. The account moves to a new epoch afterwards, so a lost device reads nothing new.
 - **Snapshots**: written when the client says one is due, restored on a device's first sync.

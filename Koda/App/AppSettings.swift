@@ -134,6 +134,12 @@ final class AppSettings {
     var showsMixOnHome: Bool { didSet { defaults.set(showsMixOnHome, forKey: Keys.homeMix) } }
     /// YouTube Music's charts as a row on Home: the one row there not built from the listener.
     var showsChartsOnHome: Bool { didSet { defaults.set(showsChartsOnHome, forKey: Keys.homeCharts) } }
+    /// Recap's card on Home when a recap is due (iPhone).
+    var showsRecapOnHome: Bool { didSet { defaults.set(showsRecapOnHome, forKey: Keys.homeRecap) } }
+    /// Each card's song under a recap's story; the story's own button turns it off and on.
+    var recapSound: Bool { didSet { defaults.set(recapSound, forKey: Keys.recapSound) } }
+    /// A notification on the first of the month that the month's Recap is ready. Off until asked for.
+    var notifiesRecap: Bool { didSet { defaults.set(notifiesRecap, forKey: Keys.recapNotify) } }
     /// Every lyrics service, best first; the order decides which answer wins.
     var lyricsSourceOrder: [LyricsSource] { didSet { defaults.set(lyricsSourceOrder.map(\.rawValue), forKey: Keys.lyricsOrder) } }
     var disabledLyricsSources: Set<LyricsSource> { didSet { defaults.set(disabledLyricsSources.map(\.rawValue), forKey: Keys.lyricsDisabled) } }
@@ -185,6 +191,9 @@ final class AppSettings {
         static let animatedArt = "koda.player.animatedArt"
         static let homeCharts = "koda.home.charts"
         static let homeMix = "koda.home.mix"
+        static let homeRecap = "koda.home.recap"
+        static let recapSound = "koda.recap.sound"
+        static let recapNotify = "koda.recap.notify"
         static let videoHoverPreview = "koda.video.hoverPreview"
         static let pageWidth = "koda.mac.pageWidth"
         static let sponsorBlock = "koda.video.sponsorBlock"
@@ -220,6 +229,9 @@ final class AppSettings {
         animatedArt = d.string(forKey: Keys.animatedArt).flatMap(AnimatedArt.init(rawValue:)) ?? .wifiOnly
         showsChartsOnHome = d.object(forKey: Keys.homeCharts) as? Bool ?? true
         showsMixOnHome = d.object(forKey: Keys.homeMix) as? Bool ?? true
+        showsRecapOnHome = d.object(forKey: Keys.homeRecap) as? Bool ?? true
+        recapSound = d.object(forKey: Keys.recapSound) as? Bool ?? true
+        notifiesRecap = d.bool(forKey: Keys.recapNotify)
         previewsVideosOnHover = d.object(forKey: Keys.videoHoverPreview) as? Bool ?? true
         pageWidth = d.string(forKey: Keys.pageWidth).flatMap(PageWidth.init(rawValue:)) ?? .standard
         skipsSponsors = d.bool(forKey: Keys.sponsorBlock)

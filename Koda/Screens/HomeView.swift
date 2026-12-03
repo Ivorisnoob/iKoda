@@ -313,6 +313,7 @@ struct HomeView: View {
     @Environment(AppModel.self) private var app
     @Environment(Player.self) private var player
     @Environment(Library.self) private var library
+    @State private var recapStory: RecapPeriod?
     private var model: HomeModel { app.home }
 
     var body: some View {
@@ -370,6 +371,12 @@ struct HomeView: View {
         .onChange(of: app.settings.showsMixOnHome) { _, shows in
             if shows, model.mix == nil { Task { await load() } }
         }
+        // Whether a recap is due for its card: the plays are read off the main thread as Home
+        // appears, and only if they changed since. Not on every play: Home stays alive in its tab.
+        .task {
+            if app.settings.showsRecapOnHome, !Platform.isMac { await app.recap.refresh() }
+        }
+        .recapStories($recapStory)
     }
 
     @ViewBuilder
@@ -385,6 +392,12 @@ struct HomeView: View {
                     .loadingPlaceholder()
                     .padding(.horizontal, 20)
             }
+        }
+
+        if app.settings.showsRecapOnHome, !Platform.isMac, let due = app.recap.homeMoment {
+            RecapHomeCard(preview: due) { recapStory = due.period }
+                .padding(.horizontal, 20)
+                .transition(.scale(scale: 0.96).combined(with: .opacity))
         }
 
         JumpBackIn()

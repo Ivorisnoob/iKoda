@@ -11,8 +11,12 @@ public struct AndroidBackup: Sendable {
     public struct Play: Sendable, Equatable {
         public var song: Song
         public var date: Date
-        /// The song's length: Android records only plays that qualified, not how much was heard.
+        /// What the play counts for in the stats: the time heard when Android measured it,
+        /// else the song's length.
         public var seconds: TimeInterval
+        /// How long it was heard, measured (Android's `listenedMs`, from November 2026); nil for
+        /// older plays, which only know the song's length.
+        public var heard: TimeInterval?
     }
 
     public struct Playlist: Sendable, Equatable {
@@ -142,7 +146,9 @@ public struct AndroidBackup: Sendable {
         let artwork = (json["thumbnailUrl"] as? String).flatMap(URL.init(string:)).map { Artwork(url: $0) }
         let song = Song(id: id, title: title, artistLine: json["artist"] as? String ?? "", album: album,
                         duration: milliseconds > 0 ? milliseconds / 1000 : nil, artwork: artwork)
-        return Play(song: song, date: Date(timeIntervalSince1970: timestamp / 1000), seconds: max(0, milliseconds / 1000))
+        let heard = (json["listenedMs"] as? Double).map { max(0, $0 / 1000) }
+        return Play(song: song, date: Date(timeIntervalSince1970: timestamp / 1000),
+                    seconds: heard ?? max(0, milliseconds / 1000), heard: heard)
     }
 
     private static func isVideoId(_ id: String) -> Bool {

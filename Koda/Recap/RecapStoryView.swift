@@ -221,13 +221,14 @@ struct RecapStoryView: View {
                     .onChanged { value in
                         if !touching {
                             touching = true
-                            onScrubArea = canScrub(at: value.startLocation)
+                            let start = value.startLocation
+                            onScrubArea = canScrub(at: start)
                             holding = Task {
                                 try? await Task.sleep(for: .milliseconds(onScrubArea ? 180 : 220))
                                 guard !Task.isCancelled else { return }
                                 if onScrubArea {
                                     scrubbing = true
-                                    stage.scrub = value.startLocation
+                                    stage.scrub = start
                                 } else {
                                     isHeld = true
                                 }

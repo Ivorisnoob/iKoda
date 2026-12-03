@@ -464,7 +464,7 @@ struct RaceCard: View {
 
 /// The top artist's face (Apple's moving portrait when there is one), their name set a word to a
 /// line as large as it fits, and their part of the listening.
-struct TopArtistCard: View {
+struct RecapArtistCard: View {
     let story: RecapStory
     let shown: Bool
     @Environment(AppModel.self) private var app
@@ -608,7 +608,7 @@ struct RegularsCard: View {
         if index == 0 {
             Color.clear
                 .frame(width: side, height: side)
-                .recapSlot(TopArtistCard.face(artist, apple: stage.topApple, photo: app.recap.photo(of: artist)))
+                .recapSlot(RecapArtistCard.face(artist, apple: stage.topApple, photo: app.recap.photo(of: artist)))
         } else {
             ArtworkView(artwork: app.recap.photo(of: artist), size: RecapStory.Size.regular, circle: true, fillsFrame: true)
                 .frame(width: side, height: side)
@@ -705,7 +705,7 @@ struct RidgeCard: View {
         HStack(spacing: 7) {
             Group {
                 if index == 0 {
-                    Color.clear.recapSlot(TopArtistCard.face(artist, apple: stage.topApple, photo: app.recap.photo(of: artist)))
+                    Color.clear.recapSlot(RecapArtistCard.face(artist, apple: stage.topApple, photo: app.recap.photo(of: artist)))
                 } else {
                     ArtworkView(artwork: app.recap.photo(of: artist), size: RecapStory.Size.avatar, circle: true)
                 }

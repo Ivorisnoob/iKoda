@@ -227,7 +227,7 @@ struct RecapCardView: View {
             case .topSong: TopSongCard(story: story, shown: shown)
             case .topSongs: ChartCard(story: story, shown: shown)
             case .race: RaceCard(story: story, shown: shown)
-            case .topArtist: TopArtistCard(story: story, shown: shown)
+            case .topArtist: RecapArtistCard(story: story, shown: shown)
             case .topArtists: RegularsCard(story: story, shown: shown)
             case .ridge: RidgeCard(story: story, shown: shown)
             case .topAlbum: TopAlbumCard(story: story, shown: shown)

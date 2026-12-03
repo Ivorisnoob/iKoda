@@ -27,14 +27,15 @@ enum RecapNotifications {
     /// Plan the next notice, or take it away when it's off or the month is too quiet so far.
     static func update(app: AppModel) {
         let center = UNUserNotificationCenter.current()
-        let calendar = Calendar.current
-        guard app.settings.notifiesRecap, app.settings.savesListeningHistory,
-              let month = calendar.dateInterval(of: .month, for: Date()) else {
+        guard app.settings.notifiesRecap, app.settings.savesListeningHistory, let month = noticeMonth() else {
             center.removePendingNotificationRequests(withIdentifiers: [identifier])
             return
         }
+        let calendar = Calendar.current
         // The history in memory is newest first, and holds far more than a month.
-        let plays = app.library.history.prefix(while: { $0.date >= month.start })
+        let plays = app.library.history
+            .drop(while: { $0.date >= month.end })
+            .prefix(while: { $0.date >= month.start })
         let days = Set(plays.map { calendar.startOfDay(for: $0.date) }).count
         guard Recap.hasStory(.month, plays: plays.count, activeDays: days) else {
             center.removePendingNotificationRequests(withIdentifiers: [identifier])
@@ -50,6 +51,15 @@ enum RecapNotifications {
         let request = UNNotificationRequest(identifier: identifier, content: content,
                                             trigger: UNCalendarNotificationTrigger(dateMatching: when, repeats: false))
         center.add(request)
+    }
+
+    /// The month whose notice is still to come: this one, except on the 1st before ten, when last
+    /// month's is still waiting to be sent (counting the new month then would take it away).
+    private static func noticeMonth(now: Date = Date(), calendar: Calendar = .current) -> DateInterval? {
+        guard let thisMonth = calendar.dateInterval(of: .month, for: now),
+              let sendsAt = calendar.date(bySettingHour: 10, minute: 0, second: 0, of: thisMonth.start) else { return nil }
+        guard now < sendsAt else { return thisMonth }
+        return calendar.dateInterval(of: .month, for: thisMonth.start.addingTimeInterval(-1))
     }
 
     /// A notice was tapped: its month's story.

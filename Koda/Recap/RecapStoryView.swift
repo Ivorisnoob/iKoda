@@ -235,7 +235,10 @@ struct RecapStoryView: View {
             return
         }
         let story = RecapStory(recap)
-        await app.recap.loadPhotos(for: Array(recap.topArtists.prefix(5)), music: app.music, known: app.home.artistPhotos)
+        // Not waited for: the first cards need no faces, and the artists' cards take theirs as
+        // they come (the model is observed).
+        let model = app.recap, music = app.music, known = app.home.artistPhotos
+        Task { await model.loadPhotos(for: Array(recap.topArtists.prefix(5)), music: music, known: known) }
         withAnimation(.smooth(duration: 0.6)) { self.story = story }
         await show(0)
     }
@@ -283,7 +286,7 @@ struct RecapStoryView: View {
 
     private func playTopSongs() {
         guard let songs = story?.recap.topSongs.prefix(50).map(\.song), !songs.isEmpty else { return }
-        sound?.end()
+        sound?.end(resumingApp: false)
         sound = nil
         player.play(songs)
         dismiss()

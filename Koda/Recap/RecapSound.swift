@@ -82,7 +82,9 @@ final class RecapSound {
     }
 
     /// The story closed: the music fades away and the app's own comes back if it was playing.
-    func end() {
+    /// Fades the story's song out and gives the sound back: the app's song plays on where it was
+    /// paused, unless the listener is starting something else (`resumingApp` false).
+    func end(resumingApp: Bool = true) {
         loading?.cancel()
         fading?.cancel()
         songID = nil
@@ -101,7 +103,7 @@ final class RecapSound {
                 player.replaceCurrentItem(with: nil)
             }
         }
-        if resumesApp, let appPlayer, !appPlayer.wantsToPlay {
+        if resumingApp, resumesApp, let appPlayer, !appPlayer.wantsToPlay {
             appPlayer.togglePlayPause(from: "a recap story ending")
         }
         resumesApp = false

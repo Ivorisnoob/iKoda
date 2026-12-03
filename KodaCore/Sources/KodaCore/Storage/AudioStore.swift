@@ -110,10 +110,24 @@ public final class AudioStore: @unchecked Sendable {
             guard var entry = entries[videoId], entry.isComplete else { return nil }
             entry.lastUsed = Date()
             entries[videoId] = entry
-            return ResolvedStream(videoId: videoId, url: fileURL(videoId), userAgent: "", itag: entry.itag ?? 0,
-                                  contentLength: entry.contentLength, duration: entry.duration,
-                                  loudnessDb: entry.loudnessDb, expiresAt: nil)
+            return fileStream(entry)
         }
+    }
+
+    /// The song's file for a preview (a recap's story), when every byte of it is here. A preview
+    /// isn't a play, so unlike `completeStream` it leaves the song's place in the cache, and in
+    /// Ready Offline's order, as it was.
+    public func previewStream(_ videoId: String) -> ResolvedStream? {
+        lock.withLock {
+            guard let entry = entries[videoId], entry.isComplete else { return nil }
+            return fileStream(entry)
+        }
+    }
+
+    private func fileStream(_ entry: Entry) -> ResolvedStream {
+        ResolvedStream(videoId: entry.videoId, url: fileURL(entry.videoId), userAgent: "", itag: entry.itag ?? 0,
+                       contentLength: entry.contentLength, duration: entry.duration,
+                       loudnessDb: entry.loudnessDb, expiresAt: nil)
     }
 
     func contiguousLength(_ videoId: String, from offset: Int64) -> Int64 {

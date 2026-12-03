@@ -233,7 +233,9 @@ struct RecapStoryView: View {
 
     private func begin() async {
         guard story == nil else { return }
-        let sound = RecapSound(music: app.music, isMuted: !app.settings.recapSound)
+        let clock = ContinuousClock()
+        let deadline = clock.now + RecapPreload.openingLimit
+        let sound = RecapSound(music: app.music, store: player.audioStore, isMuted: !app.settings.recapSound)
         self.sound = sound
         sound.begin(pausing: player)
         guard let recap = await app.recap.recap(period) else {
@@ -245,9 +247,12 @@ struct RecapStoryView: View {
         // they come (the model is observed).
         let model = app.recap, music = app.music, known = app.home.artistPhotos
         Task { await model.loadPhotos(for: Array(recap.topArtists.prefix(5)), music: music, known: known) }
+        // The first card's song loads while its pictures do, and the story opens with both
+        // when they come in time.
         sound.prepare(story.cards.prefix(3).map(story.song))
         // Usually fetched already, from Recap's page or Home's card.
         await RecapPreload.opening(of: story, app: app, scale: scale)
+        await sound.waitForStaged(until: deadline)
         withAnimation(.smooth(duration: 0.6)) { self.story = story }
         await show(0)
     }

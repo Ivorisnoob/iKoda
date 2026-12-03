@@ -59,6 +59,24 @@ struct AudioStoreTests {
         #expect(try Data(contentsOf: file.url) == Data(0..<10))
     }
 
+    @Test func aPreviewPlaysTheFileWithoutCountingAsAUse() throws {
+        let (store, directory) = try makeStore()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        store.prepare(stream("a", length: 4), song: Song(id: "a", title: "A", artistLine: "Artist"))
+        try store.write(Data([1, 2, 3, 4]), at: 0, for: "a")
+        store.prepare(stream("partial", length: 4), song: nil)
+        try store.write(Data([1, 2]), at: 0, for: "partial")
+
+        let used = try #require(store.entry("a")).lastUsed
+        let file = try #require(store.previewStream("a"))
+        #expect(file.url.isFileURL)
+        #expect(file.duration == 200)
+        #expect(try Data(contentsOf: file.url) == Data([1, 2, 3, 4]))
+        #expect(store.entry("a")?.lastUsed == used, "a preview counted as playing the song")
+        #expect(store.previewStream("partial") == nil)
+        #expect(store.previewStream("missing") == nil)
+    }
+
     @Test func remembersWhatItHoldsAcrossLaunches() throws {
         let (store, directory) = try makeStore()
         defer { try? FileManager.default.removeItem(at: directory) }

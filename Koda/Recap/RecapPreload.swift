@@ -109,9 +109,12 @@ enum RecapPreload {
         if card == .topArtist { await appleArtist(of: story, app: app, scale: scale) }
     }
 
+    /// How long a story waits for its first card's pictures and song before opening anyway.
+    static let openingLimit: Duration = .milliseconds(1500)
+
     /// The first card, waited for at most `limit`: the story opens whole, or soon anyway. What
     /// isn't in by then carries on loading and fades in.
-    static func opening(of story: RecapStory, app: AppModel, scale: CGFloat, limit: Duration = .milliseconds(1500)) async {
+    static func opening(of story: RecapStory, app: AppModel, scale: CGFloat, limit: Duration = openingLimit) async {
         guard let first = story.cards.first else { return }
         let flag = Flag()
         Task {

@@ -199,4 +199,19 @@ import Testing
         #expect(recap?.hasStory == false)
         #expect(recap?.race == nil && recap?.longSitting == nil && recap?.oddHour == nil)
     }
+
+    @Test func aStoryNeedsPlaysOnSeveralDays() {
+        // A binge on one day is not a week's story; the same plays over two days are.
+        #expect(!Recap.hasStory(.week, plays: 40, activeDays: 1))
+        #expect(Recap.hasStory(.week, plays: 10, activeDays: 2))
+        #expect(!Recap.hasStory(.month, plays: 29, activeDays: 20))
+        #expect(Recap.hasStory(.month, plays: 30, activeDays: 5))
+        // A year asks for more than a month: a month of listening isn't a year's story.
+        #expect(!Recap.hasStory(.year, plays: 180, activeDays: 30))
+        #expect(Recap.hasStory(.year, plays: 200, activeDays: 30))
+        let preview = RecapPreview(period: RecapPeriod(kind: .allTime, start: Date(timeIntervalSince1970: 0),
+                                                       end: Date(timeIntervalSince1970: 86_400 * 10), inProgress: true),
+                                   plays: 30, heard: 6_000, activeDays: 5, topSongs: [])
+        #expect(preview.hasStory)
+    }
 }

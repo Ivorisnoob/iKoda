@@ -238,8 +238,10 @@ public struct Recap: Sendable {
     public var historyStarts: Date?
 
     /// Enough listening for a story rather than figures alone.
-    public var hasStory: Bool {
-        switch period.kind {
+    public var hasStory: Bool { Self.hasStory(period.kind, plays: plays, activeDays: activeDays) }
+
+    public static func hasStory(_ kind: RecapPeriod.Kind, plays: Int, activeDays: Int) -> Bool {
+        switch kind {
         case .week: plays >= 10 && activeDays >= 2
         case .month: plays >= 30 && activeDays >= 5
         case .year: plays >= 200 && activeDays >= 30
@@ -265,4 +267,13 @@ public struct RecapPreview: Hashable, Sendable, Identifiable {
     /// The most kept-coming-back-to songs, up to four: the card's covers.
     public var topSongs: [Song]
     public var id: String { period.id }
+    public var hasStory: Bool { Recap.hasStory(period.kind, plays: plays, activeDays: activeDays) }
+
+    public init(period: RecapPeriod, plays: Int, heard: TimeInterval, activeDays: Int, topSongs: [Song]) {
+        self.period = period
+        self.plays = plays
+        self.heard = heard
+        self.activeDays = activeDays
+        self.topSongs = topSongs
+    }
 }

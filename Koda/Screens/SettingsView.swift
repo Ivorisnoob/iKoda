@@ -198,6 +198,34 @@ struct SettingsView: View {
                 }
 
                 Section {
+                    Toggle(isOn: $settings.showsRecapOnHome) {
+                        SettingLabel("Recap on Home", systemImage: "sparkles.rectangle.stack.fill", tint: .teal)
+                    }
+                    Toggle(isOn: $settings.recapSound) {
+                        SettingLabel("Music in Stories", systemImage: "speaker.wave.2.fill", tint: .pink)
+                    }
+                    // On only once notifications are allowed; asked as it is turned on.
+                    Toggle(isOn: Binding(get: { app.settings.notifiesRecap }, set: { on in
+                        let app = app
+                        if on {
+                            Task {
+                                app.settings.notifiesRecap = await RecapNotifications.requestPermission()
+                                RecapNotifications.update(app: app)
+                            }
+                        } else {
+                            app.settings.notifiesRecap = false
+                            RecapNotifications.update(app: app)
+                        }
+                    })) {
+                        SettingLabel("Monthly Recap", systemImage: "bell.badge.fill", tint: .red)
+                    }
+                } header: {
+                    Text("Recap")
+                } footer: {
+                    Text("Recap on Home shows last month's Recap in the first week of each month, and the year so far in December. Monthly Recap sends a notification on the first of the month when last month's is ready.")
+                }
+
+                Section {
                     NavigationLink {
                         PrivacySettingsView()
                     } label: {

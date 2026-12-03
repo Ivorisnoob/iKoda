@@ -22,6 +22,10 @@ final class AppModel {
     let profilePhotos: ProfilePhotos
     /// The active profile's Home, shared by the phone's tab and the Mac's page; a new one per profile.
     private(set) var home: HomeModel
+    /// The active profile's plays and the recaps told from them (Koda/Recap).
+    let recap: RecapModel
+    /// A recap's story asked for from outside a page (its notification, Siri), shown over the app.
+    var recapStory: RecapPeriod?
     let settings = AppSettings()
     let downloads: Downloads
     let lastFM: LastFM
@@ -135,6 +139,7 @@ final class AppModel {
         library = Library(directory: roster.folder(for: roster.activeID))
         cloud = CloudService(library: library)
         home = HomeModel(profile: roster.activeID)
+        recap = RecapModel(library: library)
         sleepTimer = SleepTimer(player: player)
         let settings = settings
         // Songs can be gigabytes; they come back from YouTube, so they stay out of iCloud backups.
@@ -312,6 +317,29 @@ final class AppModel {
     func open(_ route: Route) {
         isNowPlayingPresented = false
         pendingRoute = route
+    }
+
+    /// A recap's story over the whole app; what covers the app gives way to it.
+    func showRecapStory(_ period: RecapPeriod) {
+        let covered = isNowPlayingPresented || isProfilePresented
+        isNowPlayingPresented = false
+        isProfilePresented = false
+        // A cover can't be presented while another is still leaving: wait for it to go.
+        Task {
+            if covered { try? await Task.sleep(for: .milliseconds(600)) }
+            recapStory = period
+        }
+    }
+
+    /// Recap itself (Siri, Shortcuts): its page on the Library tab, or the Mac's Listening Stats.
+    func showRecap() {
+        if Platform.isMac {
+            requestedMacSection = .stats
+        } else {
+            isProfilePresented = false
+            go(to: .library)
+            open(.recap(nil))
+        }
     }
 
     /// Open Now Playing on one of its panels.

@@ -18,6 +18,9 @@ struct RootView: View {
     /// source view and falls back to a plain slide up (FB20772137, iOS 26.1 on). The model's
     /// `isNowPlayingPresented` mirrors it, for opening and closing from elsewhere.
     @State private var showsNowPlaying = false
+    /// A recap's story asked for from outside a page (its notification, Siri); owned here for the
+    /// same reason as Now Playing's, and mirrored from `AppModel.recapStory`.
+    @State private var recapStory: RecapPeriod?
 
     private var showsVideoBar: Bool {
         let videos = model.videos
@@ -126,6 +129,12 @@ struct RootView: View {
         .sheet(isPresented: $model.isAddingProfile) { AddProfileView().appEnvironment(model) }
         .fullScreenCover(item: $model.onboarding) { start in
             OnboardingView(start: start, music: model.music, library: model.library).appEnvironment(model)
+        }
+        .recapStories($recapStory)
+        .onChange(of: model.recapStory, initial: true) { _, period in
+            guard let period else { return }
+            recapStory = period
+            model.recapStory = nil
         }
         // Pages opened in another profile (its playlists, its liked songs) aren't this one's.
         .onChange(of: model.roster.activeID) {

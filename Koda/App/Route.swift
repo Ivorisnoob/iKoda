@@ -12,8 +12,12 @@ enum Route: Hashable {
     case shelf(Shelf)
     /// A playlist made on this phone.
     case userPlaylist(UUID)
-    /// Listening statistics in full.
+    /// Listening statistics in full (the Mac's; the iPhone has Recap).
     case stats
+    /// Recap, opened on a period, or on the newest month when nil.
+    case recap(RecapPeriod?)
+    /// A period's top songs, up to a hundred.
+    case recapSongs(RecapPeriod)
     /// Every play, by day.
     case history
     /// A YouTube video's watch page.
@@ -88,6 +92,8 @@ private struct RouteDestinations: ViewModifier {
         case .shelf(let shelf): ShelfGridView(shelf: shelf)
         case .userPlaylist(let id): UserPlaylistView(id: id)
         case .stats: StatsView()
+        case .recap(let period): RecapView(start: period)
+        case .recapSongs(let period): RecapSongsView(period: period)
         case .history: HistoryView()
         case .video(let video): VideoWatchView(video: video)
         case .channel(let id, let name): ChannelView(channelId: id, name: name)

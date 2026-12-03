@@ -59,7 +59,7 @@ struct LibraryView: View {
                     Divider().padding(.leading, 56)
                     LibraryLink(title: "History", systemImage: "clock.arrow.circlepath", tint: .orange, count: 0, route: .history)
                     Divider().padding(.leading, 56)
-                    LibraryLink(title: "Listening Stats", systemImage: "chart.bar.fill", tint: .teal, count: 0, route: .stats)
+                    LibraryLink(title: "Recap", systemImage: "sparkles.rectangle.stack.fill", tint: .teal, count: 0, route: .recap(nil))
                 }
                 .padding(.horizontal, 20)
 

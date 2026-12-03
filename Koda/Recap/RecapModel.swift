@@ -202,6 +202,15 @@ extension DayPart {
         case .night: "at night"
         }
     }
+
+    var symbol: String {
+        switch self {
+        case .morning: "sunrise.fill"
+        case .afternoon: "sun.max.fill"
+        case .evening: "sunset.fill"
+        case .night: "moon.stars.fill"
+        }
+    }
 }
 
 extension TimeInterval {

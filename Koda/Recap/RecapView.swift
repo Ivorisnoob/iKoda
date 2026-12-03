@@ -9,6 +9,7 @@ struct RecapView: View {
     @Environment(AppModel.self) private var app
     @Environment(Player.self) private var player
     @Environment(Library.self) private var library
+    @Environment(\.displayScale) private var scale
     @State private var kind: RecapPeriod.Kind
     @State private var selectedID: String?
     @State private var recap: Recap?
@@ -104,9 +105,14 @@ struct RecapView: View {
         let built = await model.recap(selected.period)
         guard selected.id == self.selected?.id else { return }
         recap = built
-        if let built {
-            await model.loadPhotos(for: Array(built.topArtists.prefix(10)), music: app.music, known: app.home.artistPhotos)
-        }
+        guard let built else { return }
+        await model.loadPhotos(for: Array(built.topArtists.prefix(10)), music: app.music, known: app.home.artistPhotos)
+        // The story's pictures and first song, once the period has stayed chosen a moment:
+        // swiping past periods on the shelf shouldn't fetch every one of them.
+        guard built.hasStory else { return }
+        try? await Task.sleep(for: .milliseconds(600))
+        guard !Task.isCancelled else { return }
+        await RecapPreload.story(RecapStory(built), app: app, scale: scale)
     }
 
     // MARK: Shelf
@@ -191,18 +197,26 @@ struct RecapView: View {
                     .frame(maxWidth: recap.days.count > 62 ? .infinity : 340)
                     .padding(16)
                     .frame(maxWidth: .infinity)
-                    .glassEffect(.regular, in: .rect(cornerRadius: 24, style: .continuous))
+                    .background(.background.secondary, in: .rect(cornerRadius: 24, style: .continuous))
             }
             .padding(.horizontal, 20)
         }
         if recap.plays >= 10 {
             VStack(alignment: .leading, spacing: 12) {
                 SectionHeader(title: "Your hours")
-                RecapHoursDial(hours: recap.hours, tint: .accentColor)
-                    .frame(maxWidth: 300, maxHeight: 300)
-                    .padding(8)
-                    .frame(maxWidth: .infinity)
-                    .glassEffect(.regular, in: .rect(cornerRadius: 24, style: .continuous))
+                VStack(spacing: 14) {
+                    RecapHoursDial(hours: recap.hours, tint: .accentColor)
+                        .frame(maxWidth: 290)
+                    Text(Self.hoursLine(recap.hours))
+                        .font(.scaled(.subheadline))
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.horizontal, 20)
+                .padding(.vertical, 22)
+                .frame(maxWidth: .infinity)
+                .background(.background.secondary, in: .rect(cornerRadius: 24, style: .continuous))
             }
             .padding(.horizontal, 20)
         }
@@ -320,6 +334,13 @@ struct RecapView: View {
                 .buttonStyle(.plain)
             }
         }
+    }
+
+    /// "You listened most from 7 PM to 9 PM, mostly to Radiohead."
+    private static func hoursLine(_ hours: RecapHours) -> String {
+        let from = RecapHoursDial.hourText(hours.bandStart)
+        let to = RecapHoursDial.hourText((hours.bandStart + 2) % 24)
+        return "You listened most from \(from) to \(to)\(hours.bandArtist.map { ", mostly to \($0)" } ?? "")."
     }
 
     // MARK: Footer

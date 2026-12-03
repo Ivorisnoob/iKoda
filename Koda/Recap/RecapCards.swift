@@ -180,7 +180,7 @@ private struct OpeningCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Spacer(minLength: 0)
-            CoverFan(covers: recap.topSongs.prefix(4).compactMap(\.song.artwork), size: 170)
+            CoverFan(covers: recap.topSongs.prefix(4).compactMap(\.song.artwork), size: RecapStory.Size.fan)
                 .frame(maxWidth: .infinity)
                 .scaleEffect(shown ? 1 : 0.85)
                 .recapRise(shown)
@@ -236,7 +236,7 @@ private struct TopSongCard: View {
         VStack(alignment: .leading, spacing: 12) {
             Eyebrow(text: "Your top song").recapRise(shown)
             Spacer(minLength: 0)
-            BigCover(artwork: entry.song.artwork, size: 270)
+            BigCover(artwork: entry.song.artwork, size: RecapStory.Size.cover)
                 .frame(maxWidth: .infinity)
                 .scaleEffect(shown ? 1 : 0.9)
                 .recapRise(shown, delay: 0.1)
@@ -262,7 +262,7 @@ private struct RankedSongsCard: View {
                     Text("\(index + 1)")
                         .font(.scaledSystem(size: 28, weight: .bold, design: .serif))
                         .frame(width: 30)
-                    ArtworkView(artwork: entry.song.artwork, size: 64, cornerRadius: 8)
+                    ArtworkView(artwork: entry.song.artwork, size: RecapStory.Size.row, cornerRadius: 8)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(entry.song.title).font(.scaled(.title3).weight(.semibold)).lineLimit(1)
                         Text("\(entry.song.artistLine) · \(entry.plays.counted("play", "plays"))")
@@ -323,9 +323,9 @@ private struct TopArtistCard: View {
             Eyebrow(text: "Your top artist").recapRise(shown)
             Spacer(minLength: 0)
             ZStack {
-                BigCover(artwork: apple?.still(.square, pixels: 900) ?? photo, size: 250, circle: true)
+                BigCover(artwork: apple?.still(.square, pixels: RecapStory.Size.appleStill) ?? photo, size: RecapStory.Size.artist, circle: true)
                 MotionLoop(covers: apple?.motion, shape: .square, isPlaying: shown)
-                    .frame(width: 250, height: 250)
+                    .frame(width: RecapStory.Size.artist, height: RecapStory.Size.artist)
                     .clipShape(.circle)
             }
             .frame(maxWidth: .infinity)
@@ -365,7 +365,7 @@ private struct RankedArtistsCard: View {
                     Text("\(index + 1)")
                         .font(.scaledSystem(size: 28, weight: .bold, design: .serif))
                         .frame(width: 30)
-                    ArtworkView(artwork: photo(artist), size: 64, circle: true)
+                    ArtworkView(artwork: photo(artist), size: RecapStory.Size.row, circle: true)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(artist.name).font(.scaled(.title3).weight(.semibold)).lineLimit(1)
                         Text(artist.heard.recapMinutes.counted("minute", "minutes"))
@@ -388,7 +388,7 @@ private struct TopAlbumCard: View {
         VStack(alignment: .leading, spacing: 12) {
             Eyebrow(text: "Your top album").recapRise(shown)
             Spacer(minLength: 0)
-            BigCover(artwork: album.artwork, size: 270)
+            BigCover(artwork: album.artwork, size: RecapStory.Size.cover)
                 .frame(maxWidth: .infinity)
                 .rotation3DEffect(.degrees(shown ? 0 : 25), axis: (x: 0, y: 1, z: 0), perspective: 0.6)
                 .recapRise(shown, delay: 0.1)
@@ -453,7 +453,7 @@ private struct CameBackCard: View {
         VStack(alignment: .leading, spacing: 12) {
             Eyebrow(text: "Back again").recapRise(shown)
             Spacer(minLength: 0)
-            BigCover(artwork: back.song.song.artwork, size: 230)
+            BigCover(artwork: back.song.song.artwork, size: RecapStory.Size.moment)
                 .frame(maxWidth: .infinity)
                 .recapRise(shown, delay: 0.1)
             Spacer(minLength: 0)
@@ -472,7 +472,7 @@ private struct SittingCard: View {
         VStack(alignment: .leading, spacing: 12) {
             Eyebrow(text: "Your longest session").recapRise(shown)
             Spacer(minLength: 0)
-            CoverFan(covers: sitting.songs.prefix(4).compactMap(\.artwork), size: 160)
+            CoverFan(covers: sitting.songs.prefix(4).compactMap(\.artwork), size: RecapStory.Size.sittingFan)
                 .frame(maxWidth: .infinity)
                 .recapRise(shown, delay: 0.1)
             Spacer(minLength: 0)
@@ -496,7 +496,7 @@ private struct NewArtistCard: View {
         VStack(alignment: .leading, spacing: 12) {
             Eyebrow(text: "New to you").recapRise(shown)
             Spacer(minLength: 0)
-            BigCover(artwork: found.song.artwork, size: 230)
+            BigCover(artwork: found.song.artwork, size: RecapStory.Size.moment)
                 .frame(maxWidth: .infinity)
                 .recapRise(shown, delay: 0.1)
             Spacer(minLength: 0)
@@ -523,7 +523,7 @@ private struct OddHourCard: View {
             Line(text: play.date.formatted(.dateTime.weekday(.wide).day().month(.wide))).recapRise(shown, delay: 0.25)
             Spacer(minLength: 0)
             HStack(spacing: 14) {
-                ArtworkView(artwork: play.song.artwork, size: 72, cornerRadius: 9)
+                ArtworkView(artwork: play.song.artwork, size: RecapStory.Size.odd, cornerRadius: 9)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(play.song.title).font(.scaled(.title3).weight(.semibold)).lineLimit(2)
                     Text(play.song.artistLine).font(.scaled(.subheadline)).foregroundStyle(.white.opacity(0.75)).lineLimit(1)
@@ -591,10 +591,10 @@ struct RecapSummaryGrid: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
             HStack(spacing: 16) {
-                ArtworkView(artwork: recap.topSongs.first?.song.artwork, size: 120, cornerRadius: 10)
+                ArtworkView(artwork: recap.topSongs.first?.song.artwork, size: RecapStory.Size.summary, cornerRadius: 10)
                     .shadow(color: .black.opacity(0.3), radius: 14, y: 8)
                 if let artist = recap.topArtists.first {
-                    ArtworkView(artwork: artistPhoto ?? artist.topSongs.first?.artwork, size: 120, circle: true)
+                    ArtworkView(artwork: artistPhoto ?? artist.topSongs.first?.artwork, size: RecapStory.Size.summary, circle: true)
                         .shadow(color: .black.opacity(0.3), radius: 14, y: 8)
                 }
             }

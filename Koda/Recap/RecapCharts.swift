@@ -2,59 +2,88 @@ import Charts
 import KodaCore
 import SwiftUI
 
-/// The day as a clock face: twenty-four equal slices from midnight at the top, each as strong
-/// as the listening that started in that hour.
+/// The day as a clock, midnight at the top: a bar for each hour, as long as the listening that
+/// started in it, over a faint track, and the busiest two hours in full colour. Everything is
+/// measured from the dial's own size, so the hour marks keep clear of the bars and the time in
+/// the middle fits its hole however large the dial is drawn.
 struct RecapHoursDial: View {
     let hours: RecapHours
     var tint: Color = .primary
-    /// Slices light up one after another, clockwise from midnight.
+    /// The bars grow out one after another, clockwise from midnight.
     var shown = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private struct Slice: Identifiable {
-        let hour: Int
-        let share: Double
-        var id: Int { hour }
-    }
-
-    private var slices: [Slice] {
-        let most = max(hours.heard.max() ?? 0, 1)
-        return hours.heard.enumerated().map { Slice(hour: $0.offset, share: $0.element / most) }
-    }
-
     var body: some View {
-        Chart(slices) { slice in
-            SectorMark(angle: .value("Hour", 1), innerRadius: .ratio(0.58), angularInset: 1.5)
-                .cornerRadius(3)
-                .foregroundStyle(tint.opacity(shown ? 0.12 + 0.88 * slice.share : 0.06))
+        GeometryReader { proxy in
+            let side = min(proxy.size.width, proxy.size.height)
+            dial(side: side)
+                .frame(width: side, height: side)
+                .position(x: proxy.size.width / 2, y: proxy.size.height / 2)
         }
-        .chartLegend(.hidden)
-        .animation(reduceMotion ? .easeOut(duration: 0.3) : .smooth(duration: 1.2), value: shown)
-        .overlay {
-            VStack(spacing: 0) {
+        .aspectRatio(1, contentMode: .fit)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Your hours")
+        .accessibilityValue("Most listening from \(Self.hourText(hours.bandStart)) to \(Self.hourText((hours.bandStart + 2) % 24))")
+    }
+
+    private func dial(side: CGFloat) -> some View {
+        let gutter = side * 0.12
+        let outer = side / 2 - gutter
+        let inner = outer * 0.52
+        let reach = outer - inner
+        let width: CGFloat = max(3, 2 * .pi * inner / 24 * 0.58)
+        let most: Double = max(hours.heard.max() ?? 0, 1)
+        let peak: Set<Int> = [hours.bandStart, (hours.bandStart + 1) % 24]
+        return ZStack {
+            ForEach(0..<24, id: \.self) { hour in
+                let share = CGFloat(hours.heard[hour] / most)
+                let grown: CGFloat = shown ? share : 0
+                let length: CGFloat = width + (reach - width) * grown
+                let strength: Double = peak.contains(hour) ? 1 : (share > 0 ? 0.42 : 0)
+                Capsule()
+                    .fill(tint.opacity(0.09))
+                    .frame(width: width, height: reach)
+                    .offset(y: -(inner + reach / 2))
+                    .rotationEffect(Self.angle(Double(hour) + 0.5))
+                Capsule()
+                    .fill(tint.opacity(strength))
+                    .frame(width: width, height: length)
+                    .offset(y: -(inner + length / 2))
+                    .rotationEffect(Self.angle(Double(hour) + 0.5))
+                    .animation(reduceMotion ? .easeOut(duration: 0.3) : .spring(duration: 0.7, bounce: 0.3).delay(Double(hour) * 0.03), value: shown)
+            }
+            ForEach([0, 6, 12, 18], id: \.self) { hour in
+                let radians: Double = Self.angle(Double(hour)).radians
+                let radius: CGFloat = outer + gutter / 2
+                Text(Self.hourText(hour))
+                    .font(.system(size: side * 0.042, weight: .semibold, design: .rounded))
+                    .foregroundStyle(tint.opacity(0.6))
+                    .fixedSize()
+                    .offset(x: CGFloat(sin(radians)) * radius, y: -CGFloat(cos(radians)) * radius)
+            }
+            VStack(spacing: inner * 0.04) {
+                Image(systemName: DayPart(hour: (hours.bandStart + 1) % 24).symbol)
+                    .font(.system(size: inner * 0.26, weight: .semibold))
+                    .foregroundStyle(tint)
+                    .symbolRenderingMode(.hierarchical)
                 Text(Self.hourText(hours.bandStart))
-                    .font(.scaledSystem(size: 28, weight: .bold, design: .rounded))
+                    .font(.system(size: inner * 0.4, weight: .bold, design: .rounded))
                     .monospacedDigit()
                 Text("to \(Self.hourText((hours.bandStart + 2) % 24))")
-                    .font(.scaled(.subheadline).weight(.medium))
-                    .foregroundStyle(.secondary)
+                    .font(.system(size: inner * 0.19, weight: .medium, design: .rounded))
+                    .opacity(0.6)
             }
+            .lineLimit(1)
+            .minimumScaleFactor(0.5)
+            .frame(width: inner * 1.5)
+            .opacity(shown ? 1 : 0)
+            .scaleEffect(shown || reduceMotion ? 1 : 0.8)
+            .animation(reduceMotion ? .easeOut(duration: 0.3) : .smooth(duration: 0.6).delay(0.4), value: shown)
         }
-        .overlay(alignment: .top) { Self.mark("0") }
-        .overlay(alignment: .trailing) { Self.mark("6") }
-        .overlay(alignment: .bottom) { Self.mark("12") }
-        .overlay(alignment: .leading) { Self.mark("18") }
-        .padding(18)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Most listening between \(Self.hourText(hours.bandStart)) and \(Self.hourText((hours.bandStart + 2) % 24))")
     }
 
-    private static func mark(_ text: String) -> some View {
-        Text(text)
-            .font(.scaled(.caption2).weight(.semibold).monospacedDigit())
-            .foregroundStyle(.tertiary)
-            .padding(-16)
-    }
+    /// Where an hour falls, clockwise from midnight at the top.
+    private static func angle(_ hour: Double) -> Angle { .degrees(hour * 15) }
 
     /// The hour as the listener's clock writes it: "22:00", "10 PM".
     static func hourText(_ hour: Int) -> String {

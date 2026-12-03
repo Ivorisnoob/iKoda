@@ -16,11 +16,16 @@ final class RecapSound {
     }
 
     private let music: YouTubeMusic
+    // Both keep AVPlayer's own buffering (`automaticallyWaitsToMinimizeStalling`): without it a
+    // song started a third of the way in, before any of that part had arrived, stalled at once
+    // and stayed stopped.
     private let players = [AVPlayer(), AVPlayer()]
     /// Which of the two holds the song playing now.
     @ObservationIgnored private var front = 0
     @ObservationIgnored private var loading: Task<Void, Never>?
     @ObservationIgnored private var fading: Task<Void, Never>?
+    /// Streams asked for ahead of their cards, by song.
+    @ObservationIgnored private var streams: [String: Task<ResolvedStream?, Never>] = [:]
     @ObservationIgnored private weak var appPlayer: Player?
     @ObservationIgnored private var resumesApp = false
     @ObservationIgnored private var isHeld = false
@@ -28,14 +33,16 @@ final class RecapSound {
     /// The level the story plays at: under the cards, not over them.
     private static let level: Float = 0.85
     private static let fade: Duration = .milliseconds(1400)
+    /// How long a song may take to start before its card goes on without it.
+    private static let startTimeout: Duration = .seconds(8)
 
     init(music: YouTubeMusic, isMuted: Bool) {
         self.music = music
         self.isMuted = isMuted
         for player in players {
             player.isMuted = isMuted
-            // A story's few seconds of a song shouldn't wait to buffer more than it needs.
-            player.automaticallyWaitsToMinimizeStalling = false
+            // A story is looked at, not listened to on the go: never AirPlay a preview away.
+            player.allowsExternalPlayback = false
         }
     }
 
@@ -46,47 +53,81 @@ final class RecapSound {
             resumesApp = true
             player.togglePlayPause(from: "a recap story")
         }
+        #if os(iOS)
+        // The app's own player sets this as it plays; with nothing played yet this launch the
+        // session was still the default one, which the silent switch mutes and locking stops.
+        let session = AVAudioSession.sharedInstance()
+        try? session.setCategory(.playback, mode: .default, policy: .longFormAudio)
+        try? session.setActive(true)
+        #endif
     }
 
-    /// Play `song` for the card now showing; the one before fades out under it.
+    /// Ask for the streams of songs coming up, so their cards start without waiting on YouTube.
+    func prepare(_ songs: [Song?]) {
+        for song in songs.compactMap({ $0 }) where streams[song.id] == nil {
+            let music = music, id = song.id
+            streams[id] = Task { try? await music.stream(for: id) }
+        }
+    }
+
+    /// Play `song` for the card now showing. The one before plays on until the new one really
+    /// sounds, then fades out under it.
     func play(_ song: Song?) {
         guard let song, song.id != songID else { return }
         songID = song.id
         loading?.cancel()
         loading = Task {
-            guard let stream = try? await music.stream(for: song.id), !Task.isCancelled, songID == song.id else { return }
+            guard let stream = await stream(for: song), !Task.isCancelled, songID == song.id else { return }
             let next = 1 - front
             let player = players[next]
             // A fade still running may be fading this very player out; the new one takes over.
             fading?.cancel()
+            player.volume = 0
+            player.isMuted = isMuted
             let asset = AVURLAsset(url: stream.url, options: [AVURLAssetHTTPUserAgentKey: stream.userAgent])
             player.replaceCurrentItem(with: AVPlayerItem(asset: asset))
             let length = stream.duration ?? song.duration ?? 0
             if length > 45 { await player.seek(to: CMTime(seconds: length / 3, preferredTimescale: 600)) }
             guard !Task.isCancelled, songID == song.id else { return }
+            if !isHeld { player.play() }
+            let sounds = await started(player)
+            // Overtaken by the next card, which has this player now, or by the story ending.
+            guard !Task.isCancelled, songID == song.id else { return }
+            guard sounds else {
+                // Refused or never came: the song before carries on, this one stops trying (it
+                // would start later, unheard, and keep downloading), and a card with it again
+                // asks afresh.
+                if player.currentItem?.status == .failed { streams[song.id] = nil }
+                player.pause()
+                player.replaceCurrentItem(with: nil)
+                songID = nil
+                // The song before may have been mid-fade when this one began: bring it back up.
+                crossfade(in: players[front], out: nil)
+                return
+            }
             let previous = players[front]
             front = next
-            player.volume = 0
-            player.isMuted = isMuted
-            if !isHeld { player.play() }
             crossfade(in: player, out: previous)
         }
     }
 
-    /// Held by the listener's finger: the music waits with the card.
+    /// Held by the listener's finger, or the story left the screen: the music waits with it.
     func hold(_ held: Bool) {
+        guard held != isHeld else { return }
         isHeld = held
-        let player = players[front]
-        guard player.currentItem != nil else { return }
-        if held { player.pause() } else { player.play() }
+        // Both: one may be starting, or fading out.
+        for player in players where player.currentItem != nil {
+            if held { player.pause() } else { player.play() }
+        }
     }
 
-    /// The story closed: the music fades away and the app's own comes back if it was playing.
     /// Fades the story's song out and gives the sound back: the app's song plays on where it was
     /// paused, unless the listener is starting something else (`resumingApp` false).
     func end(resumingApp: Bool = true) {
         loading?.cancel()
         fading?.cancel()
+        for task in streams.values { task.cancel() }
+        streams = [:]
         songID = nil
         // Both: closed mid-crossfade, the song on its way out is still sounding too.
         let players = players
@@ -107,6 +148,26 @@ final class RecapSound {
             appPlayer.togglePlayPause(from: "a recap story ending")
         }
         resumesApp = false
+    }
+
+    private func stream(for song: Song) async -> ResolvedStream? {
+        if streams[song.id] == nil { prepare([song]) }
+        let stream = await streams[song.id]?.value
+        if stream == nil { streams[song.id] = nil }
+        return stream
+    }
+
+    /// Waits until `player` is really playing, or is ready while the story is held, or gives up.
+    private func started(_ player: AVPlayer) async -> Bool {
+        let clock = ContinuousClock()
+        let deadline = clock.now + Self.startTimeout
+        while clock.now < deadline, !Task.isCancelled {
+            if player.currentItem?.status == .failed { return false }
+            if player.timeControlStatus == .playing { return true }
+            if isHeld, player.currentItem?.status == .readyToPlay { return true }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        return false
     }
 
     private func crossfade(in incoming: AVPlayer?, out outgoing: AVPlayer?) {

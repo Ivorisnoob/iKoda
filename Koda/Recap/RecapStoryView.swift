@@ -14,6 +14,7 @@ struct RecapStoryView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @Environment(\.displayScale) private var scale
 
     @State private var story: RecapStory?
     @State private var index = 0
@@ -33,6 +34,9 @@ struct RecapStoryView: View {
 
     private var card: RecapCard? { story.flatMap { $0.cards.indices.contains(index) ? $0.cards[index] : nil } }
     private var isPaused: Bool { isHeld || voiceOver || sharing || scenePhase != .active || story == nil }
+    /// The music waits only for what stops the story itself; with VoiceOver the cards wait to be
+    /// moved through, but their songs play on.
+    private var holdsSound: Bool { isHeld || sharing || scenePhase != .active }
 
     var body: some View {
         GeometryReader { proxy in
@@ -83,8 +87,8 @@ struct RecapStoryView: View {
             } else if resumedAt == nil {
                 resumedAt = Date()
             }
-            sound?.hold(paused && story != nil)
         }
+        .onChange(of: holdsSound) { _, held in sound?.hold(held) }
         .task(id: Advance(index: index, paused: isPaused)) { await advanceWhenDone() }
         .sheet(isPresented: $sharing) {
             if let recap = story?.recap {
@@ -239,6 +243,9 @@ struct RecapStoryView: View {
         // they come (the model is observed).
         let model = app.recap, music = app.music, known = app.home.artistPhotos
         Task { await model.loadPhotos(for: Array(recap.topArtists.prefix(5)), music: music, known: known) }
+        sound.prepare(story.cards.prefix(3).map(story.song))
+        // Usually fetched already, from Recap's page or Home's card.
+        await RecapPreload.opening(of: story, app: app, scale: scale)
         withAnimation(.smooth(duration: 0.6)) { self.story = story }
         await show(0)
     }
@@ -254,6 +261,13 @@ struct RecapStoryView: View {
         let colors = colors
         let artworks = story.artworks(card)
         Task { await colors.load(artworks) }
+        // The card after this one, while this one shows: its pictures and its song.
+        let coming = story.cards.dropFirst(next + 1).prefix(2)
+        sound?.prepare(coming.map(story.song))
+        if let upcoming = coming.first {
+            let app = app, scale = scale
+            Task { await RecapPreload.card(upcoming, of: story, app: app, scale: scale) }
+        }
         // A beat for the card to arrive before its lines rise.
         try? await Task.sleep(for: .milliseconds(120))
         if index == next { shown = true }

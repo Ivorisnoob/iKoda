@@ -6,6 +6,8 @@ import SwiftUI
 struct RecapHomeCard: View {
     let preview: RecapPreview
     let play: () -> Void
+    @Environment(AppModel.self) private var app
+    @Environment(\.displayScale) private var scale
     @State private var colors = RecapColors()
     @State private var taps = 0
     @ScaledMetric(relativeTo: .largeTitle) private var coverSize: CGFloat = 92
@@ -63,6 +65,12 @@ struct RecapHomeCard: View {
         }
         .environment(\.colorScheme, .dark)
         .task(id: covers) { await colors.load(covers) }
+        // The story behind the card, fetched while it sits on Home, so Play opens it whole.
+        .task(id: preview.id) {
+            guard let recap = await app.recap.recap(preview.period), recap.hasStory else { return }
+            await app.recap.loadPhotos(for: Array(recap.topArtists.prefix(5)), music: app.music, known: app.home.artistPhotos)
+            await RecapPreload.story(RecapStory(recap), app: app, scale: scale)
+        }
         .accessibilityElement(children: .contain)
     }
 }

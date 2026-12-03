@@ -10,7 +10,16 @@ struct CloudSettingsView: View {
     @State private var isCreating = false
     @State private var createError: String?
     @State private var isJoining = false
+    @State private var isRecovering = false
     @State private var isConfirmingLeave = false
+    @State private var isConfirmingDelete = false
+    @State private var isConfirmingNewWords = false
+    @State private var removing: CloudService.Device?
+    @State private var removingNow: Set<String> = []
+    @State private var renaming: CloudService.Device?
+    @State private var newName = ""
+    @State private var busy: String?
+    @State private var actionError: String?
 
     private var cloud: CloudService { app.cloud }
 
@@ -47,6 +56,34 @@ struct CloudSettingsView: View {
             JoinSheet()
                 .appEnvironment(app)
         }
+        .sheet(isPresented: $isRecovering) {
+            RecoverSheet()
+                .appEnvironment(app)
+        }
+        .confirmationDialog(removing.map { "Remove \(name(of: $0))?" } ?? "", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
+                            titleVisibility: .visible, presenting: removing) { device in
+            Button("Remove", role: .destructive) { remove(device) }
+        } message: { _ in
+            Text("It stops syncing and can't read anything your devices write from now on. What's already on it stays there.")
+        }
+        .alert("Rename Device", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } }), presenting: renaming) { device in
+            TextField("Name", text: $newName)
+            Button("Cancel", role: .cancel) {}
+            Button("Rename") { rename(device) }
+                .disabled(newName.trimmingCharacters(in: .whitespaces).isEmpty)
+        } message: { _ in
+            Text("Every device in your account sees this name.")
+        }
+        .alert("Koda Cloud", isPresented: Binding(get: { actionError != nil }, set: { if !$0 { actionError = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(actionError ?? "")
+        }
+    }
+
+    private func name(of device: CloudService.Device) -> String {
+        if let name = device.name, !name.isEmpty { return name }
+        return device.isThisDevice ? (Platform.isMac ? "This Mac" : "This iPhone") : "Unnamed Device"
     }
 
     // MARK: No account
@@ -94,6 +131,12 @@ struct CloudSettingsView: View {
         } footer: {
             Text("Already using Koda Cloud on another device? Join from there instead, and this device's library joins the account's.")
         }
+
+        Section {
+            Button("Recover With Words…") { isRecovering = true }
+        } footer: {
+            Text("Lost every device in your account? The 24 recovery words bring it back on this one.")
+        }
     }
 
     // MARK: An account
@@ -112,22 +155,104 @@ struct CloudSettingsView: View {
 
     @ViewBuilder private var accountSections: some View {
         Section {
-            CloudHero(status: status, title: "Koda Cloud", message: statusLine)
+            CloudHero(status: cloud.isRemoved ? .attention : status, title: "Koda Cloud",
+                      message: cloud.isRemoved ? "This device was removed from your Koda Cloud account." : statusLine)
                 .animation(.smooth, value: statusLine)
         }
         .listRowBackground(Color.clear)
 
-        Section {
-            LabeledContent("Server", value: cloud.server)
-            Button("Sync Now") { Task { await cloud.sync() } }
-                .disabled(cloud.isSyncing)
-        } footer: {
-            Text("Likes, saved albums, playlists and artists, and your own playlists sync. Listening history comes later.")
-        }
+        if cloud.isRemoved {
+            Section {
+                Button("Leave Koda Cloud on This Device", role: .destructive) { withAnimation(.smooth) { cloud.leave() } }
+            } footer: {
+                Text("Another of your devices removed this one, so it no longer syncs. Your library stays here. To come back, add this device again from one still in the account.")
+            }
+        } else {
+            if cloud.justRecovered, cloud.devices.contains(where: { $0.isActive && !$0.isThisDevice }) {
+                Section {
+                    RecoveredNotice { withAnimation(.smooth) { cloud.justRecovered = false } }
+                }
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets())
+            }
 
+            Section {
+                LabeledContent("Server", value: cloud.server)
+                Button("Sync Now") { Task { await cloud.sync() } }
+                    .disabled(cloud.isSyncing)
+            } footer: {
+                Text("Likes, saved albums, playlists and artists, your own playlists and your listening history sync.")
+            }
+
+            devicesSection
+
+            Section {
+                Button {
+                    isConfirmingNewWords = true
+                } label: {
+                    HStack {
+                        Text(busy == "words" ? "Making New Words…" : "Replace Recovery Words…")
+                        Spacer()
+                        if busy == "words" { ProgressView().controlSize(.small) }
+                    }
+                }
+                .disabled(busy != nil)
+                .confirmationDialog("Replace your recovery words?", isPresented: $isConfirmingNewWords, titleVisibility: .visible) {
+                    Button("Make New Words", action: replaceWords)
+                } message: {
+                    Text("You get 24 new words to write down, and the ones you have now stop working.")
+                }
+            } header: {
+                Text("Recovery")
+            } footer: {
+                Text("If someone may have seen your words, or you can't find them, make new ones while you still have a device.")
+            }
+
+            Section {
+                Button("Leave Koda Cloud on This Device", role: .destructive) { isConfirmingLeave = true }
+                    .confirmationDialog("Leave Koda Cloud on this device?", isPresented: $isConfirmingLeave, titleVisibility: .visible) {
+                        Button("Leave", role: .destructive) { withAnimation(.smooth) { cloud.leave() } }
+                    } message: {
+                        Text("Your library stays on this device and your other devices stay in the account. To come back, add this device again from one of them.")
+                    }
+                Button(role: .destructive) {
+                    isConfirmingDelete = true
+                } label: {
+                    HStack {
+                        Text(busy == "delete" ? "Deleting Account…" : "Delete Koda Cloud Account…")
+                        Spacer()
+                        if busy == "delete" { ProgressView().controlSize(.small) }
+                    }
+                }
+                .disabled(busy != nil)
+                .confirmationDialog("Delete your Koda Cloud account?", isPresented: $isConfirmingDelete, titleVisibility: .visible) {
+                    Button("Delete Account", role: .destructive, action: deleteAccount)
+                } message: {
+                    Text("Everything the account keeps on the server goes, for every device, at once. Each device keeps its own library.")
+                }
+            }
+        }
+    }
+
+    private var devicesSection: some View {
         Section {
             ForEach(cloud.devices.filter(\.isActive)) { device in
-                DeviceRow(device: device)
+                DeviceRow(device: device, name: name(of: device), isRemoving: removingNow.contains(device.id))
+                    .contextMenu {
+                        Button("Rename…", systemImage: "pencil") { startRenaming(device) }
+                        if !device.isThisDevice {
+                            Button("Remove…", systemImage: "minus.circle", role: .destructive) { removing = device }
+                        }
+                    }
+                    .swipeActions(edge: .trailing) {
+                        if !device.isThisDevice {
+                            Button("Remove", systemImage: "minus.circle", role: .destructive) { removing = device }
+                                .tint(.red)
+                        }
+                        Button("Rename", systemImage: "pencil") { startRenaming(device) }
+                            .tint(.indigo)
+                    }
+                    .transition(.asymmetric(insertion: .opacity, removal: .move(edge: .leading).combined(with: .opacity)))
             }
             Button {
                 let p = CloudPairing(role: .addDevice, cloud: cloud)
@@ -139,16 +264,62 @@ struct CloudSettingsView: View {
         } header: {
             Text("Devices")
         } footer: {
-            Text("Add a device from one that's already in the account. The new one scans a code shown here, and you check both show the same six digits.")
+            Text(Platform.isMac
+                 ? "Add a device from one that's already in the account: the new one scans a code shown here, and you check both show the same six digits. Control-click a device to rename or remove it."
+                 : "Add a device from one that's already in the account: the new one scans a code shown here, and you check both show the same six digits. Swipe a device to rename or remove it.")
         }
+        .animation(.smooth(duration: 0.4), value: cloud.devices)
+    }
 
-        Section {
-            Button("Leave Koda Cloud on This Device", role: .destructive) { isConfirmingLeave = true }
-                .confirmationDialog("Leave Koda Cloud on this device?", isPresented: $isConfirmingLeave, titleVisibility: .visible) {
-                    Button("Leave", role: .destructive) { withAnimation(.smooth) { cloud.leave() } }
-                } message: {
-                    Text("Your library stays on this device and your other devices stay in the account. To come back, add this device again from one of them.")
-                }
+    private func startRenaming(_ device: CloudService.Device) {
+        newName = device.name ?? ""
+        renaming = device
+    }
+
+    private func rename(_ device: CloudService.Device) {
+        let name = newName
+        Task {
+            do {
+                try await cloud.rename(device, to: name)
+            } catch {
+                actionError = error.localizedDescription
+            }
+        }
+    }
+
+    private func remove(_ device: CloudService.Device) {
+        removingNow.insert(device.id)
+        Task {
+            do {
+                try await cloud.removeDevice(device.id)
+            } catch {
+                actionError = error.localizedDescription
+            }
+            removingNow.remove(device.id)
+        }
+    }
+
+    private func replaceWords() {
+        busy = "words"
+        Task {
+            do {
+                words = try await cloud.replaceRecoveryWords()
+            } catch {
+                actionError = error.localizedDescription
+            }
+            busy = nil
+        }
+    }
+
+    private func deleteAccount() {
+        busy = "delete"
+        Task {
+            do {
+                try await cloud.deleteAccount()
+            } catch {
+                actionError = error.localizedDescription
+            }
+            busy = nil
         }
     }
 
@@ -168,27 +339,108 @@ struct CloudSettingsView: View {
     }
 }
 
-/// A device of the account. Devices don't carry names yet (they travel sealed, and that part
-/// isn't built), so this one is named for what it is and the others by their date.
+/// A device of the account: the name it sealed into the chain, what it is, when it joined.
+/// While it is being removed its tile turns to waiting squares, and it slides out once gone.
 private struct DeviceRow: View {
     let device: CloudService.Device
+    let name: String
+    let isRemoving: Bool
+
+    private var symbol: String {
+        switch device.platform ?? (device.isThisDevice ? CloudService.platform : nil) {
+        case "ios": "iphone"
+        case "macos": "laptopcomputer"
+        case "android": "smartphone"
+        case "windows": "pc"
+        default: "questionmark.app.dashed"
+        }
+    }
+
+    private var kind: String {
+        switch device.platform ?? (device.isThisDevice ? CloudService.platform : nil) {
+        case "ios": "Koda for iPhone"
+        case "macos": "Koda for Mac"
+        case "android": "Koda for Android"
+        case "windows": "Koda for Windows"
+        default: "Not named yet"
+        }
+    }
 
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: device.isThisDevice ? (Platform.isMac ? "desktopcomputer" : "iphone") : "laptopcomputer.and.iphone")
-                .font(.title3)
-                .foregroundStyle(.tint)
-                .frame(width: 30)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(device.isThisDevice ? (Platform.isMac ? "This Mac" : "This iPhone") : "Another Device")
-                if let added = device.added {
-                    Text("Added \(added.formatted(date: .abbreviated, time: .omitted))")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .fill(device.isThisDevice ? AnyShapeStyle(.tint) : AnyShapeStyle(.fill.secondary))
+                .frame(width: 36, height: 36)
+                .overlay {
+                    if isRemoving {
+                        WaitingSquares(tint: .secondary)
+                            .transition(.opacity)
+                    } else {
+                        Image(systemName: symbol)
+                            .font(.system(size: 17, weight: .semibold))
+                            .foregroundStyle(device.isThisDevice ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
+                            .transition(.opacity)
+                    }
                 }
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Text(name)
+                        .lineLimit(1)
+                    if device.isThisDevice {
+                        Text("This Device")
+                            .font(.caption2.weight(.semibold))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(.tint.opacity(0.15), in: .capsule)
+                            .foregroundStyle(.tint)
+                    }
+                }
+                Text(isRemoving ? "Removing…" : subtitle)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .contentTransition(.opacity)
             }
         }
+        .opacity(isRemoving ? 0.6 : 1)
+        .animation(.smooth, value: isRemoving)
         .accessibilityElement(children: .combine)
+    }
+
+    private var subtitle: String {
+        guard let added = device.added else { return kind }
+        return "\(kind) · Added \(added.formatted(date: .abbreviated, time: .omitted))"
+    }
+}
+
+/// After a recovery: the devices still listed may include the one that was lost, which
+/// should be removed. Shown until the person says they've looked.
+private struct RecoveredNotice: View {
+    let dismiss: () -> Void
+    private static let lime = Color(red: 0.61, green: 0.91, blue: 0.25)
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 14) {
+            Image(systemName: "checkmark.shield.fill")
+                .font(.title2)
+                .foregroundStyle(Self.lime)
+                .symbolEffect(.bounce, options: .nonRepeating)
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Recovered")
+                    .font(.headline)
+                Text("Remove any device below you no longer have. It can't read anything new already, and removing it ends its access for good.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button("Done", action: dismiss)
+                    .buttonStyle(.glass)
+                    .controlSize(.small)
+                    .padding(.top, 2)
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Self.lime.opacity(0.12), in: .rect(cornerRadius: 18, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Self.lime.opacity(0.35)))
     }
 }
 

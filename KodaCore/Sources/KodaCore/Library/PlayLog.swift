@@ -69,6 +69,15 @@ public final class PlayLog: @unchecked Sendable {
         }
     }
 
+    /// Every play from `from` to `to`, inclusive, or only `song`'s: a clear from another device.
+    public func remove(from: Date, to: Date, song: String?) {
+        queue.async {
+            let current = self.readNow()
+            let remaining = current.filter { !($0.date >= from && $0.date <= to && (song == nil || $0.song.id == song)) }
+            if remaining.count != current.count { self.writeNow(remaining) }
+        }
+    }
+
     public func clear() {
         queue.async { self.writeNow([]) }
     }

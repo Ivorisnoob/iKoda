@@ -138,6 +138,7 @@ final class AppModel {
         profilePhotos = ProfilePhotos(roster: roster)
         library = Library(directory: roster.folder(for: roster.activeID))
         cloud = CloudService(library: library)
+        cloud.profileName = { [roster] in roster.active.name }
         home = HomeModel(profile: roster.activeID)
         recap = RecapModel(library: library)
         sleepTimer = SleepTimer(player: player)
@@ -160,8 +161,11 @@ final class AppModel {
         player.onPlayCounted = { [library] id, song, started, heard in
             if settings.savesListeningHistory { library.recordPlay(song, at: started, heard: heard, id: id) }
         }
-        player.onPlayHeard = { [library] id, heard in
-            if settings.savesListeningHistory { library.amendPlay(id, heard: heard) }
+        player.onPlayHeard = { [library, cloud] id, heard in
+            if settings.savesListeningHistory {
+                library.amendPlay(id, heard: heard)
+                cloud.heard(play: id, seconds: heard)
+            }
         }
         videos.onWatch = { [library] video in
             if settings.savesListeningHistory { library.recordWatch(video) }

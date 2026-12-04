@@ -106,6 +106,15 @@ final class CloudLive {
 
     // MARK: Connecting
 
+    /// Which run of the connection is the current one. A run that was stopped can still be
+    /// unwinding (its socket closing, a frame mid-read) while the next one connects: everything
+    /// it does afterwards checks this, so it never touches the socket, status or devices of the
+    /// run that replaced it.
+    @ObservationIgnored private var generation = 0
+    /// The account the current run connects for, so a change elsewhere in the account (a new
+    /// device's name) doesn't reconnect it.
+    @ObservationIgnored private var connectedAccount: UInt64?
+
     /// Keeps the connection open while the profile has an account.
     func start() {
         guard CloudCore.isAvailable else { return }
@@ -113,18 +122,21 @@ final class CloudLive {
         if status == .elsewhere { status = .off }
         guard runner == nil else { return }
         backoff = 1
+        generation += 1
+        let run = generation
         runner = Task { [weak self] in
-            await self?.run()
-            self?.runner = nil
+            await self?.run(run)
+            if self?.generation == run { self?.runner = nil }
         }
     }
 
     /// Closes the connection, e.g. when the iPhone app leaves the screen with nothing playing.
     func stop() {
         wanted = false
+        generation += 1
         runner?.cancel()
         runner = nil
-        close()
+        if let socket { close(socket) }
         if status != .elsewhere { status = .off }
     }
 
@@ -137,22 +149,22 @@ final class CloudLive {
         }
     }
 
-    private func run() async {
-        while wanted, !Task.isCancelled {
+    private func run(_ run: Int) async {
+        while wanted, !Task.isCancelled, generation == run {
             guard cloud.hasAccount, !cloud.isRemoved, let account = cloud.accountHandle, let origin = cloud.origin else {
                 status = .off
                 return
             }
+            connectedAccount = account
             status = .connecting
             let began = Date()
             do {
-                try await connect(account: account, origin: origin)
-            } catch is CancellationError {
-                break
+                try await connect(run, account: account, origin: origin)
             } catch {
-                log.info("Koda Cloud live connection ended: \(error.localizedDescription, privacy: .public)")
+                if generation == run { log.notice("Koda Cloud live connection ended: \(error.localizedDescription, privacy: .public)") }
             }
-            close()
+            guard generation == run else { return }
+            if let socket { close(socket) }
             guard wanted, status != .elsewhere, !Task.isCancelled else { break }
             status = .connecting
             if Date().timeIntervalSince(began) > 60 { backoff = 1 }
@@ -161,12 +173,13 @@ final class CloudLive {
             backoff = min(backoff * 2, 60)
             try? await Task.sleep(for: .seconds(wait))
         }
-        if status != .elsewhere { status = .off }
+        if generation == run, status != .elsewhere { status = .off }
     }
 
     /// One connection, from the upgrade to its end.
-    private func connect(account: UInt64, origin: URL) async throws {
+    private func connect(_ run: Int, account: UInt64, origin: URL) async throws {
         let token = try await cloud.session(origin: origin)
+        guard generation == run, !Task.isCancelled else { throw CancellationError() }
         guard var parts = URLComponents(url: origin, resolvingAgainstBaseURL: false) else { return }
         parts.scheme = origin.scheme == "https" ? "wss" : "ws"
         parts.path = "/v1/live"
@@ -175,22 +188,26 @@ final class CloudLive {
         socket.maximumMessageSize = 64 * 1024
         self.socket = socket
         socket.resume()
-        try await sendFrame(try frame("live.hello", ["token": token]))
+        try await socket.send(.data(try frame("live.hello", ["token": token])))
         startPinging(socket)
-        while !Task.isCancelled {
+        while !Task.isCancelled, generation == run {
             let message = try await socket.receive()
+            guard generation == run else { break }
             guard case .data(let data) = message else { continue }
-            try await read(data, account: account)
+            try await read(data, account: account, socket: socket)
         }
+        throw CancellationError()
     }
 
-    private func close() {
+    /// Ends `socket` and, when it is the current one, what goes with it.
+    private func close(_ socket: URLSessionWebSocketTask) {
+        socket.cancel(with: .normalClosure, reason: nil)
+        guard self.socket === socket else { return }
+        self.socket = nil
         renewal?.cancel()
         pinger?.cancel()
         heartbeat?.cancel()
         presenceSoon?.cancel()
-        socket?.cancel(with: .normalClosure, reason: nil)
-        socket = nil
         if !peers.isEmpty { peers = [] }
     }
 
@@ -242,12 +259,13 @@ final class CloudLive {
         peer.presence?.position(serverNow: serverMs(at: date)) ?? 0
     }
 
-    private func read(_ data: Data, account: UInt64) async throws {
+    private func read(_ data: Data, account: UInt64, socket: URLSessionWebSocketTask) async throws {
         let frame = try CloudCore.call("live.read", ["account": account, "frame": data.base64EncodedString(), "now_ms": nowMs])
         switch frame["type"] as? String {
         case "welcome":
             me = frame["device_id"] as? String ?? ""
             offsetMs = serverNow - nowMs
+            if status != .connected { log.notice("Koda Cloud live connection open") }
             status = .connected
             setOnline(frame["online"] as? [String] ?? [])
             let expires = (frame["session_expires_ms"] as? NSNumber)?.int64Value ?? 0
@@ -266,19 +284,21 @@ final class CloudLive {
         case "self":
             let from = frame["from"] as? String ?? ""
             if let refused = frame["refused"] as? [String: Any] {
-                log.info("A live message was refused at step \((refused["step"] as? NSNumber)?.intValue ?? 0)")
+                log.notice("A live message was refused at step \((refused["step"] as? NSNumber)?.intValue ?? 0)")
                 if frame["need_chain"] as? Bool == true { cloud.syncSoon(after: .milliseconds(200)) }
             } else if let message = frame["message"] as? [String: Any] {
                 await received(message, from: from)
             }
         case "error":
             let code = frame["code"] as? String ?? ""
-            log.info("The live connection refused a frame: \(code, privacy: .public)")
+            log.notice("The live connection refused a frame: \(code, privacy: .public)")
             if code == "maintenance" || code == "rate_limited" {
                 retryAfter = Double((frame["retry_after_ms"] as? NSNumber)?.int64Value ?? 0) / 1000
             }
         case "bye":
-            switch frame["reason"] as? String {
+            let reason = frame["reason"] as? String ?? ""
+            log.notice("The live connection was closed by the server: \(reason, privacy: .public)")
+            switch reason {
             case "superseded":
                 status = .elsewhere
                 wanted = false
@@ -291,7 +311,7 @@ final class CloudLive {
             default:
                 break
             }
-            socket?.cancel(with: .normalClosure, reason: nil)
+            socket.cancel(with: .normalClosure, reason: nil)
         default:
             break
         }
@@ -379,9 +399,12 @@ final class CloudLive {
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 watchAccount()
-                guard wanted || status != .off else { return }
+                let account = cloud.hasAccount && !cloud.isRemoved ? cloud.accountHandle : nil
+                guard account != connectedAccount || (account != nil && runner == nil && wanted) else { return }
+                let keep = wanted || status != .off
                 stop()
-                if cloud.hasAccount, !cloud.isRemoved { start() }
+                connectedAccount = nil
+                if keep, account != nil { start() }
             }
         }
     }

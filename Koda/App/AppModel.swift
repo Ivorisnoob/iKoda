@@ -35,6 +35,9 @@ final class AppModel {
     let discord: DiscordPresence?
     /// Koda Cloud: the active profile's library in step with its other devices (Koda/Cloud).
     let cloud: CloudService
+    /// Koda Cloud's live connection: the profile's other devices that are on, what they play,
+    /// controlling them and Play Here (Cloud/CloudLive.swift).
+    let live: CloudLive
 
     var isNowPlayingPresented = false
     /// A song list is selecting (iPhone): the mini player steps away with the tab bar, as
@@ -139,6 +142,7 @@ final class AppModel {
         library = Library(directory: roster.folder(for: roster.activeID))
         cloud = CloudService(library: library)
         cloud.profileName = { [roster] in roster.active.name }
+        live = CloudLive(cloud: cloud, player: player, library: library, music: music)
         home = HomeModel(profile: roster.activeID)
         recap = RecapModel(library: library)
         sleepTimer = SleepTimer(player: player)
@@ -221,6 +225,7 @@ final class AppModel {
         }
         connectAccounts()
         cloud.open(profile: roster.activeID, folder: roster.folder(for: roster.activeID))
+        live.start()
         Task { [weak self, motionArtwork] in
             let known = await motionArtwork.knownAlbumCovers()
             self?.albumMotion.merge(known) { found, _ in found }

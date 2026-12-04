@@ -16,7 +16,9 @@ enum Platform {
 /// The Mac's mini player, laid out as Music's: a glass capsule floating over the foot of the
 /// page, centred and no wider than it needs. The transport on the left; in the middle a panel
 /// with the cover, the song and its progress (the cover or the song opens Now Playing); lyrics,
-/// Up Next and volume on the right.
+/// Up Next and volume on the right. While another of the profile's devices plays and this Mac
+/// doesn't (Koda Cloud), the bar shows that device's song and controls it there, with Play on
+/// This Mac in place of lyrics and Up Next.
 struct MacPlayerBar: View {
     /// The song opens Now Playing; lyrics and the queue open beside the page instead.
     let openNowPlaying: () -> Void
@@ -34,11 +36,20 @@ struct MacPlayerBar: View {
 
     var body: some View {
         HStack(spacing: isNarrow ? 6 : 12) {
-            transport
-            display
-                .frame(maxWidth: .infinity)
-            trailing
+            if let remote = app.live.remote {
+                remoteTransport(remote)
+                remoteDisplay(remote)
+                    .frame(maxWidth: .infinity)
+                remoteTrailing(remote)
+            } else {
+                transport
+                display
+                    .frame(maxWidth: .infinity)
+                trailing
+            }
         }
+        .animation(.smooth(duration: 0.3), value: app.live.remote?.id)
+        .modifier(HandoffFailureAlert())
         // Measured on a flexible frame: the bar's own parts have fixed widths, and measuring
         // them would hold the bar at its old width.
         .frame(minWidth: 0, maxWidth: .infinity)
@@ -125,8 +136,50 @@ struct MacPlayerBar: View {
         .disabled(player.current == nil)
     }
 
+    // MARK: Another device playing
+
+    private func remoteTransport(_ peer: CloudLive.Peer) -> some View {
+        HStack(spacing: isNarrow ? 8 : 18) {
+            iconButton("backward.fill", help: "Previous on \(peer.name)") { app.live.command("previous", to: peer) }
+            RemotePlayPauseButton(peer: peer, size: 18)
+            iconButton("forward.fill", help: "Next on \(peer.name)") { app.live.command("next", to: peer) }
+        }
+    }
+
+    private func remoteDisplay(_ peer: CloudLive.Peer) -> some View {
+        HStack(spacing: 10) {
+            ArtworkView(artwork: peer.presence?.song?.artwork, size: CGFloat(40).scaled, cornerRadius: 7)
+            VStack(spacing: 1) {
+                VStack(spacing: 0) {
+                    Text(peer.presence?.song?.title ?? "")
+                        .font(.scaled(.callout).weight(.semibold))
+                    PlayingOnLabel(peer: peer)
+                        .font(.scaled(.subheadline))
+                }
+                .lineLimit(1)
+                .frame(maxWidth: .infinity)
+                .contentTransition(.opacity)
+                RemoteProgress(peer: peer)
+            }
+        }
+        .padding(5)
+        .padding(.trailing, 6)
+        .background(.tint.opacity(0.08), in: .rect(cornerRadius: 12, style: .continuous))
+    }
+
+    private func remoteTrailing(_ peer: CloudLive.Peer) -> some View {
+        HStack(spacing: 6) {
+            PlayHereButton(peer: peer)
+                .labelStyle(.titleAndIcon)
+                .buttonStyle(.glass)
+                .controlSize(isNarrow ? .small : .regular)
+            LiveDevicesButton()
+        }
+    }
+
     private var trailing: some View {
         HStack(spacing: 6) {
+            if !app.live.peers.isEmpty { LiveDevicesButton() }
             iconButton("quote.bubble", help: "Lyrics", isOn: app.sidePanel == .lyrics) { app.toggleLyricsOrQueue(.lyrics) }
                 .disabled(player.current == nil)
             iconButton("list.bullet", help: "Up Next", isOn: app.sidePanel == .queue) { app.toggleLyricsOrQueue(.queue) }
@@ -303,15 +356,30 @@ struct KodaCommands: Commands {
         CommandMenu("Controls") {
             let player = model.player
             let hasSong = player.current != nil
-            Button(player.wantsToPlay ? "Pause" : "Play") { player.togglePlayPause(from: "the menu bar") }
+            if let remote = model.live.remote {
+                // Another device is the one playing: the keys control it there.
+                Button(remote.isPlaying ? "Pause on \(remote.name)" : "Play on \(remote.name)") {
+                    model.live.command(remote.isPlaying ? "pause" : "play", to: remote)
+                }
                 .keyboardShortcut(.space, modifiers: [])
-                .disabled(!hasSong)
-            Button("Next") { player.next() }
-                .keyboardShortcut(.rightArrow, modifiers: .command)
-                .disabled(!hasSong)
-            Button("Previous") { player.previous() }
-                .keyboardShortcut(.leftArrow, modifiers: .command)
-                .disabled(!hasSong)
+                Button("Next on \(remote.name)") { model.live.command("next", to: remote) }
+                    .keyboardShortcut(.rightArrow, modifiers: .command)
+                Button("Previous on \(remote.name)") { model.live.command("previous", to: remote) }
+                    .keyboardShortcut(.leftArrow, modifiers: .command)
+                Button("Play on This Mac") { model.live.playHere(from: remote) }
+                    .keyboardShortcut("h", modifiers: [.command, .shift])
+                    .disabled(model.live.takingFrom != nil)
+            } else {
+                Button(player.wantsToPlay ? "Pause" : "Play") { player.togglePlayPause(from: "the menu bar") }
+                    .keyboardShortcut(.space, modifiers: [])
+                    .disabled(!hasSong)
+                Button("Next") { player.next() }
+                    .keyboardShortcut(.rightArrow, modifiers: .command)
+                    .disabled(!hasSong)
+                Button("Previous") { player.previous() }
+                    .keyboardShortcut(.leftArrow, modifiers: .command)
+                    .disabled(!hasSong)
+            }
             let interval = model.settings.skipInterval
             Button("Skip Ahead \(interval.rawValue) Seconds") { player.skip(by: interval.seconds) }
                 .keyboardShortcut(.rightArrow, modifiers: [.command, .option])

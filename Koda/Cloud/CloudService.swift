@@ -201,6 +201,17 @@ final class CloudService {
         }
     }
 
+    /// Writes the sync state file alone: what the live connection changes (the counters of the
+    /// messages it sends and has carried out), with no Keychain write.
+    func saveState() {
+        guard let handle, let stateFile, let files = try? CloudCore.call("account.files", ["account": handle]),
+              let state = files["state"] as? String else { return }
+        try? state.write(to: stateFile, atomically: true, encoding: .utf8)
+    }
+
+    /// The server ended the session early (the live connection's `bye`): sign in afresh next time.
+    func dropSession() { token = nil }
+
     // MARK: Making an account
 
     /// The canonical origin of what the listener typed, or a reason it isn't one.

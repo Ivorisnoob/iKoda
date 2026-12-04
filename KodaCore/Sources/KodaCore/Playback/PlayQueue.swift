@@ -42,6 +42,21 @@ public struct PlayQueue: Codable, Sendable, Equatable {
 
     public var current: QueueItem? { currentIndex.map { items[$0] } }
     public var isEmpty: Bool { items.isEmpty }
+    /// The occurrences in the order they had before shuffle; empty while not shuffled.
+    public var unshuffled: [UUID] { unshuffledOrder }
+
+    /// A queue another device handed over (Koda Cloud's "Take it here"): its entries, kept as
+    /// the same occurrences, the one playing, and its shuffle order and repeat. An order that
+    /// doesn't name exactly these entries is left out, which leaves the queue unshuffled.
+    public init(handedOff items: [QueueItem], current: UUID?, unshuffled: [UUID], repeatMode: RepeatMode) {
+        self.items = items
+        currentIndex = current.flatMap { id in items.firstIndex { $0.id == id } } ?? (items.isEmpty ? nil : 0)
+        self.repeatMode = repeatMode
+        if !unshuffled.isEmpty, Set(unshuffled) == Set(items.map(\.id)), unshuffled.count == items.count {
+            isShuffled = true
+            unshuffledOrder = unshuffled
+        }
+    }
 
     /// What plays after the current song, in order.
     public var upcoming: ArraySlice<QueueItem> {

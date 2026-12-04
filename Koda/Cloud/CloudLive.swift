@@ -1,0 +1,774 @@
+import Foundation
+import KodaCore
+import OSLog
+
+/// Koda Cloud's live connection (koda-cloud spec/v1/live.md): which of the profile's other
+/// devices are on now, what each is playing, and playing across them. A device says what it
+/// plays whenever that changes; another can then control it, or take its queue over and carry
+/// on from the same moment ("Play Here"). Every message is sealed for the account's devices by
+/// the Rust client; the server only passes them along.
+///
+/// The connection is a WebSocket the app keeps open while the profile has an account: on the
+/// Mac always, on the iPhone while the app is on screen or playing. It signs in again before the
+/// session's hour ends, and comes back after a drop with jittered backoff from one second to a
+/// minute.
+@MainActor
+@Observable
+final class CloudLive {
+    /// What another device last said it was playing.
+    struct Presence: Equatable {
+        var song: Song?
+        var isPlaying: Bool
+        /// Where it was, at `atServerMs` on the server's clock.
+        var positionMs: Int64
+        var atServerMs: Int64
+        var rate: Double
+        var upcomingCount: Int
+        var volumePercent: Int
+        /// When this device heard it, for the 90 seconds after which a silent device counts as idle.
+        var heard: Date
+
+        /// The position now, run forward while it plays.
+        func position(serverNow: Int64) -> TimeInterval {
+            let elapsed = isPlaying ? Double(max(0, serverNow - atServerMs)) * rate : 0
+            let seconds = (Double(positionMs) + elapsed) / 1000
+            if let duration = song?.duration, duration > 0 { return min(seconds, duration) }
+            return seconds
+        }
+    }
+
+    /// Another device of the account, connected now.
+    struct Peer: Identifiable, Equatable {
+        let id: String
+        var name: String
+        var platform: String?
+        var presence: Presence?
+
+        /// The SF Symbol for the kind of device.
+        var symbol: String { CloudLive.symbol(platform: platform) }
+        var isPlaying: Bool { presence?.isPlaying == true && presence?.song != nil }
+    }
+
+    enum Status: Equatable {
+        case off, connecting, connected
+        /// Another copy of this device took the connection over (`superseded`): it waits until asked.
+        case elsewhere
+    }
+
+    private(set) var status: Status = .off
+    private(set) var peers: [Peer] = []
+    /// The device a "Play Here" is waiting on, while it hands its queue over.
+    private(set) var takingFrom: String?
+    /// Why the last "Play Here" didn't happen, to show once.
+    var handoffFailure: String?
+
+    /// The device whose playing this one shows and controls: one that is playing while this one
+    /// isn't, the one heard from last if there are several.
+    var remote: Peer? {
+        guard !player.wantsToPlay else { return nil }
+        return peers.filter(\.isPlaying).max { ($0.presence?.heard ?? .distantPast) < ($1.presence?.heard ?? .distantPast) }
+    }
+
+    private let cloud: CloudService
+    private let player: Player
+    private let library: Library
+    private let music: YouTubeMusic
+    private let log = Logger(subsystem: "Koda", category: "CloudLive")
+
+    @ObservationIgnored private var socket: URLSessionWebSocketTask?
+    @ObservationIgnored private var runner: Task<Void, Never>?
+    @ObservationIgnored private var wanted = false
+    @ObservationIgnored private var backoff: Double = 1
+    @ObservationIgnored private var retryAfter: Double = 0
+    @ObservationIgnored private var renewal: Task<Void, Never>?
+    @ObservationIgnored private var pinger: Task<Void, Never>?
+    @ObservationIgnored private var heartbeat: Task<Void, Never>?
+    @ObservationIgnored private var presenceSoon: Task<Void, Never>?
+    @ObservationIgnored private var stateSave: Task<Void, Never>?
+    /// The "Play Here" this device asked for: its nonce and the device it asked.
+    @ObservationIgnored private var asked: (nonce: String, from: String)?
+    @ObservationIgnored private var askedTimeout: Task<Void, Never>?
+    /// A queue this device handed over, until the other device says it plays.
+    @ObservationIgnored private var handing: (nonce: String, to: String, until: Date)?
+    /// This device's own id, from the welcome.
+    @ObservationIgnored private var me = ""
+    /// The server's clock minus this device's, kept for views that tick a position.
+    @ObservationIgnored private var offsetMs: Int64 = 0
+
+    init(cloud: CloudService, player: Player, library: Library, music: YouTubeMusic) {
+        self.cloud = cloud
+        self.player = player
+        self.library = library
+        self.music = music
+        watchPlayer()
+        watchAccount()
+    }
+
+    // MARK: Connecting
+
+    /// Which run of the connection is the current one. A run that was stopped can still be
+    /// unwinding (its socket closing, a frame mid-read) while the next one connects: everything
+    /// it does afterwards checks this, so it never touches the socket, status or devices of the
+    /// run that replaced it.
+    @ObservationIgnored private var generation = 0
+    /// The account the current run connects for, so a change elsewhere in the account (a new
+    /// device's name) doesn't reconnect it.
+    @ObservationIgnored private var connectedAccount: UInt64?
+
+    /// Keeps the connection open while the profile has an account.
+    func start() {
+        guard CloudCore.isAvailable else { return }
+        wanted = true
+        if status == .elsewhere { status = .off }
+        guard runner == nil else { return }
+        backoff = 1
+        generation += 1
+        let run = generation
+        runner = Task { [weak self] in
+            await self?.run(run)
+            if self?.generation == run { self?.runner = nil }
+        }
+    }
+
+    /// Closes the connection, e.g. when the iPhone app leaves the screen with nothing playing.
+    func stop() {
+        wanted = false
+        generation += 1
+        runner?.cancel()
+        runner = nil
+        if let socket { close(socket) }
+        if status != .elsewhere { status = .off }
+    }
+
+    /// The app came to the screen, or left it.
+    func scenePhaseChanged(active: Bool) {
+        if active || Platform.isMac || player.wantsToPlay {
+            start()
+        } else {
+            stop()
+        }
+    }
+
+    private func run(_ run: Int) async {
+        while wanted, !Task.isCancelled, generation == run {
+            guard cloud.hasAccount, !cloud.isRemoved, let account = cloud.accountHandle, let origin = cloud.origin else {
+                status = .off
+                return
+            }
+            connectedAccount = account
+            status = .connecting
+            let began = Date()
+            do {
+                try await connect(run, account: account, origin: origin)
+            } catch {
+                if generation == run { log.notice("Koda Cloud live connection ended: \(error.localizedDescription, privacy: .public)") }
+            }
+            guard generation == run else { return }
+            if let socket { close(socket) }
+            guard wanted, status != .elsewhere, !Task.isCancelled else { break }
+            status = .connecting
+            if Date().timeIntervalSince(began) > 60 { backoff = 1 }
+            let wait = max(retryAfter, backoff * Double.random(in: 0.5...1))
+            retryAfter = 0
+            backoff = min(backoff * 2, 60)
+            try? await Task.sleep(for: .seconds(wait))
+        }
+        if generation == run, status != .elsewhere { status = .off }
+    }
+
+    /// One connection, from the upgrade to its end.
+    private func connect(_ run: Int, account: UInt64, origin: URL) async throws {
+        let token = try await cloud.session(origin: origin)
+        guard generation == run, !Task.isCancelled else { throw CancellationError() }
+        guard var parts = URLComponents(url: origin, resolvingAgainstBaseURL: false) else { return }
+        parts.scheme = origin.scheme == "https" ? "wss" : "ws"
+        parts.path = "/v1/live"
+        guard let url = parts.url else { return }
+        let socket = URLSession.shared.webSocketTask(with: url)
+        socket.maximumMessageSize = 64 * 1024
+        self.socket = socket
+        socket.resume()
+        try await socket.send(.data(try frame("live.hello", ["token": token])))
+        startPinging(socket)
+        while !Task.isCancelled, generation == run {
+            let message = try await socket.receive()
+            guard generation == run else { break }
+            guard case .data(let data) = message else { continue }
+            try await read(data, account: account, socket: socket)
+        }
+        throw CancellationError()
+    }
+
+    /// Ends `socket` and, when it is the current one, what goes with it.
+    private func close(_ socket: URLSessionWebSocketTask) {
+        socket.cancel(with: .normalClosure, reason: nil)
+        guard self.socket === socket else { return }
+        self.socket = nil
+        renewal?.cancel()
+        pinger?.cancel()
+        heartbeat?.cancel()
+        presenceSoon?.cancel()
+        if !peers.isEmpty { peers = [] }
+    }
+
+    /// The device's own pings: the server answers each at once, so a connection that died
+    /// quietly (a network change) is found within a minute rather than at the next send.
+    private func startPinging(_ socket: URLSessionWebSocketTask) {
+        pinger?.cancel()
+        pinger = Task {
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(30))
+                guard !Task.isCancelled else { return }
+                // No answer: close it, which ends its receive loop and reconnects. A socket
+                // already replaced is closed anyway, so cancelling it again does nothing.
+                socket.sendPing { error in
+                    if error != nil { socket.cancel(with: .goingAway, reason: nil) }
+                }
+            }
+        }
+    }
+
+    // MARK: Frames
+
+    private func frame(_ method: String, _ params: [String: Any]) throws -> Data {
+        guard let data = CloudCore.data(try CloudCore.call(method, params), "frame") else {
+            throw CloudCore.Failure(kind: "malformed", message: "No frame")
+        }
+        return data
+    }
+
+    private func sendFrame(_ data: Data) async throws {
+        guard let socket else { return }
+        try await socket.send(.data(data))
+    }
+
+    private var nowMs: Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
+
+    /// The server's clock as this device estimates it.
+    private var serverNow: Int64 {
+        guard let account = cloud.accountHandle,
+              let answer = try? CloudCore.call("live.server_now", ["account": account, "now_ms": nowMs]) else { return nowMs }
+        return (answer["server_ms"] as? NSNumber)?.int64Value ?? nowMs
+    }
+
+    /// The server's clock at `date`, as this device estimates it: for a peer's position.
+    func serverMs(at date: Date) -> Int64 { Int64(date.timeIntervalSince1970 * 1000) + offsetMs }
+
+    /// `peer`'s position at `date`.
+    func position(of peer: Peer, at date: Date) -> TimeInterval {
+        peer.presence?.position(serverNow: serverMs(at: date)) ?? 0
+    }
+
+    private func read(_ data: Data, account: UInt64, socket: URLSessionWebSocketTask) async throws {
+        let frame = try CloudCore.call("live.read", ["account": account, "frame": data.base64EncodedString(), "now_ms": nowMs])
+        switch frame["type"] as? String {
+        case "welcome":
+            me = frame["device_id"] as? String ?? ""
+            offsetMs = serverNow - nowMs
+            if status != .connected { log.notice("Koda Cloud live connection open") }
+            status = .connected
+            setOnline(frame["online"] as? [String] ?? [])
+            let expires = (frame["session_expires_ms"] as? NSNumber)?.int64Value ?? 0
+            scheduleRenewal(expiresMs: expires)
+            publishSoon(after: .zero)
+            startHeartbeat()
+        case "peers":
+            let before = Set(peers.map(\.id))
+            setOnline(frame["online"] as? [String] ?? [])
+            // A device that just came on hears what this one plays at once, not at the next change.
+            if !Set(peers.map(\.id)).subtracting(before).isEmpty { publishSoon(after: .milliseconds(200)) }
+        case "sync_hint":
+            cloud.syncSoon(after: .milliseconds(500))
+        case "chain_hint":
+            if frame["need_chain"] as? Bool == true { cloud.syncSoon(after: .milliseconds(200)) }
+        case "self":
+            let from = frame["from"] as? String ?? ""
+            if let refused = frame["refused"] as? [String: Any] {
+                log.notice("A live message was refused at step \((refused["step"] as? NSNumber)?.intValue ?? 0)")
+                if frame["need_chain"] as? Bool == true { cloud.syncSoon(after: .milliseconds(200)) }
+            } else if let message = frame["message"] as? [String: Any] {
+                await received(message, from: from)
+            }
+        case "error":
+            let code = frame["code"] as? String ?? ""
+            log.notice("The live connection refused a frame: \(code, privacy: .public)")
+            if code == "maintenance" || code == "rate_limited" {
+                retryAfter = Double((frame["retry_after_ms"] as? NSNumber)?.int64Value ?? 0) / 1000
+            }
+        case "bye":
+            let reason = frame["reason"] as? String ?? ""
+            log.notice("The live connection was closed by the server: \(reason, privacy: .public)")
+            switch reason {
+            case "superseded":
+                status = .elsewhere
+                wanted = false
+            case "session_expired":
+                cloud.dropSession()
+                backoff = 1
+            case "device_removed":
+                wanted = false
+                cloud.syncSoon(after: .milliseconds(100))
+            default:
+                break
+            }
+            socket.cancel(with: .normalClosure, reason: nil)
+        default:
+            break
+        }
+    }
+
+    /// Signs in again a little before the session ends and says hello with the new token; the
+    /// server answers with a new welcome, which schedules the next.
+    private func scheduleRenewal(expiresMs: Int64) {
+        renewal?.cancel()
+        guard expiresMs > 0 else { return }
+        let seconds = max(5, Double(expiresMs - serverNow) / 1000 - 45)
+        renewal = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(seconds))
+            guard !Task.isCancelled, let self, let origin = cloud.origin else { return }
+            do {
+                let token = try await cloud.session(origin: origin)
+                try await sendFrame(try frame("live.hello", ["token": token]))
+            } catch {
+                log.info("The live session wasn't renewed: \(error.localizedDescription, privacy: .public)")
+            }
+        }
+    }
+
+    private func setOnline(_ ids: [String]) {
+        let known = Dictionary(uniqueKeysWithValues: peers.map { ($0.id, $0) })
+        let devices = Dictionary(cloud.devices.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        peers = ids.map { id in
+            var peer = known[id] ?? Peer(id: id, name: "", platform: nil, presence: nil)
+            peer.platform = devices[id]?.platform ?? peer.platform
+            peer.name = devices[id]?.name ?? Self.fallbackName(platform: peer.platform)
+            return peer
+        }
+    }
+
+    // MARK: Sending
+
+    /// Seals `message` for `to` (every other device when empty) and sends it.
+    private func send(_ message: [String: Any], to: [String] = []) async throws {
+        guard socket != nil, let account = cloud.accountHandle else { return }
+        let answer = try CloudCore.call("live.send", ["account": account, "message": message, "to": to, "now_ms": nowMs])
+        guard let data = CloudCore.data(answer, "frame") else { return }
+        try await sendFrame(data)
+        saveCounterSoon()
+    }
+
+    /// The counter of the last message sent lives in the account's state file. Counters follow
+    /// the clock, so losing the last few to a crash only matters if the clock went back: a few
+    /// seconds' delay saves writing the file for every message.
+    private func saveCounterSoon() {
+        guard stateSave == nil else { return }
+        stateSave = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(5))
+            self?.cloud.saveState()
+            self?.stateSave = nil
+        }
+    }
+
+    // MARK: This device's presence
+
+    /// Tells the other devices what plays here whenever any of it changes.
+    private func watchPlayer() {
+        withObservationTracking {
+            _ = player.current
+            _ = player.wantsToPlay
+            _ = player.timeAnchor
+            _ = player.upcoming.count
+            _ = player.volume
+        } onChange: { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                watchPlayer()
+                publishSoon()
+                startHeartbeat()
+            }
+        }
+    }
+
+    /// A profile switch, a new account or leaving one: connect again, or not at all.
+    private func watchAccount() {
+        withObservationTracking {
+            _ = cloud.hasAccount
+            _ = cloud.isRemoved
+            _ = cloud.accountHandle
+        } onChange: { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                watchAccount()
+                let account = cloud.hasAccount && !cloud.isRemoved ? cloud.accountHandle : nil
+                guard account != connectedAccount || (account != nil && runner == nil && wanted) else { return }
+                let keep = wanted || status != .off
+                stop()
+                connectedAccount = nil
+                if keep, account != nil { start() }
+            }
+        }
+    }
+
+    /// Sends presence after `delay`, once for a burst of changes (a scrub, a run of skips).
+    private func publishSoon(after delay: Duration = .milliseconds(400)) {
+        guard status == .connected, !peers.isEmpty else { return }
+        presenceSoon?.cancel()
+        presenceSoon = Task { [weak self] in
+            if delay > .zero { try? await Task.sleep(for: delay) }
+            guard !Task.isCancelled, let self else { return }
+            do { try await send(presence()) } catch { log.info("Presence wasn't sent: \(error.localizedDescription, privacy: .public)") }
+        }
+    }
+
+    /// Every 30 seconds while playing, so a device that missed a change still sees the truth.
+    private func startHeartbeat() {
+        heartbeat?.cancel()
+        guard status == .connected, player.wantsToPlay else { return }
+        heartbeat = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(30))
+                guard !Task.isCancelled else { return }
+                self?.publishSoon(after: .zero)
+            }
+        }
+    }
+
+    private func presence() -> [String: Any] {
+        let song = player.current
+        return [
+            "kind": "presence",
+            "mode": song == nil ? "idle" : "music",
+            "item": song.map { Self.item($0) as Any } ?? NSNull(),
+            "position_ms": Int64(player.position() * 1000),
+            "at_server_ms": serverNow,
+            "playing": player.wantsToPlay && song != nil,
+            "rate_permille": 1000,
+            "queue_length": player.upcoming.count,
+            "volume_percent": Int((player.volume * 100).rounded()),
+        ]
+    }
+
+    // MARK: Receiving
+
+    private func received(_ message: [String: Any], from: String) async {
+        switch message["kind"] as? String {
+        case "presence":
+            guard let index = peers.firstIndex(where: { $0.id == from }) else { return }
+            let playing = message["playing"] as? Bool ?? false
+            peers[index].presence = Presence(
+                song: Self.song(message["item"]),
+                isPlaying: playing && message["mode"] as? String != "idle",
+                positionMs: Self.int64(message["position_ms"]),
+                atServerMs: Self.int64(message["at_server_ms"]),
+                rate: max(0, Double(Self.int64(message["rate_permille"])) / 1000),
+                upcomingCount: Int(Self.int64(message["queue_length"])),
+                volumePercent: Int(Self.int64(message["volume_percent"])),
+                heard: Date())
+            forgetSilentLater()
+        case "handoff_request":
+            await handOver(nonce: message["nonce"] as? String ?? "", to: from)
+        case "handoff_state":
+            await takeOver(message, from: from)
+        case "handoff_done":
+            if let handing, handing.nonce == message["nonce"] as? String, handing.to == from {
+                self.handing = nil
+                if handing.until > Date() { player.pause(from: "Play Here on another device") }
+            }
+        case "command":
+            // The counter it came with is written before it is carried out, so a restart
+            // can't carry it out twice.
+            cloud.saveState()
+            carryOut(message)
+            publishSoon(after: .milliseconds(300))
+        default:
+            break
+        }
+    }
+
+    /// Presence 90 seconds old counts as idle (live.md): the devices's app may have gone away.
+    @ObservationIgnored private var forgetting: Task<Void, Never>?
+    private func forgetSilentLater() {
+        guard forgetting == nil else { return }
+        forgetting = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(15))
+                guard let self else { return }
+                let limit = Date().addingTimeInterval(-90)
+                for index in peers.indices where (peers[index].presence?.heard ?? .distantFuture) < limit {
+                    peers[index].presence = nil
+                }
+                if !peers.contains(where: { $0.presence != nil }) { forgetting = nil; return }
+            }
+        }
+    }
+
+    private func carryOut(_ command: [String: Any]) {
+        let song = Self.song(command["item"])
+        switch command["action"] as? String {
+        case "play": player.resume()
+        case "pause": player.pause(from: "another device")
+        case "next": player.next()
+        case "previous": player.previous()
+        case "seek": player.seek(to: Double(Self.int64(command["position_ms"])) / 1000)
+        case "set_volume": player.volume = Float(min(100, max(0, Self.int64(command["volume_percent"])))) / 100
+        case "like": if let song { library.setLiked(song, true) }
+        case "queue_add":
+            if let song {
+                if command["play_next"] as? Bool == true { player.playNext([song]) } else { player.addToQueue([song]) }
+            }
+        case "queue_move":
+            if let id = Self.uuid(command["occurrence_id"]), let from = player.upcoming.firstIndex(where: { $0.id == id }) {
+                let to = Int(Self.int64(command["to_index"]))
+                player.moveUpcoming(fromOffsets: IndexSet(integer: from), toOffset: to > from ? to + 1 : to)
+            }
+        case "queue_remove":
+            if let id = Self.uuid(command["occurrence_id"]) { player.remove(id) }
+        case "play_item":
+            if let song { player.play([song]) }
+        default:
+            // open_item needs a page to open on; it waits for "Send to Device".
+            break
+        }
+    }
+
+    // MARK: Controlling another device
+
+    /// Sends `action` to `peer`, and shows its result there at once rather than when the
+    /// device's next presence arrives.
+    func command(_ action: String, to peer: Peer, positionMs: Int64 = 0, volumePercent: Int = 0) {
+        let command: [String: Any] = [
+            "kind": "command", "target_device_id": peer.id, "action": action,
+            "position_ms": positionMs, "volume_percent": volumePercent,
+            "item": NSNull(), "occurrence_id": NSNull(), "to_index": 0, "play_next": false,
+        ]
+        if let index = peers.firstIndex(where: { $0.id == peer.id }), var presence = peers[index].presence {
+            let now = serverNow
+            switch action {
+            case "play", "pause":
+                presence.positionMs = Int64(presence.position(serverNow: now) * 1000)
+                presence.atServerMs = now
+                presence.isPlaying = action == "play"
+            case "seek":
+                presence.positionMs = positionMs
+                presence.atServerMs = now
+            case "set_volume":
+                presence.volumePercent = volumePercent
+            default:
+                break
+            }
+            presence.heard = Date()
+            peers[index].presence = presence
+        }
+        Task { [weak self] in
+            do { try await self?.send(command, to: [peer.id]) } catch {
+                self?.log.info("A command wasn't sent: \(error.localizedDescription, privacy: .public)")
+            }
+        }
+    }
+
+    // MARK: Play Here
+
+    /// Asks `peer` for its queue, to carry on here from where it is (live.md, Handoff).
+    func playHere(from peer: Peer) {
+        let nonce = Self.hex(Self.randomBytes(16))
+        asked = (nonce, peer.id)
+        takingFrom = peer.id
+        handoffFailure = nil
+        askedTimeout?.cancel()
+        askedTimeout = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(10))
+            guard !Task.isCancelled, let self, asked?.nonce == nonce else { return }
+            asked = nil
+            takingFrom = nil
+            handoffFailure = "\(peer.name) didn't answer. It may have lost its connection."
+        }
+        Task { [weak self] in
+            do {
+                try await self?.send(["kind": "handoff_request", "nonce": nonce, "source_device_id": peer.id], to: [peer.id])
+            } catch {
+                self?.asked = nil
+                self?.takingFrom = nil
+                self?.handoffFailure = "Couldn't reach \(peer.name)."
+            }
+        }
+    }
+
+    /// Another device asked for this one's queue: send it, and keep playing until it says it
+    /// plays (or 10 seconds pass), so the music never stops if it fails.
+    private func handOver(nonce: String, to device: String) async {
+        guard player.current != nil, !nonce.isEmpty else { return }
+        var window = 600
+        while window >= 25 {
+            do {
+                try await send(handoffState(nonce: nonce, to: device, window: window), to: [device])
+                handing = (nonce, device, Date().addingTimeInterval(10))
+                return
+            } catch let failure as CloudCore.Failure where failure.kind == "limit_reached" {
+                // Long titles made it too big for one message: a smaller window around the song.
+                window /= 2
+            } catch {
+                log.info("The queue wasn't handed over: \(error.localizedDescription, privacy: .public)")
+                return
+            }
+        }
+    }
+
+    private func handoffState(nonce: String, to device: String, window: Int) -> [String: Any] {
+        let queue = player.queue
+        let items = queue.items
+        let current = queue.currentIndex ?? 0
+        let start = max(0, current - min(50, window / 10))
+        let end = min(items.count, start + window)
+        let slice = items[start..<end]
+        let ids = Set(slice.map(\.id))
+        let order = queue.unshuffled.filter { ids.contains($0) }
+        return [
+            "kind": "handoff_state",
+            "nonce": nonce,
+            "target_device_id": device,
+            "queue": slice.map { entry -> [String: Any] in
+                ["occurrence_id": Self.hex(entry.id), "kind": entry.song.isVideo ? "video" : "song",
+                 "youtube_id": entry.song.id, "hand_queued": false]
+            },
+            "current_occurrence_id": queue.current.map { Self.hex($0.id) as Any } ?? NSNull(),
+            "current": queue.current.map { Self.item($0.song) as Any } ?? NSNull(),
+            "position_ms": Int64(player.position() * 1000),
+            "at_server_ms": serverNow,
+            "playing": player.wantsToPlay,
+            "rate_permille": 1000,
+            "shuffle": queue.isShuffled,
+            "unshuffled_order": queue.isShuffled ? order.map(Self.hex) : [],
+            "repeat": queue.repeatMode.rawValue,
+            "radio_seed": "",
+        ]
+    }
+
+    /// The queue this device asked for arrived: look up its songs, play it from where the other
+    /// device is now, then tell it so it can stop.
+    private func takeOver(_ state: [String: Any], from device: String) async {
+        guard let asked, asked.nonce == state["nonce"] as? String, asked.from == device else { return }
+        self.asked = nil
+        askedTimeout?.cancel()
+        defer { takingFrom = nil }
+        let entries = (state["queue"] as? [[String: Any]] ?? []).compactMap { entry -> (UUID, String)? in
+            guard let id = Self.uuid(entry["occurrence_id"]), let video = entry["youtube_id"] as? String, !video.isEmpty else { return nil }
+            return (id, video)
+        }
+        let currentID = Self.uuid(state["current_occurrence_id"])
+        guard let currentSong = Self.song(state["current"]) else {
+            handoffFailure = "Nothing is playing there now."
+            return
+        }
+        let songs = await resolve(entries.map(\.1), around: entries.firstIndex { $0.0 == currentID }, current: currentSong)
+        var items: [QueueItem] = []
+        for (id, video) in entries {
+            if id == currentID {
+                items.append(QueueItem(song: currentSong, id: id))
+            } else if let song = songs[video] {
+                items.append(QueueItem(song: song, id: id))
+            }
+        }
+        if items.isEmpty { items = [QueueItem(song: currentSong, id: currentID ?? UUID())] }
+        let order = (state["unshuffled_order"] as? [String] ?? []).compactMap { Self.uuid($0) }
+        let kept = Set(items.map(\.id))
+        let queue = PlayQueue(handedOff: items, current: currentID, unshuffled: state["shuffle"] as? Bool == true ? order.filter { kept.contains($0) } : [],
+                              repeatMode: RepeatMode(rawValue: state["repeat"] as? String ?? "") ?? .off)
+        let rate = max(0, Double(Self.int64(state["rate_permille"])) / 1000)
+        let elapsed = state["playing"] as? Bool == true ? Double(max(0, serverNow - Self.int64(state["at_server_ms"]))) * rate : 0
+        player.take(queue, at: (Double(Self.int64(state["position_ms"])) + elapsed) / 1000, playing: true)
+        do {
+            try await send(["kind": "handoff_done", "nonce": state["nonce"] as? String ?? "", "source_device_id": device], to: [device])
+        } catch {
+            log.info("Play Here wasn't confirmed: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
+    /// Full songs for the ids a handed-over queue names: from this device's own library and
+    /// queue where it knows them, the rest from YouTube Music, in a window around the current
+    /// song (what plays next matters most; far history is dropped).
+    private func resolve(_ ids: [String], around current: Int?, current song: Song) async -> [String: Song] {
+        var known: [String: Song] = [song.id: song]
+        for entry in player.queue.items { known[entry.song.id] = entry.song }
+        for liked in library.liked { known[liked.id] = known[liked.id] ?? liked }
+        for event in library.history.prefix(500) { known[event.song.id] = known[event.song.id] ?? event.song }
+        let center = current ?? 0
+        let wanted = ids.enumerated().filter { $0.offset >= center - 30 && $0.offset <= center + 300 }.map(\.element)
+        let missing = Array(NSOrderedSet(array: wanted.filter { known[$0] == nil })) as? [String] ?? []
+        var start = 0
+        while start < missing.count {
+            let chunk = Array(missing[start..<min(start + 50, missing.count)])
+            start += 50
+            if let found = try? await music.songs(chunk) {
+                for song in found { known[song.id] = song }
+            }
+        }
+        return known
+    }
+
+    // MARK: Wire forms
+
+    static func item(_ song: Song) -> [String: Any] {
+        [
+            "kind": song.isVideo ? "video" : "song",
+            "youtube_id": song.id,
+            "title": String(song.title.prefix(300)),
+            "artist": String(song.artistLine.prefix(300)),
+            "artwork_url": song.artwork.map { $0.url(pixels: 544).absoluteString } ?? "",
+            "duration_ms": Int64((song.duration ?? 0) * 1000),
+        ]
+    }
+
+    static func song(_ value: Any?) -> Song? {
+        guard let item = value as? [String: Any], let id = item["youtube_id"] as? String, !id.isEmpty else { return nil }
+        let duration = Double(int64(item["duration_ms"])) / 1000
+        let artwork = (item["artwork_url"] as? String).flatMap(URL.init(string:)).map { Artwork(url: $0) }
+        return Song(id: id, title: item["title"] as? String ?? "", artistLine: item["artist"] as? String ?? "",
+                    duration: duration > 0 ? duration : nil, artwork: artwork, isVideo: item["kind"] as? String == "video")
+    }
+
+    static func int64(_ value: Any?) -> Int64 { (value as? NSNumber)?.int64Value ?? 0 }
+
+    static func hex(_ bytes: [UInt8]) -> String { bytes.map { String(format: "%02x", $0) }.joined() }
+
+    static func hex(_ id: UUID) -> String {
+        withUnsafeBytes(of: id.uuid) { hex(Array($0)) }
+    }
+
+    static func uuid(_ value: Any?) -> UUID? {
+        guard let text = value as? String, text.count == 32 else { return nil }
+        var bytes: [UInt8] = []
+        var index = text.startIndex
+        while index < text.endIndex {
+            let next = text.index(index, offsetBy: 2)
+            guard let byte = UInt8(text[index..<next], radix: 16) else { return nil }
+            bytes.append(byte)
+            index = next
+        }
+        return bytes.withUnsafeBytes { raw in UUID(uuid: raw.loadUnaligned(as: uuid_t.self)) }
+    }
+
+    static func randomBytes(_ count: Int) -> [UInt8] {
+        var generator = SystemRandomNumberGenerator()
+        return (0..<count).map { _ in UInt8.random(in: .min ... .max, using: &generator) }
+    }
+
+    static func symbol(platform: String?) -> String {
+        switch platform {
+        case "macos": "laptopcomputer"
+        case "ios": "iphone"
+        case "android": "smartphone"
+        case "windows": "pc"
+        default: "hifispeaker"
+        }
+    }
+
+    static func fallbackName(platform: String?) -> String {
+        switch platform {
+        case "macos": "Mac"
+        case "ios": "iPhone"
+        case "android": "Android Phone"
+        case "windows": "Windows PC"
+        default: "Another Device"
+        }
+    }
+}

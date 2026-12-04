@@ -184,6 +184,17 @@ struct CloudSettingsView: View {
                 Text("Likes, saved albums, playlists and artists, your own playlists and your listening history sync.")
             }
 
+            if !app.live.peers.isEmpty {
+                Section {
+                    LiveDevicesList()
+                } header: {
+                    Text("On Now")
+                } footer: {
+                    Text("Play Here carries on with a device's queue on this one, from where it is.")
+                }
+                .modifier(HandoffFailureAlert())
+            }
+
             devicesSection
 
             Section {

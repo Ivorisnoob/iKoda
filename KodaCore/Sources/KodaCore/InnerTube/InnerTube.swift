@@ -343,6 +343,14 @@ public final class YouTubeMusic: Sendable {
         Pages.queue(try await api.music("next", ["videoId": videoId, "isAudioOnly": true])).songs.first { $0.id == videoId }
     }
 
+    /// Songs by video id, as the player's queue knows them, in the order asked for; ids YouTube
+    /// doesn't answer for are left out. For a queue another device handed over, which names
+    /// its songs by id alone.
+    public func songs(_ videoIds: [String]) async throws -> [Song] {
+        guard !videoIds.isEmpty else { return [] }
+        return Pages.queueDatas(try await api.music("music/get_queue", ["videoIds": videoIds]), asked: videoIds)
+    }
+
     /// A playlist's own play queue (`RDCLAK…` mixes, artist mixes).
     public func watchPlaylist(_ playlistId: String, videoId: String? = nil, params: String? = nil) async throws -> [Song] {
         var payload: [String: Any] = ["playlistId": playlistId, "isAudioOnly": true]

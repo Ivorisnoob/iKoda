@@ -18,6 +18,8 @@ struct RootView: View {
     /// source view and falls back to a plain slide up (FB20772137, iOS 26.1 on). The model's
     /// `isNowPlayingPresented` mirrors it, for opening and closing from elsewhere.
     @State private var showsNowPlaying = false
+    /// Another device's controls (Koda Cloud), opened from the mini player while it plays there.
+    @State private var remoteSheet: RemoteSheetID?
     /// A recap's story asked for from outside a page (its notification, Siri); owned here for the
     /// same reason as Now Playing's, and mirrored from `AppModel.recapStory`.
     @State private var recapStory: RecapPeriod?
@@ -99,16 +101,22 @@ struct RootView: View {
         // still playing in music mode, so it can always be stopped), else the songs' player,
         // which belongs to music mode.
         .modifier(MiniPlayerAccessory(isEnabled: !model.isSelectingSongs
-                                      && (showsVideoBar || (player.current != nil && model.settings.mode == .music))) {
+                                      && (showsVideoBar || ((player.current != nil || model.live.remote != nil) && model.settings.mode == .music))) {
             if showsVideoBar {
                 VideoMiniPlayer(playback: model.videos) {
                     if let video = model.videos.current { model.open(.video(video)) }
                 }
+            } else if let remote = model.live.remote {
+                // Another of the profile's devices plays and this one doesn't: show and control it there.
+                RemoteMiniPlayer(peer: remote) { remoteSheet = RemoteSheetID(id: remote.id) }
             } else {
                 MiniPlayer { showsNowPlaying = true }
                     .matchedTransitionSource(id: "player", in: playerTransition)
             }
         })
+        .sheet(item: $remoteSheet) { sheet in
+            RemotePlayerSheet(peerID: sheet.id).appEnvironment(model)
+        }
         .fullScreenCover(isPresented: $showsNowPlaying) {
             NowPlayingView()
                 .appEnvironment(model)
@@ -171,6 +179,11 @@ struct RootView: View {
         }
     }
 #endif
+}
+
+/// Which device's controls are open.
+struct RemoteSheetID: Identifiable, Hashable {
+    let id: String
 }
 
 #if os(iOS)

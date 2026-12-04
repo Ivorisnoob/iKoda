@@ -32,6 +32,40 @@ final class CloudService {
         let isThisDevice: Bool
     }
 
+    /// What the server says the account's plan allows and what it uses (`GET /v1/account`).
+    /// Limits live on the server; the app only shows them.
+    nonisolated struct Plan: Codable, Equatable {
+        /// The plan's name in the server's configuration, such as `free`.
+        var name: String
+        var devices: Int
+        var deviceLimit: Int
+        /// The encrypted library on the server: ops and snapshots, with their restore points.
+        var syncBytes: Int64
+        var syncLimit: Int64
+        var restoreDays: Int
+        /// This device is past the device limit: it receives changes but can't send them.
+        var isReadOnly: Bool
+
+        init(answer: [String: Any]) {
+            let limits = answer["limits"] as? [String: Any] ?? [:]
+            let usage = answer["usage"] as? [String: Any] ?? [:]
+            func number(_ object: [String: Any], _ key: String) -> NSNumber { object[key] as? NSNumber ?? 0 }
+            name = answer["plan"] as? String ?? ""
+            devices = number(usage, "devices").intValue
+            deviceLimit = number(limits, "devices").intValue
+            syncBytes = number(usage, "sync_bytes").int64Value
+            syncLimit = number(limits, "sync_bytes").int64Value
+            restoreDays = number(limits, "restore_days").intValue
+            isReadOnly = answer["read_only"] as? Bool ?? false
+        }
+
+        var storageFraction: Double { syncLimit > 0 ? min(1, Double(syncBytes) / Double(syncLimit)) : 0 }
+    }
+
+    /// Whether the linked client can read `GET /v1/account` (`usage.read`, koda-cloud's client
+    /// from December 2026); without it the plan is never shown rather than shown wrong.
+    static let readsPlan = (try? CloudCore.call("usage.read", ["body": ""])) != nil
+
     /// Koda's own server: the address filled in until the listener types another.
     static let defaultServer = "https://koda-cloud.ivorisnoob.lol"
 
@@ -45,6 +79,9 @@ final class CloudService {
     private(set) var lastSynced: Date?
     private(set) var lastError: String?
     private(set) var pendingCount = 0
+    /// The account's plan as the server last said, kept in the profile folder so it shows at
+    /// once on launch; nil until the first answer.
+    private(set) var plan: Plan?
     /// The server says this device was removed from the account, or the account is gone: it
     /// can only leave now.
     private(set) var isRemoved = false
@@ -99,6 +136,7 @@ final class CloudService {
     private var stateFile: URL? { folder?.appending(path: "cloud-state.json") }
     private var mirrorFile: URL? { folder?.appending(path: "cloud-mirror.json") }
     private var historyFile: URL? { folder?.appending(path: "cloud-history.json") }
+    private var planFile: URL? { folder?.appending(path: "cloud-plan.json") }
     /// Set while a recovered account still owes its epoch rotation (recovery.md): done at the
     /// next sync if the first try didn't reach the server.
     private var rotationKey: String? { profile.map { "koda.cloud.rotate.\($0.uuidString)" } }
@@ -119,6 +157,7 @@ final class CloudService {
             mirror = mirrorFile.flatMap { try? Data(contentsOf: $0) }.flatMap { try? JSONDecoder().decode(CloudMirror.self, from: $0) } ?? CloudMirror()
             history = historyFile.flatMap { try? Data(contentsOf: $0) }.flatMap { try? JSONDecoder().decode(CloudHistory.self, from: $0) } ?? CloudHistory()
             hasAccount = handle != nil
+            plan = planFile.flatMap { try? Data(contentsOf: $0) }.flatMap { try? JSONDecoder().decode(Plan.self, from: $0) }
             refreshInfo()
             syncSoon(after: .seconds(1))
         } catch {
@@ -137,6 +176,7 @@ final class CloudService {
         isRemoved = false
         justRecovered = false
         devices = []
+        plan = nil
         lastSynced = nil
         lastError = nil
         mirror = CloudMirror()
@@ -149,6 +189,7 @@ final class CloudService {
         handle = account
         hasAccount = true
         isRemoved = false
+        plan = nil
         mirror = CloudMirror()
         history = CloudHistory()
         historyChanged = true
@@ -163,7 +204,7 @@ final class CloudService {
         scheduledFor = nil
         if let handle { _ = try? CloudCore.call("account.close", ["account": handle]) }
         keyStore?.delete()
-        for file in [stateFile, mirrorFile, historyFile].compactMap({ $0 }) { try? FileManager.default.removeItem(at: file) }
+        for file in [stateFile, mirrorFile, historyFile, planFile].compactMap({ $0 }) { try? FileManager.default.removeItem(at: file) }
         if let rotationKey { UserDefaults.standard.removeObject(forKey: rotationKey) }
         handle = nil
         token = nil
@@ -171,6 +212,7 @@ final class CloudService {
         isRemoved = false
         justRecovered = false
         devices = []
+        plan = nil
         lastSynced = nil
         lastError = nil
         server = ""
@@ -425,8 +467,28 @@ final class CloudService {
             log.error("Koda Cloud sync failed: \(error.localizedDescription, privacy: .public)")
             lastError = error.localizedDescription
         }
+        // Also after a refusal: a limit reached is exactly when the plan is worth seeing.
+        await readPlan(origin: origin)
         save()
         refreshInfo()
+    }
+
+    /// Asks the server for the account's plan and usage. Quietly keeps the last answer when
+    /// it can't: the plan is shown, never needed.
+    private func readPlan(origin: URL) async {
+        guard Self.readsPlan, token != nil else { return }
+        do {
+            let token = try await session(origin: origin)
+            let body = try await CloudHTTP(origin: origin).send("GET", "/v1/account", token: token)
+            let read = Plan(answer: try CloudCore.call("usage.read", ["body": body.base64EncodedString()]))
+            guard read != plan else { return }
+            plan = read
+            if let planFile, let data = try? JSONEncoder().encode(read) {
+                try? data.write(to: planFile, options: .atomic)
+            }
+        } catch {
+            log.error("Koda Cloud couldn't read the plan: \(error.localizedDescription, privacy: .public)")
+        }
     }
 
     /// Every difference between the library and the mirror becomes an op, and so does every
@@ -742,6 +804,7 @@ final class CloudService {
         handle = account
         hasAccount = true
         isRemoved = false
+        plan = nil
         mirror = CloudMirror()
         history = CloudHistory()
         historyChanged = true

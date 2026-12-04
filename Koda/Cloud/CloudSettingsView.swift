@@ -183,12 +183,22 @@ struct CloudSettingsView: View {
                 .listRowInsets(EdgeInsets())
             }
 
+            if let plan = cloud.plan, plan.isReadOnly {
+                Section {
+                    ReadOnlyNotice(deviceLimit: plan.deviceLimit)
+                }
+            }
+
             Section {
                 LabeledContent("Server", value: cloud.server)
                 Button("Sync Now") { Task { await cloud.sync() } }
                     .disabled(cloud.isSyncing)
             } footer: {
                 Text("Likes, saved albums, playlists and artists, your own playlists and your listening history sync.")
+            }
+
+            if CloudService.readsPlan {
+                PlanSection(plan: cloud.plan, server: cloud.server)
             }
 
             if !app.live.peers.isEmpty {
@@ -279,14 +289,28 @@ struct CloudSettingsView: View {
             } label: {
                 Label("Add a Device", systemImage: "plus")
             }
+            .disabled(isAtDeviceLimit)
         } header: {
             Text("Devices")
         } footer: {
-            Text(Platform.isMac
-                 ? "Add a device from one that's already in the account: the new one scans a code shown here, and you check both show the same six digits. Control-click a device to rename or remove it."
-                 : "Add a device from one that's already in the account: the new one scans a code shown here, and you check both show the same six digits. Swipe a device to rename or remove it.")
+            if let plan = cloud.plan, isAtDeviceLimit {
+                Text(Platform.isMac
+                     ? "Your plan allows \(plan.deviceLimit) devices. To add another, remove one you no longer use: Control-click it."
+                     : "Your plan allows \(plan.deviceLimit) devices. To add another, remove one you no longer use: swipe it.")
+            } else {
+                Text(Platform.isMac
+                     ? "Add a device from one that's already in the account: the new one scans a code shown here, and you check both show the same six digits. Control-click a device to rename or remove it."
+                     : "Add a device from one that's already in the account: the new one scans a code shown here, and you check both show the same six digits. Swipe a device to rename or remove it.")
+            }
         }
         .animation(.smooth(duration: 0.4), value: cloud.devices)
+    }
+
+    /// The plan's device count is the server's; the list here can be a sync behind it, so a
+    /// device removed just now frees its place at once.
+    private var isAtDeviceLimit: Bool {
+        guard let plan = cloud.plan, plan.deviceLimit > 0 else { return false }
+        return min(plan.devices, cloud.devices.filter(\.isActive).count) >= plan.deviceLimit
     }
 
     private func startRenaming(_ device: CloudService.Device) {
@@ -427,6 +451,103 @@ private struct DeviceRow: View {
     private var subtitle: String {
         guard let added = device.added else { return kind }
         return "\(kind) · Added \(added.formatted(date: .abbreviated, time: .omitted))"
+    }
+}
+
+/// The account's plan as the server reports it, laid out as Settings shows iCloud storage:
+/// what the plan is, a capacity bar for the library, devices, and how far back restores go.
+/// Drawn redacted from a stand-in until the server first answers.
+private struct PlanSection: View {
+    let plan: CloudService.Plan?
+    let server: String
+
+    private static let placeholder = CloudService.Plan(answer: [
+        "plan": "free", "read_only": false,
+        "limits": ["devices": 3, "sync_bytes": 52_428_800, "restore_days": 7],
+        "usage": ["devices": 1, "sync_bytes": 1_048_576],
+    ])
+
+    var body: some View {
+        let shown = plan ?? Self.placeholder
+        Section {
+            Group {
+                if !shown.name.isEmpty {
+                    LabeledContent("Plan", value: shown.name.capitalized)
+                }
+                StorageRow(plan: shown)
+                LabeledContent("Devices", value: "\(shown.devices) of \(shown.deviceLimit)")
+                LabeledContent("Restore History",
+                               value: Duration.seconds(shown.restoreDays * 86_400).formatted(.units(allowed: [.days], width: .wide)))
+            }
+            .modifier(PlaceholderWhile(isLoading: plan == nil))
+        } header: {
+            Text("Plan")
+        } footer: {
+            Text(footer(shown))
+        }
+        .animation(.smooth, value: plan)
+    }
+
+    private func footer(_ plan: CloudService.Plan) -> String {
+        if plan.storageFraction >= 1 {
+            return "Storage is full, so new changes wait on this device until there's room. The oldest restore history is let go first to make it."
+        }
+        return "\(server.isEmpty ? "The server" : server) sets these limits. Storage holds your library encrypted, with the earlier copies kept for restore history."
+    }
+}
+
+/// Library storage: used of allowed, over a capacity bar that turns orange near full.
+private struct StorageRow: View {
+    let plan: CloudService.Plan
+
+    // The server's megabytes are binary (50 MB = 50 × 2^20 bytes), as `.memory` counts them;
+    // `.file` would call that limit 52.4 MB.
+    private var used: String { plan.syncBytes.formatted(.byteCount(style: .memory)) }
+    private var limit: String { plan.syncLimit.formatted(.byteCount(style: .memory)) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            LabeledContent("Storage", value: "\(used) of \(limit)")
+            Gauge(value: plan.storageFraction) {
+                EmptyView()
+            }
+            .gaugeStyle(.linearCapacity)
+            .tint(plan.storageFraction >= 0.9 ? Color.orange : Color.accentColor)
+            .labelsHidden()
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Storage")
+        .accessibilityValue("\(used) of \(limit) used")
+    }
+}
+
+private struct PlaceholderWhile: ViewModifier {
+    let isLoading: Bool
+
+    func body(content: Content) -> some View {
+        if isLoading { content.loadingPlaceholder() } else { content }
+    }
+}
+
+/// This device is past the plan's device limit: it still receives every change, but what's
+/// changed here doesn't leave it until a device is removed.
+private struct ReadOnlyNotice: View {
+    let deviceLimit: Int
+
+    var body: some View {
+        Label {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("This Device Only Receives Changes")
+                    .font(.headline)
+                Text("The account has more devices than its plan allows (\(deviceLimit)), so what you change here stays here. Remove a device you no longer use and this one syncs again.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+        } icon: {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .foregroundStyle(.orange)
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 

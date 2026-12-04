@@ -32,9 +32,8 @@ final class CloudService {
         let isThisDevice: Bool
     }
 
-    /// The server new accounts go to until the listener types one. None yet: Koda Cloud has no
-    /// public server, so each listener names theirs.
-    static let defaultServer = ""
+    /// Koda's own server: the address filled in until the listener types another.
+    static let defaultServer = "https://koda-cloud.ivorisnoob.lol"
 
     /// This app's platform, as device labels name it.
     static var platform: String { Platform.isMac ? "macos" : "ios" }
@@ -80,7 +79,8 @@ final class CloudService {
 
     init(library: Library) {
         self.library = library
-        serverDraft = UserDefaults.standard.string(forKey: "koda.cloud.server") ?? Self.defaultServer
+        let saved = UserDefaults.standard.string(forKey: "koda.cloud.server") ?? ""
+        serverDraft = saved.trimmingCharacters(in: .whitespaces).isEmpty ? Self.defaultServer : saved
         library.onHistoryRemoved = { [weak self] removal in self?.historyRemoved(removal) }
         watchLibrary()
         Task { [weak self] in

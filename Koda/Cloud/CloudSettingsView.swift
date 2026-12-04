@@ -112,7 +112,14 @@ struct CloudSettingsView: View {
                     .foregroundStyle(.red)
                     .transition(.opacity)
             } else {
-                Text("The address of the Koda Cloud server you use.")
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Koda's own server is filled in. Koda Cloud is open source, so you can type the address of any server, your own included.")
+                    if cloud.serverDraft.trimmingCharacters(in: .whitespaces) != CloudService.defaultServer {
+                        Button("Use Koda's Server") { cloud.serverDraft = CloudService.defaultServer }
+                            .font(.footnote.weight(.semibold))
+                            .buttonStyle(.borderless)
+                    }
+                }
             }
         }
 

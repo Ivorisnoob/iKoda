@@ -271,6 +271,19 @@ enum Pages {
         return nil
     }
 
+    // MARK: Songs by id (music/get_queue)
+
+    /// One entry per id asked for, in order. An entry holding a song and its video picks the
+    /// version with the id that was asked for.
+    static func queueDatas(_ root: JSON, asked: [String]) -> [Song] {
+        var found: [String: Song] = [:]
+        for entry in root["queueDatas"].array {
+            let versions = entry["content"].objects("playlistPanelVideoRenderer").compactMap(Rows.song(panel:))
+            for song in versions where found[song.id] == nil { found[song.id] = song }
+        }
+        return asked.compactMap { found[$0] }
+    }
+
     // MARK: Radio (/next)
 
     static func queue(_ root: JSON) -> (songs: [Song], continuation: String?) {

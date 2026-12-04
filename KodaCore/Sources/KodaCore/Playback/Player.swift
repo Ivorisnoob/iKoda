@@ -365,6 +365,36 @@ public final class Player {
         loadCurrent(at: 0, fadeIn: fadeOutForSkip())
     }
 
+    /// Take a queue another device handed over and carry on from `position`, playing or paused
+    /// as it was there (Koda Cloud's "Take it here").
+    public func take(_ handed: PlayQueue, at position: TimeInterval, playing: Bool) {
+        guard let song = handed.current?.song else { return }
+        queue = handed
+        retried = []
+        wantsToPlay = playing
+        if playing {
+            loadCurrent(at: position, fadeIn: fadeOutForSkip())
+        } else {
+            // As `stop` clears the old song, then as a restored queue waits: nothing loads until play.
+            generation += 1
+            endTransition()
+            finishTail()
+            cancelFadeIn()
+            disarmCrossfade()
+            discardStandby()
+            avPlayer.removeAllItems()
+            occurrences = [:]
+            preloaded = []
+            lastAVItem = nil
+            isBuffering = false
+            duration = song.duration ?? 0
+            timeAnchor = TimeAnchor(position: position, date: Date(), rate: 0)
+            phase = .idle
+            updateNowPlaying()
+            queueChanged()
+        }
+    }
+
     /// Play `song` and follow it with its radio.
     public func startRadio(from song: Song) {
         play([song])

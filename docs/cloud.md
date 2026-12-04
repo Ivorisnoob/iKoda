@@ -23,11 +23,21 @@ Built and compiled in the Debug Mac app; not yet tried against a server or on an
 
 Needs koda-cloud with `snapshot.created` and `recovery.word_list` in the client (koda-cloud PR #2): merge that first, since CI builds the client from koda-cloud `main`.
 
+## Done (4 December 2026): playing across devices
+
+Built against koda-cloud's live connection (its `spec/v1/live.md`, client calls `live.*`); not yet tried between two real devices.
+
+- **Who's on and what they play**: while the app is open (on the Mac always, on the iPhone while on screen or playing) each device keeps a live connection and says what it plays on every change and every 30 seconds while playing. Settings → Koda Cloud lists the devices on now under On Now; the Mac's player bar has a devices button with the same list.
+- **Control another device**: when another device plays and this one doesn't, the iPhone's mini player and the Mac's player bar show its song with "Playing on <device>", and play/pause, next, previous and the progress line act there. On the iPhone a tap opens its controls (progress, transport, volume). On the Mac the Controls menu and its keys (space, Command-arrows) act there too.
+- **Play Here**: brings that device's queue here and carries on from the same moment; the other device pauses once this one plays, never before, so a failure leaves the music on. Queue entries are looked up by id (this device's library first, then YouTube Music's `music/get_queue`). Mac: Controls → Play on This Mac (Shift-Command-H).
+- Commands carried out here: play, pause, next, previous, seek, volume, like, add to the queue, move and remove in it, play an item. Opening a page (`open_item`) waits for Send to Device.
+
 ## Next
 
 1. **Try it**: two devices against a test server: remove, rename, recover on a third, history both ways.
-2. **More collections**: Suggest Less (`blocklist`), taste setup, video progress, searches, some settings, the profile's YouTube account names. Held back for now.
-3. **Playlist photos**, once the client has blobs.
+2. **Try playing across devices**: two devices on at once, then Play Here both ways, and control each from the other. Then Send to Device (open or play something on another device), and video in presence.
+3. **More collections**: Suggest Less (`blocklist`), taste setup, video progress, searches, some settings, the profile's YouTube account names. Held back for now.
+4. **Playlist photos**, once the client has blobs.
 
 ## Testing on another machine
 

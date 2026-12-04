@@ -60,6 +60,9 @@ struct CloudHTTP {
         /// request never got an answer from it.
         let code: String
         let detail: String
+        /// With `limit_reached`, which of the plan's limits (`devices`, `sync_bytes`, or
+        /// `chain_links` for the chain's length).
+        var limit: String? = nil
 
         var errorDescription: String? {
             switch code {
@@ -68,7 +71,13 @@ struct CloudHTTP {
             case "not_found": "The code isn't valid any more. Start again with a new one."
             case "registration_closed": "This server isn't taking new accounts."
             case "rate_limited": "Too many tries. Wait a minute and try again."
-            case "limit_reached": "This account has reached its limit on this server."
+            case "limit_reached":
+                switch limit {
+                // Also a push from a device past the limit (read-only), so it fits both.
+                case "devices": "Your Koda Cloud plan's device limit is reached. Remove a device you no longer use."
+                case "sync_bytes": "Your Koda Cloud storage is full, so changes wait on this device until there's room."
+                default: "This account has reached its limit on this server."
+                }
             case "maintenance": "The server is down for maintenance. Try again later."
             default: "The server refused the request (\(code))."
             }
@@ -102,8 +111,9 @@ struct CloudHTTP {
         }
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(status) else {
-            let code = ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any])?["code"] as? String
-            throw Failure(status: status, code: code ?? "http_\(status)", detail: "The server answered \(status).")
+            let error = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+            throw Failure(status: status, code: error?["code"] as? String ?? "http_\(status)",
+                          detail: "The server answered \(status).", limit: error?["limit"] as? String)
         }
         return data
     }

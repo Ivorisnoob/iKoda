@@ -94,6 +94,10 @@ final class CloudLive {
     @ObservationIgnored private var me = ""
     /// The server's clock minus this device's, kept for views that tick a position.
     @ObservationIgnored private var offsetMs: Int64 = 0
+    #if os(iOS)
+    /// The phone's media volume, watched for the other devices' volume bars.
+    @ObservationIgnored private var volumeWatch: NSKeyValueObservation?
+    #endif
 
     init(cloud: CloudService, player: Player, library: Library, music: YouTubeMusic) {
         self.cloud = cloud
@@ -102,6 +106,12 @@ final class CloudLive {
         self.music = music
         watchPlayer()
         watchAccount()
+        #if os(iOS)
+        // The volume buttons move the phone's media volume, which isn't a player event.
+        volumeWatch = SystemVolume.observe { [weak self] _ in
+            Task { @MainActor in self?.publishSoon() }
+        }
+        #endif
     }
 
     // MARK: Connecting
@@ -444,8 +454,18 @@ final class CloudLive {
             "playing": player.wantsToPlay && song != nil,
             "rate_permille": 1000,
             "queue_length": player.upcoming.count,
-            "volume_percent": Int((player.volume * 100).rounded()),
+            "volume_percent": Int((volumeLevel * 100).rounded()),
         ]
+    }
+
+    /// This device's volume, 0 to 1, as its own volume bar shows it: the phone's media volume on
+    /// the iPhone, where Koda's own level stays at full under it; Koda's own level on the Mac.
+    private var volumeLevel: Float {
+        #if os(iOS)
+        SystemVolume.current
+        #else
+        player.volume
+        #endif
     }
 
     // MARK: Receiving
@@ -510,7 +530,16 @@ final class CloudLive {
         case "next": player.next()
         case "previous": player.previous()
         case "seek": player.seek(to: Double(Self.int64(command["position_ms"])) / 1000)
-        case "set_volume": player.volume = Float(min(100, max(0, Self.int64(command["volume_percent"])))) / 100
+        case "set_volume":
+            let level = Float(min(100, max(0, Self.int64(command["volume_percent"])))) / 100
+            #if os(iOS)
+            // The phone's media volume, the one its volume bar and buttons move. Koda's own level
+            // only scales the sound under it, and is kept at full here, where nothing shows it.
+            player.volume = 1
+            SystemVolume.set(fromAnywhere: level)
+            #else
+            player.volume = level
+            #endif
         case "like": if let song { library.setLiked(song, true) }
         case "queue_add":
             if let song {

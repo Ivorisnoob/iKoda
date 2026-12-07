@@ -215,6 +215,36 @@ final class SystemVolume {
         }
     }
 
+    /// The phone's media volume now, 0 to 1.
+    nonisolated static var current: Float { AVAudioSession.sharedInstance().outputVolume }
+
+    /// Sets the phone's media volume when no volume bar is on screen to do it: another of the
+    /// profile's devices turned it (Koda Cloud). An MPVolumeView's slider is still the only way
+    /// in, so a near-invisible one joins Koda's window for a moment, as the bar's own does.
+    static func set(fromAnywhere value: Float) {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        guard let window = scenes.flatMap(\.windows).first(where: \.isKeyWindow) ?? scenes.first?.windows.first else { return }
+        let view = MPVolumeView(frame: CGRect(x: -10, y: -10, width: 1, height: 1))
+        view.alpha = 0.01
+        view.isUserInteractionEnabled = false
+        window.addSubview(view)
+        view.layoutIfNeeded()
+        Task { @MainActor in
+            // The view builds its slider when it lays out, which can be a moment after it joins.
+            for _ in 0..<10 {
+                if let slider = Self.slider(in: view) {
+                    slider.value = min(1, max(0, value))
+                    slider.sendActions(for: .valueChanged)
+                    break
+                }
+                try? await Task.sleep(for: .milliseconds(50))
+            }
+            // Kept a moment longer, so the change is taken before the view that sent it goes.
+            try? await Task.sleep(for: .seconds(1))
+            view.removeFromSuperview()
+        }
+    }
+
     private static func slider(in view: UIView) -> UISlider? {
         for subview in view.subviews {
             if let slider = subview as? UISlider { return slider }
@@ -225,7 +255,7 @@ final class SystemVolume {
 
     /// The observer runs on whatever thread the audio session reports from, so it is built
     /// outside the main actor.
-    nonisolated private static func observe(_ change: @escaping @Sendable (Float) -> Void) -> NSKeyValueObservation {
+    nonisolated static func observe(_ change: @escaping @Sendable (Float) -> Void) -> NSKeyValueObservation {
         AVAudioSession.sharedInstance().observe(\.outputVolume, options: [.new]) { session, _ in
             change(session.outputVolume)
         }

@@ -96,9 +96,12 @@ jobs:
   # The Mac app: SwiftUI on AppKit (target KodaMac), one binary for Apple silicon and Intel.
   # Ad-hoc signed: Apple silicon refuses to run unsigned code, and without a Developer ID there
   # is nothing better to sign with. Same bundle id as the Catalyst app it replaced, so it opens
-  # the same library, settings and Keychain items.
+  # the same library, settings and Keychain items. Xcode 27's image (macOS 27, Apple silicon),
+  # as the iPhone job: macos-26 runners went unassigned for the queue's whole 15 minutes. It
+  # still builds both architectures, and the deployment target, not the runner, sets the oldest
+  # macOS the app runs on.
   mac:
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7

@@ -94,7 +94,7 @@ Packaging/           make-dmg.sh (CI's Mac .dmg: Finder lays out the install win
                      disk icon = AppIcon.icns), dmg-background.swift (draws the TIFF, 1× + 2×; rerun and commit after changing it)
 Koda-Info.plist      extra Info.plist keys: URL scheme koda://, background audio, Live Activities, permission strings
                      altstore-source.json + altstore-source.py (the AltStore/SideStore source: template + generator from the releases)
-.github/workflows/   build.yml: tests KodaCore, builds the unsigned .ipa (xcode-27) and the universal .dmg (macos-26);
+.github/workflows/   build.yml: tests KodaCore, builds the unsigned .ipa and the universal .dmg (both on xcode-27);
                      altstore-source.yml: on release published/edited/deleted (or by hand) writes source.json to GitHub Pages
 ```
 

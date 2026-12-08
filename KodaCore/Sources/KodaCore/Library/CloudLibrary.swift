@@ -69,12 +69,14 @@ public enum CloudLibrary {
         return ["likes": likes, "playlists": playlists]
     }
 
-    /// What differs between the library and what was last synced, as changes to write.
+    /// What differs between the library and what was last synced, as changes to write; none
+    /// for the collections in `skipping` (`playlists`, once own playlists sync through
+    /// `own_playlists`).
     @MainActor
-    public static func changes(in library: Library, since mirror: CloudMirror) -> [Pending] {
+    public static func changes(in library: Library, since mirror: CloudMirror, skipping: Set<String> = []) -> [Pending] {
         var out: [Pending] = []
         let now = state(of: library)
-        for collection in collections {
+        for collection in collections where !skipping.contains(collection) {
             let current = now[collection] ?? [:]
             let synced = mirror.values(of: collection)
             for (key, value) in current.sorted(by: { $0.key < $1.key }) where synced[key] != value {
@@ -240,7 +242,8 @@ public struct CloudMirror: Codable, Sendable, Equatable {
 
     private static func id(_ collection: String, _ key: String) -> String { "\(collection)|\(key)" }
 
-    func values(of collection: String) -> [String: Data] {
+    /// Every key of `collection` with an item, as last written or merged.
+    public func values(of collection: String) -> [String: Data] {
         let prefix = "\(collection)|"
         var out: [String: Data] = [:]
         for (k, v) in values where k.hasPrefix(prefix) { out[String(k.dropFirst(prefix.count))] = v }

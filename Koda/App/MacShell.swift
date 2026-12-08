@@ -50,6 +50,7 @@ struct MacPlayerBar: View {
         }
         .animation(.smooth(duration: 0.3), value: app.live.remote?.id)
         .modifier(HandoffFailureAlert())
+        .modifier(CommandFailureAlert())
         // Measured on a flexible frame: the bar's own parts have fixed widths, and measuring
         // them would hold the bar at its old width.
         .frame(minWidth: 0, maxWidth: .infinity)

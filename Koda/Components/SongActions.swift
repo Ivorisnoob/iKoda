@@ -29,6 +29,7 @@ struct SongMenuItems: View {
             ShareLink(item: URL(string: "https://music.youtube.com/watch?v=\(song.id)")!) {
                 Label("Share", systemImage: "square.and.arrow.up")
             }
+            SendToDeviceMenu(item: CloudSendItem(song: song))
         }
         Section {
             NotInterestedMenu(song: song)

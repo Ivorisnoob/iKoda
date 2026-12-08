@@ -68,10 +68,19 @@ struct PlaylistView: View {
                 Button("Add to Queue", systemImage: "text.line.last.and.arrowtriangle.forward") { player.addToQueue(songs) }
                 AddToPlaylistMenu(songs: songs)
             }
+            keepOffline
             PinMenuItem(pin: .playlist(summary))
             ShareLink(item: URL(string: "https://music.youtube.com/playlist?list=\(summary.id)")!) {
                 Label("Share", systemImage: "square.and.arrow.up")
             }
+            SendToDeviceMenu(item: CloudSendItem(playlist: state.value?.playlist ?? summary))
+        }
+    }
+
+    /// Keep Offline (Everywhere): kept, the playlist is saved first. The keeper reads all of it.
+    private var keepOffline: some View {
+        KeepOfflineToggle(key: OfflineKeeper.key(playlist: summary.id), songs: continuation == nil ? songs : []) {
+            if !library.isSaved(playlist: summary.id) { library.toggleSave(state.value?.playlist ?? summary) }
         }
     }
 
@@ -129,10 +138,12 @@ struct PlaylistView: View {
                         Button("Add to Queue", systemImage: "text.line.last.and.arrowtriangle.forward") { player.addToQueue(songs) }
                         AddToPlaylistMenu(songs: songs)
                     }
+                    keepOffline
                     PinMenuItem(pin: .playlist(summary))
                     ShareLink(item: URL(string: "https://music.youtube.com/playlist?list=\(summary.id)")!) {
                         Label("Share", systemImage: "square.and.arrow.up")
                     }
+                    SendToDeviceMenu(item: CloudSendItem(playlist: state.value?.playlist ?? summary))
                 }
             }
         }

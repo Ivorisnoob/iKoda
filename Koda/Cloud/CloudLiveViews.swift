@@ -33,7 +33,9 @@ struct RemoteProgress: View {
     var body: some View {
         TimelineView(.periodic(from: .now, by: 0.5)) { context in
             let duration = max(peer.presence?.song?.duration ?? 0, 1)
-            let fraction = dragFraction ?? min(1, app.live.position(of: peer, at: context.date) / duration)
+            // A seek asked and not yet answered holds where it asked for, not where it was.
+            let asked = app.live.pending[peer.id].flatMap { $0.action == "seek" ? Double($0.positionMs) / 1000 : nil }
+            let fraction = dragFraction ?? min(1, (asked ?? app.live.position(of: peer, at: context.date)) / duration)
             switch style {
             case .bar:
                 HStack(spacing: 8) {
@@ -102,6 +104,12 @@ struct RemotePlayPauseButton: View {
     @Environment(AppModel.self) private var app
     @State private var taps = 0
 
+    /// Play, pause or a skip sent and not yet answered: the device still says how it was, so
+    /// the button waits rather than show it done.
+    private var isWaiting: Bool {
+        ["play", "pause", "next", "previous"].contains(app.live.pending[peer.id]?.action ?? "")
+    }
+
     var body: some View {
         Button {
             taps += 1
@@ -110,10 +118,15 @@ struct RemotePlayPauseButton: View {
             Image(systemName: peer.isPlaying ? "pause.fill" : "play.fill")
                 .font(.scaledSystem(size: size))
                 .contentTransition(.symbolEffect(.replace.downUp))
+                .opacity(isWaiting ? 0 : 1)
+                .overlay {
+                    if isWaiting { ProgressView().controlSize(size > 30 ? .regular : .small) }
+                }
                 .frame(width: size * 1.8, height: size * 1.8)
                 .contentShape(.rect)
         }
         .buttonStyle(.plain)
+        .animation(.smooth(duration: 0.2), value: isWaiting)
         .sensoryFeedback(.impact(weight: .medium), trigger: taps)
         .accessibilityLabel(peer.isPlaying ? "Pause on \(peer.name)" : "Play on \(peer.name)")
     }
@@ -223,6 +236,22 @@ struct HandoffFailureAlert: ViewModifier {
             Button("OK", role: .cancel) {}
         } message: {
             Text(app.live.handoffFailure ?? "")
+        }
+    }
+}
+
+/// Why a command to another device didn't get there, shown once.
+struct CommandFailureAlert: ViewModifier {
+    /// False while something covers this view and shows it itself; it waits until then.
+    var isEnabled = true
+    @Environment(AppModel.self) private var app
+
+    func body(content: Content) -> some View {
+        content.alert("Couldn't Reach Device",
+                      isPresented: Binding(get: { isEnabled && app.live.commandFailure != nil }, set: { if !$0 { app.live.commandFailure = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(app.live.commandFailure ?? "")
         }
     }
 }
@@ -360,6 +389,7 @@ struct RemotePlayerSheet: View {
             .navigationBarTitleDisplayMode(.inline)
         }
         .modifier(HandoffFailureAlert())
+        .modifier(CommandFailureAlert())
         // Play Here worked: the music is this phone's own now, and the mini player shows it.
         .onChange(of: app.player.wantsToPlay) { _, playing in
             if playing { dismiss() }
@@ -375,7 +405,9 @@ struct RemoteVolume: View {
     @State private var editing: Double?
 
     var body: some View {
-        let value = editing ?? Double(peer.presence?.volumePercent ?? 100)
+        // A level asked and not yet answered holds there.
+        let asked = app.live.pending[peer.id].flatMap { $0.action == "set_volume" ? Double($0.volumePercent) : nil }
+        let value = editing ?? asked ?? Double(peer.presence?.volumePercent ?? 100)
         HStack(spacing: 10) {
             Image(systemName: "speaker.fill").foregroundStyle(.secondary)
             Slider(value: Binding(get: { value }, set: { editing = $0 }), in: 0...100) { started in

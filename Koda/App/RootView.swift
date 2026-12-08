@@ -158,6 +158,11 @@ struct RootView: View {
         .onOpenURL { url in
             if !model.open(url) { model.linkError = "Koda can open links to YouTube and YouTube Music: songs, videos, albums, playlists, artists and channels." }
         }
+        // A command to another device (or something sent to one) that didn't get there; the
+        // remote player's sheet shows it itself while it is up.
+        .modifier(CommandFailureAlert(isEnabled: remoteSheet == nil && !showsNowPlaying && !model.isProfilePresented))
+        // Something another device sent here to open; waits for the sheets to go.
+        .modifier(SentOfferAlert(isEnabled: remoteSheet == nil && !showsNowPlaying && !model.isProfilePresented))
         .alert("Couldn't Open Link", isPresented: Binding(get: { model.linkError != nil }, set: { if !$0 { model.linkError = nil } })) {
             Button("OK", role: .cancel) {}
         } message: {

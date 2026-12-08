@@ -191,6 +191,16 @@ public struct LastFMListeningClock: Sendable {
         self = LastFMListeningClock()
     }
 
+    /// The play of `occurrence` began on another device (Play Here): it started at `startedAt`
+    /// and was heard there for `heard`, and was scrobbled there already when `submitted`. One
+    /// scrobble for the whole play, on whichever device it first qualifies.
+    public mutating func carryOn(_ occurrence: UUID, heard prior: TimeInterval, startedAt: Date, submitted: Bool) {
+        if occurrence != self.occurrence { start(occurrence, at: startedAt) }
+        heard += max(0, prior)
+        self.startedAt = startedAt
+        isSubmitted = isSubmitted || submitted
+    }
+
     /// Adds `seconds` of sound; true the moment the play first qualifies.
     public mutating func add(_ seconds: TimeInterval, to occurrence: UUID, duration: TimeInterval, at date: Date) -> Bool {
         if occurrence != self.occurrence { start(occurrence, at: date.addingTimeInterval(-seconds)) }

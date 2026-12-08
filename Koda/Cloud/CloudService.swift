@@ -45,6 +45,9 @@ final class CloudService {
         var restoreDays: Int
         /// This device is past the device limit: it receives changes but can't send them.
         var isReadOnly: Bool
+        /// When the server last saw each device sign in, in milliseconds since 1970 (0: never),
+        /// by device id; nil from a server, or a saved plan, from before it said.
+        var devicesSeen: [String: Int64]?
 
         init(answer: [String: Any]) {
             let limits = answer["limits"] as? [String: Any] ?? [:]
@@ -57,6 +60,12 @@ final class CloudService {
             syncLimit = number(limits, "sync_bytes").int64Value
             restoreDays = number(limits, "restore_days").intValue
             isReadOnly = answer["read_only"] as? Bool ?? false
+            if let seen = answer["devices_seen"] as? [[String: Any]] {
+                devicesSeen = Dictionary(seen.compactMap { entry -> (String, Int64)? in
+                    guard let id = entry["device_id"] as? String else { return nil }
+                    return (id, (entry["last_seen_ms"] as? NSNumber)?.int64Value ?? 0)
+                }, uniquingKeysWith: max)
+            }
         }
 
         var storageFraction: Double { syncLimit > 0 ? min(1, Double(syncBytes) / Double(syncLimit)) : 0 }
@@ -94,8 +103,26 @@ final class CloudService {
         didSet { UserDefaults.standard.set(serverDraft, forKey: "koda.cloud.server") }
     }
 
-    /// The active profile's name, for naming this device ("Ivor's iPhone").
+    /// The active profile's name, for naming this device ("Ivor's iPhone") and for the
+    /// account's `profile` collection.
     @ObservationIgnored var profileName: () -> String = { "" }
+    /// Renames the profile (its id) to the account's name, when another device set it.
+    @ObservationIgnored var onProfileName: (UUID, String) -> Void = { _, _ in }
+    /// Carries out what another device sent here through the inbox (`CloudLive.carryOutSent`).
+    @ObservationIgnored var carryOutSent: (_ action: String, _ item: CloudSendItem, _ from: String) -> Void = { _, _, _ in }
+    /// Keep offline: its marks are `keep_offline` here, and own playlists' `offline`.
+    @ObservationIgnored var keeper: OfflineKeeper?
+
+    /// The collections the server accepts (`GET /v1/status`), read at most every 15 minutes
+    /// and kept per server, so a sync without an answer goes by the last one; nil until known.
+    /// A collection added after v1's first ten (`own_playlists`, `keep_offline`, `inbox`) is
+    /// written only to a server that lists it: a push naming one it doesn't know is refused whole.
+    private(set) var serverCollections: Set<String>?
+    @ObservationIgnored private var statusRead: Date?
+    /// "Not now" on an old device: the quiet spell it was said for, by device id.
+    private(set) var staleKept: [String: Int64] = [:]
+    /// The client's merged playlists (`playlists.*`), open while the server keeps `own_playlists`.
+    @ObservationIgnored private var lists: UInt64?
 
     let library: Library
     @ObservationIgnored private var handle: UInt64?
@@ -140,6 +167,20 @@ final class CloudService {
     /// Set while a recovered account still owes its epoch rotation (recovery.md): done at the
     /// next sync if the first try didn't reach the server.
     private var rotationKey: String? { profile.map { "koda.cloud.rotate.\($0.uuidString)" } }
+    /// The client's merged playlists, as it saved them.
+    private var listsFile: URL? { folder?.appending(path: "cloud-playlists.json") }
+    /// Set once the client's playlists were given what this device had of `playlists` and the
+    /// newest `own_playlists` snapshot (the first sync with a server that keeps it).
+    private var listsFedKey: String? { profile.map { "koda.cloud.ownFed.\($0.uuidString)" } }
+    /// The merged playlists this device had at the end of its last sync: one gone from here
+    /// since was deleted here.
+    private var listsKnownKey: String? { profile.map { "koda.cloud.ownKnown.\($0.uuidString)" } }
+    /// Set once own playlists another device keeps offline were kept offline here too.
+    private var ownOfflineFedKey: String? { profile.map { "koda.cloud.ownOfflineFed.\($0.uuidString)" } }
+    /// Whether this device writes the account's profile name (`writes`) or waits to take it (`waits`).
+    private var nameRoleKey: String? { profile.map { "koda.cloud.nameRole.\($0.uuidString)" } }
+    private var staleKeptKey: String? { profile.map { "koda.cloud.staleKept.\($0.uuidString)" } }
+    private static func collectionsKey(_ origin: URL) -> String { "koda.cloud.collections.\(origin.absoluteString)" }
 
     // MARK: Profiles
 
@@ -158,6 +199,8 @@ final class CloudService {
             history = historyFile.flatMap { try? Data(contentsOf: $0) }.flatMap { try? JSONDecoder().decode(CloudHistory.self, from: $0) } ?? CloudHistory()
             hasAccount = handle != nil
             plan = planFile.flatMap { try? Data(contentsOf: $0) }.flatMap { try? JSONDecoder().decode(Plan.self, from: $0) }
+            staleKept = staleKeptKey.flatMap { UserDefaults.standard.dictionary(forKey: $0) as? [String: Int64] } ?? [:]
+            serverCollections = origin.flatMap { UserDefaults.standard.stringArray(forKey: Self.collectionsKey($0)) }.map(Set.init)
             refreshInfo()
             syncSoon(after: .seconds(1))
         } catch {
@@ -182,9 +225,14 @@ final class CloudService {
         mirror = CloudMirror()
         history = CloudHistory()
         heard = [:]
+        closeLists()
+        serverCollections = nil
+        statusRead = nil
+        staleKept = [:]
     }
 
-    /// Adopts an account this device just made, joined or recovered, and syncs it.
+    /// Adopts an account this device just made or joined, and syncs it. A device that joins
+    /// takes the account's profile name (`createAccount` makes the first device its writer).
     func adopt(account: UInt64) {
         handle = account
         hasAccount = true
@@ -193,6 +241,10 @@ final class CloudService {
         mirror = CloudMirror()
         history = CloudHistory()
         historyChanged = true
+        resetLists()
+        setNameRole("waits")
+        serverCollections = nil
+        statusRead = nil
         save()
         refreshInfo()
         syncSoon(after: .milliseconds(100))
@@ -206,6 +258,11 @@ final class CloudService {
         keyStore?.delete()
         for file in [stateFile, mirrorFile, historyFile, planFile].compactMap({ $0 }) { try? FileManager.default.removeItem(at: file) }
         if let rotationKey { UserDefaults.standard.removeObject(forKey: rotationKey) }
+        resetLists()
+        for key in [nameRoleKey, staleKeptKey].compactMap({ $0 }) { UserDefaults.standard.removeObject(forKey: key) }
+        serverCollections = nil
+        statusRead = nil
+        staleKept = [:]
         handle = nil
         token = nil
         hasAccount = false
@@ -232,6 +289,9 @@ final class CloudService {
         }
         if let mirrorFile, let data = try? JSONEncoder().encode(mirror) {
             try? data.write(to: mirrorFile, options: .atomic)
+        }
+        if let lists, let listsFile, let state = (try? CloudCore.call("playlists.save", ["playlists": lists]))?["state"] as? String {
+            try? state.write(to: listsFile, atomically: true, encoding: .utf8)
         }
         if historyChanged, let historyFile {
             historyChanged = false
@@ -288,6 +348,8 @@ final class CloudService {
             throw error
         }
         adopt(account: account)
+        // The account's first device: its profile's name is the account's.
+        setNameRole("writes")
         return words
     }
 
@@ -382,12 +444,14 @@ final class CloudService {
             _ = library.artists
             _ = library.userPlaylists
             _ = library.history
+            // A rename of the profile goes to the account's `profile` when this device writes it.
+            _ = profileName()
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 watchLibrary()
                 guard hasAccount, !isSyncing else { return }
-                if !CloudLibrary.changes(in: library, since: mirror).isEmpty {
+                if !registerChanges().isEmpty || profileNameChange() != nil || !(ownPlaylists().map(listEdits) ?? []).isEmpty {
                     syncSoon(after: .seconds(3))
                 } else if !history.unsent(in: library, heard: heard).isEmpty {
                     // A play that just ended: no hurry, and the next few can go with it.
@@ -441,6 +505,7 @@ final class CloudService {
             let token = try await session(origin: origin)
             let http = CloudHTTP(origin: origin)
             try await fetchChain(account: handle, origin: origin, token: token)
+            await readStatus(origin: origin)
             if let rotationKey, UserDefaults.standard.bool(forKey: rotationKey) {
                 try await rotateEpoch(account: handle, http: http, token: token)
             }
@@ -448,9 +513,14 @@ final class CloudService {
                 // A device's first sync: restore what snapshots hold before reading ops.
                 await restoreSnapshots(account: handle, http: http, token: token)
             }
+            if let lists = ownPlaylists() { await startOwnPlaylists(account: handle, http: http, token: token, lists: lists) }
             writeChanges(account: handle)
             try await push(account: handle, http: http, token: token, origin: origin)
             try await pull(account: handle, http: http, token: token, origin: origin)
+            // Both playlist collections pulled to the end: convert, then this device's edits.
+            if let lists = ownPlaylists(), afterPull(account: handle, lists: lists) {
+                try await push(account: handle, http: http, token: token, origin: origin)
+            }
             if let ack = CloudCore.data(try CloudCore.call("account.ack", ["account": handle]), "body") {
                 _ = try await http.send("POST", "/v1/sync/ack", body: ack, token: token)
                 _ = try CloudCore.call("account.acked", ["account": handle])
@@ -494,10 +564,12 @@ final class CloudService {
     /// Every difference between the library and the mirror becomes an op, and so does every
     /// play this device hasn't written yet.
     private func writeChanges(account: UInt64) {
-        for change in CloudLibrary.changes(in: library, since: mirror) {
+        for change in registerChanges() {
             guard let version = write(account: account, collection: change.collection, key: change.key, value: change.value) else { continue }
             mirror.set(change.collection, change.key, version: version, value: change.value)
         }
+        if let lists = ownPlaylists() { _ = editLists(account: account, lists: lists) }
+        writeProfileName(account: account)
         for play in history.unsent(in: library, heard: heard) {
             guard let version = write(account: account, collection: "history", key: play.key, value: play.value) else { continue }
             _ = history.apply(key: play.key, value: play.value, version: version)
@@ -572,6 +644,22 @@ final class CloudService {
     }
 
     private func merge(_ changes: [[String: Any]]) {
+        // Both playlist collections go to the client as they came, in order, when it merges them.
+        // Only what `own_playlists` changed is shown now: a playlist only in `playlists` reads as
+        // none until it is converted after the pull, and showing that would delete it here
+        // (its photo and pin with it) just before the conversion brings it back.
+        if let lists = ownPlaylists() {
+            for collection in [CloudPlaylists.legacy, CloudPlaylists.collection] {
+                let pulled = changes.filter { $0["collection"] as? String == collection }
+                guard !pulled.isEmpty else { continue }
+                do {
+                    let changed = try CloudCore.call("playlists.apply", ["playlists": lists, "changes": pulled])
+                    if collection == CloudPlaylists.collection { applyLists(lists: lists, ids: changed["changed"] as? [String] ?? []) }
+                } catch {
+                    log.error("Koda Cloud's client couldn't merge playlists: \(error.localizedDescription, privacy: .public)")
+                }
+            }
+        }
         var items: [String: [CloudLibrary.SnapshotItem]] = [:]
         for change in changes {
             guard let collection = change["collection"] as? String,
@@ -582,12 +670,28 @@ final class CloudService {
                                                device: change["device_id"] as? String ?? "")
             items[collection, default: []].append(CloudLibrary.SnapshotItem(key: key, value: value, version: version))
         }
-        for (collection, list) in items { apply(list, to: collection) }
+        // Saves before marks: a mark counts only while its album or playlist is saved.
+        for (collection, list) in items.sorted(by: { ($0.key == "likes" ? 0 : 1, $0.key) < ($1.key == "likes" ? 0 : 1, $1.key) }) {
+            apply(list, to: collection)
+        }
     }
 
     /// Applies changes, from ops or a snapshot, to one collection.
     private func apply(_ items: [CloudLibrary.SnapshotItem], to collection: String) {
-        guard collection == "history" else {
+        switch collection {
+        case "history": break
+        case CloudInbox.collection: return applyInbox(items)
+        case CloudProfile.collection: return applyProfile(items)
+        case CloudKeepOffline.collection: return applyKeepOffline(items)
+        // The client merges them (`merge`, `restoreSnapshots`).
+        case CloudPlaylists.collection: return
+        case CloudPlaylists.legacy where ownPlaylists() != nil:
+            // Shown from own_playlists now; kept, so snapshots written here still hold it.
+            for item in items where mirror.version(collection, item.key).map({ item.version > $0 }) ?? true {
+                mirror.set(collection, item.key, version: item.version, value: item.value)
+            }
+            return
+        default:
             for item in items {
                 CloudLibrary.merge(collection: collection, key: item.key, value: item.value, version: item.version,
                                    into: library, mirror: &mirror)
@@ -625,23 +729,40 @@ final class CloudService {
     /// that fails its checks is skipped: the ops are read instead, as far as the server still
     /// has them.
     private func restoreSnapshots(account: UInt64, http: CloudHTTP, token: String) async {
-        for collection in CloudLibrary.collections + ["history"] {
-            do {
-                let list = try await http.send("GET", "/v1/sync/snapshots?collection=\(collection)", token: token)
-                let pick = try CloudCore.call("account.snapshot_pick", ["account": account, "body": list.base64EncodedString(), "collection": collection])
-                guard let id = pick["snapshot_id"] as? String, let parts = (pick["parts"] as? NSNumber)?.intValue, parts > 0 else { continue }
-                for n in 1...parts {
-                    let part = try await http.send("GET", "/v1/sync/snapshots/\(id)/parts/\(n)", token: token)
-                    _ = try CloudCore.call("account.snapshot_take_part", ["account": account, "n": n, "body": part.base64EncodedString()])
-                }
-                let restored = try CloudCore.call("account.snapshot_restore", ["account": account])
-                if let body = CloudCore.data(restored, "body"), let items = CloudLibrary.readSnapshot(body) {
-                    apply(items, to: collection)
-                }
-                save()
-            } catch {
-                log.error("Koda Cloud snapshot of \(collection, privacy: .public) wasn't restored: \(error.localizedDescription, privacy: .public)")
+        for collection in snapshotCollections {
+            await restoreSnapshot(account: account, http: http, token: token, collection: collection)
+        }
+    }
+
+    /// Every collection this device restores and writes snapshots of.
+    private var snapshotCollections: [String] {
+        CloudLibrary.collections + ["history", CloudProfile.collection]
+            + [CloudPlaylists.collection, CloudInbox.collection, CloudKeepOffline.collection].filter(serverKeeps)
+    }
+
+    /// Restores the newest snapshot of `collection`, when the client says one is worth taking.
+    private func restoreSnapshot(account: UInt64, http: CloudHTTP, token: String, collection: String) async {
+        do {
+            let list = try await http.send("GET", "/v1/sync/snapshots?collection=\(collection)", token: token)
+            let pick = try CloudCore.call("account.snapshot_pick", ["account": account, "body": list.base64EncodedString(), "collection": collection])
+            guard let id = pick["snapshot_id"] as? String, let parts = (pick["parts"] as? NSNumber)?.intValue, parts > 0 else { return }
+            for n in 1...parts {
+                let part = try await http.send("GET", "/v1/sync/snapshots/\(id)/parts/\(n)", token: token)
+                _ = try CloudCore.call("account.snapshot_take_part", ["account": account, "n": n, "body": part.base64EncodedString()])
             }
+            let restored = try CloudCore.call("account.snapshot_restore", ["account": account])
+            let body = CloudCore.data(restored, "body")
+            if let body, CloudPlaylists.collections.contains(collection), let lists = ownPlaylists() {
+                let changed = try CloudCore.call("playlists.apply_snapshot", ["playlists": lists, "collection": collection, "body": body.base64EncodedString()])
+                // As in `merge`: `playlists` shows through the conversion after the pull.
+                if collection == CloudPlaylists.collection { applyLists(lists: lists, ids: changed["changed"] as? [String] ?? []) }
+            }
+            if collection != CloudPlaylists.collection, let body, let items = CloudLibrary.readSnapshot(body) {
+                apply(items, to: collection)
+            }
+            save()
+        } catch {
+            log.error("Koda Cloud snapshot of \(collection, privacy: .public) wasn't restored: \(error.localizedDescription, privacy: .public)")
         }
     }
 
@@ -650,16 +771,30 @@ final class CloudService {
     private func writeSnapshots(account: UInt64, http: CloudHTTP, token: String) async {
         guard let due = try? CloudCore.call("account.snapshot_due", ["account": account, "now_ms": CloudCore.nowMs])["collections"] as? [String] else { return }
         for collection in due {
-            let items: [CloudLibrary.SnapshotItem] = switch collection {
-            case "history": history.snapshotItems()
-            case _ where CloudLibrary.collections.contains(collection): mirror.snapshotItems(of: collection)
-            default: []
+            let body: Data
+            switch collection {
+            case "history":
+                let items = history.snapshotItems()
+                guard !items.isEmpty else { continue }
+                body = CloudLibrary.snapshot(items)
+            case CloudPlaylists.collection:
+                // The client's own snapshot of what it merged.
+                guard let lists = ownPlaylists(),
+                      let made = try? CloudCore.call("playlists.snapshot", ["playlists": lists, "collection": collection]),
+                      let snapshot = CloudCore.data(made, "body"), CloudLibrary.readSnapshot(snapshot)?.isEmpty == false else { continue }
+                body = snapshot
+            case _ where CloudLibrary.collections.contains(collection),
+                 CloudInbox.collection, CloudProfile.collection, CloudKeepOffline.collection:
+                let items = mirror.snapshotItems(of: collection)
+                guard !items.isEmpty else { continue }
+                body = CloudLibrary.snapshot(items)
+            default:
+                continue
             }
-            guard !items.isEmpty else { continue }
             do {
                 let made = try CloudCore.call("account.snapshot", [
                     "account": account, "collection": collection,
-                    "body": CloudLibrary.snapshot(items).base64EncodedString(), "now_ms": CloudCore.nowMs,
+                    "body": body.base64EncodedString(), "now_ms": CloudCore.nowMs,
                 ])
                 let created = try await http.send("POST", "/v1/sync/snapshots", body: CloudCore.data(made, "body"), token: token)
                 guard let id = try CloudCore.call("snapshot.created", ["body": created.base64EncodedString()])["snapshot_id"] as? String else { continue }
@@ -674,6 +809,310 @@ final class CloudService {
                 log.error("Koda Cloud snapshot of \(collection, privacy: .public) wasn't written: \(error.localizedDescription, privacy: .public)")
             }
         }
+    }
+
+    // MARK: What the server keeps
+
+    /// Reads which collections the server accepts, at most every 15 minutes; without an
+    /// answer the last one this device had from it stands.
+    private func readStatus(origin: URL) async {
+        if serverCollections != nil, let statusRead, Date().timeIntervalSince(statusRead) < 15 * 60 { return }
+        do {
+            let body = try await CloudHTTP(origin: origin).send("GET", "/v1/status")
+            guard let object = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any],
+                  let listed = object["collections"] as? [String] else { return }
+            let kept = Set(listed.filter { !$0.isEmpty })
+            statusRead = Date()
+            UserDefaults.standard.set(kept.sorted(), forKey: Self.collectionsKey(origin))
+            if kept != serverCollections { serverCollections = kept }
+        } catch {
+            log.error("Koda Cloud couldn't read the server's status: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
+    /// Whether the server lists `collection` in `GET /v1/status`.
+    func serverKeeps(_ collection: String) -> Bool { serverCollections?.contains(collection) == true }
+
+    /// Every difference between the library and the mirror in the last-writer-wins registers:
+    /// `likes`, `playlists` until own playlists merge, and `keep_offline` with a server that keeps it.
+    private func registerChanges() -> [CloudLibrary.Pending] {
+        var out = CloudLibrary.changes(in: library, since: mirror, skipping: ownPlaylists() != nil ? [CloudPlaylists.legacy] : [])
+        if serverKeeps(CloudKeepOffline.collection), let keeper {
+            out += CloudKeepOffline.changes(current: CloudKeepOffline.state(of: library, marks: keeper.marks),
+                                            synced: mirror.values(of: CloudKeepOffline.collection))
+        }
+        return out
+    }
+
+    // MARK: Send to device
+
+    /// Writes a `play_item` or `open_item` for a device that isn't connected to the `inbox`
+    /// collection; it carries it out when it next syncs. False when it can't be sent: no
+    /// account, or a server that doesn't list `inbox`.
+    func sendToInbox(_ action: String, item: CloudSendItem, to device: String) -> Bool {
+        guard let handle, !isRemoved, serverKeeps(CloudInbox.collection) else { return false }
+        let key = CloudInbox.newKey()
+        let value = CloudInbox.item(to: device, action: action, item: item, sentMs: CloudCore.nowMs)
+        guard let version = write(account: handle, collection: CloudInbox.collection, key: key, value: value) else { return false }
+        mirror.set(CloudInbox.collection, key, version: version, value: value)
+        save()
+        syncSoon(after: .milliseconds(300))
+        return true
+    }
+
+    /// Inbox items: each is kept as a register, and one addressed to this device is taken:
+    /// its removal written and saved first, then carried out, so it is carried out at most once.
+    private func applyInbox(_ items: [CloudLibrary.SnapshotItem]) {
+        guard let handle, let me = (try? CloudCore.call("account.info", ["account": handle]))?["device_id"] as? String, !me.isEmpty else { return }
+        var took = false
+        for item in items {
+            if let known = mirror.version(CloudInbox.collection, item.key), known >= item.version { continue }
+            mirror.set(CloudInbox.collection, item.key, version: item.version, value: item.value)
+            guard let taken = CloudInbox.take(key: item.key, value: item.value, me: me),
+                  let removed = write(account: handle, collection: CloudInbox.collection, key: item.key, value: nil) else { continue }
+            mirror.set(CloudInbox.collection, item.key, version: removed, value: nil)
+            save()
+            took = true
+            guard case let .carryOut(action, sent) = taken else { continue }
+            let from = devices.first { $0.id == item.version.device }?.name ?? CloudLive.fallbackName(platform: nil)
+            carryOutSent(action, sent, from)
+        }
+        if took { syncSoon(after: .seconds(1)) }
+    }
+
+    // MARK: The profile's name
+
+    private func setNameRole(_ role: String) {
+        if let nameRoleKey { UserDefaults.standard.set(role, forKey: nameRoleKey) }
+    }
+
+    /// Whether this device writes the profile's name to the account. One that made the account
+    /// does; one that joined or recovered waits for the account's. On an account from before the
+    /// name synced, the first device in the chain writes it and the others wait.
+    private var writesName: Bool {
+        guard let nameRoleKey else { return false }
+        if let role = UserDefaults.standard.string(forKey: nameRoleKey) { return role == "writes" }
+        let active = devices.filter(\.isActive)
+        guard let first = active.min(by: { ($0.added ?? .distantFuture) < ($1.added ?? .distantFuture) }) else { return false }
+        setNameRole(first.isThisDevice ? "writes" : "waits")
+        return first.isThisDevice
+    }
+
+    /// The `name` item to write, or nil when there is none to write or the account has it.
+    private func profileNameChange() -> Data? {
+        guard hasAccount, writesName, let item = CloudProfile.nameItem(profileName()) else { return nil }
+        return mirror.values(of: CloudProfile.collection)[CloudProfile.nameKey] == item ? nil : item
+    }
+
+    private func writeProfileName(account: UInt64) {
+        guard let item = profileNameChange(),
+              let version = write(account: account, collection: CloudProfile.collection, key: CloudProfile.nameKey, value: item) else { return }
+        mirror.set(CloudProfile.collection, CloudProfile.nameKey, version: version, value: item)
+    }
+
+    /// The account's profile name becomes this profile's, and from then this device keeps it current.
+    private func applyProfile(_ items: [CloudLibrary.SnapshotItem]) {
+        for item in items {
+            if let known = mirror.version(CloudProfile.collection, item.key), known >= item.version { continue }
+            mirror.set(CloudProfile.collection, item.key, version: item.version, value: item.value)
+            guard item.key == CloudProfile.nameKey, let name = CloudProfile.name(in: item.value), let profile else { continue }
+            onProfileName(profile, name)
+            setNameRole("writes")
+            // Kept as this device would write it, so it isn't written back.
+            if let mine = CloudProfile.nameItem(name) {
+                mirror.set(CloudProfile.collection, item.key, version: item.version, value: mine)
+            }
+        }
+    }
+
+    // MARK: Keep offline everywhere
+
+    /// Marks from other devices: one counts only while the item is saved here. A mark for an
+    /// item not saved here is kept in the mirror, and the next sync writes it away.
+    private func applyKeepOffline(_ items: [CloudLibrary.SnapshotItem]) {
+        let collection = CloudKeepOffline.collection
+        for item in items {
+            if let known = mirror.version(collection, item.key), known >= item.version { continue }
+            guard item.value != nil else {
+                mirror.set(collection, item.key, version: item.version, value: nil)
+                keeper?.setSynced(item.key, false)
+                continue
+            }
+            guard CloudKeepOffline.isReadable(key: item.key, value: item.value) else {
+                // Left alone, but kept, so snapshots written here still hold it.
+                mirror.set(collection, item.key, version: item.version, value: item.value)
+                continue
+            }
+            mirror.set(collection, item.key, version: item.version, value: CloudKeepOffline.item)
+            if OfflineKeeper.isHeld(item.key, in: library) { keeper?.setSynced(item.key, true) }
+        }
+    }
+
+    // MARK: Playlists that merge
+
+    /// The client's playlists when playlists sync as `own_playlists` (the server lists it),
+    /// opened from `cloud-playlists.json` the first time; nil with a server that doesn't, which
+    /// keeps to `playlists`.
+    private func ownPlaylists() -> UInt64? {
+        guard handle != nil, serverKeeps(CloudPlaylists.collection) else { return nil }
+        if let lists { return lists }
+        let saved = listsFile.flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? ""
+        do {
+            lists = (try CloudCore.call("playlists.open", ["state": saved])["playlists"] as? NSNumber)?.uint64Value
+        } catch {
+            guard !saved.isEmpty else {
+                log.error("Koda Cloud's client doesn't merge playlists")
+                return nil
+            }
+            // Unreadable: begin again from what the mirror and the account hold.
+            log.error("Koda Cloud's saved playlists couldn't be read")
+            if let listsFedKey { UserDefaults.standard.removeObject(forKey: listsFedKey) }
+            lists = ((try? CloudCore.call("playlists.open", ["state": ""]))?["playlists"] as? NSNumber)?.uint64Value
+        }
+        return lists
+    }
+
+    private func closeLists() {
+        if let lists { _ = try? CloudCore.call("playlists.close", ["playlists": lists]) }
+        lists = nil
+    }
+
+    /// A new account, or none: the merged playlists start again.
+    private func resetLists() {
+        closeLists()
+        if let listsFile { try? FileManager.default.removeItem(at: listsFile) }
+        for key in [listsFedKey, listsKnownKey, ownOfflineFedKey].compactMap({ $0 }) { UserDefaults.standard.removeObject(forKey: key) }
+    }
+
+    /// The first sync with `own_playlists`: the client gets the `playlists` items this device
+    /// has (its mirror) to convert from, and the newest snapshot of `own_playlists`.
+    private func startOwnPlaylists(account: UInt64, http: CloudHTTP, token: String, lists: UInt64) async {
+        guard let listsFedKey, !UserDefaults.standard.bool(forKey: listsFedKey) else { return }
+        let items = mirror.snapshotItems(of: CloudPlaylists.legacy)
+        if !items.isEmpty {
+            do {
+                _ = try CloudCore.call("playlists.apply_snapshot", ["playlists": lists, "collection": CloudPlaylists.legacy,
+                                                                     "body": CloudLibrary.snapshot(items).base64EncodedString()])
+            } catch {
+                log.error("Koda Cloud's client didn't take the synced playlists: \(error.localizedDescription, privacy: .public)")
+                return
+            }
+        }
+        await restoreSnapshot(account: account, http: http, token: token, collection: CloudPlaylists.collection)
+        UserDefaults.standard.set(true, forKey: listsFedKey)
+        save()
+    }
+
+    /// After a full pull: converts `playlists`, then writes this device's edits. Whether it wrote anything.
+    private func afterPull(account: UInt64, lists: UInt64) -> Bool {
+        var wrote = false
+        do {
+            let converted = try CloudCore.call("playlists.convert", ["playlists": lists, "account": account, "now_ms": CloudCore.nowMs])
+            if ((converted["ops"] as? NSNumber)?.intValue ?? 0) > 0 { wrote = true }
+            // A converted playlist has no `offline` of its own yet: this device's mark stays.
+            applyLists(lists: lists, ids: converted["converted"] as? [String] ?? [], takeOffline: false)
+        } catch {
+            log.error("Koda Cloud's client couldn't convert playlists: \(error.localizedDescription, privacy: .public)")
+        }
+        if editLists(account: account, lists: lists) { wrote = true }
+        // What this device has now: a playlist missing from here later was deleted here.
+        if let listsKnownKey { UserDefaults.standard.set(library.userPlaylists.map(\.id.uuidString), forKey: listsKnownKey) }
+        save()
+        return wrote
+    }
+
+    /// Shows the merged playlists `ids` here as the client reads them: changed, added or deleted.
+    private func applyLists(lists: UInt64, ids: [String], takeOffline: Bool = true) {
+        for text in ids {
+            guard let id = UUID(uuidString: text),
+                  let answer = try? CloudCore.call("playlists.get", ["playlists": lists, "id": text]) else { continue }
+            guard let object = answer["playlist"] as? [String: Any], let shown = CloudPlaylists.Shown(object) else {
+                if answer["playlist"] == nil || answer["playlist"] is NSNull { library.applySyncedDelete(userPlaylist: id) }
+                continue
+            }
+            let created = shown.created ?? library.userPlaylist(id)?.created ?? Date()
+            library.applySynced(userPlaylist: id, name: shown.name, summary: shown.summary, songs: shown.songs, created: created)
+            // After the playlist is here, so the keeper finds it.
+            if takeOffline { keeper?.setSynced(OfflineKeeper.key(own: id), shown.offline) }
+        }
+    }
+
+    /// The edits that make the client's playlists read as this device's: each playlist that
+    /// differs in name, summary, songs or offline, and each one deleted here since the last sync.
+    private func listEdits(_ lists: UInt64) -> [(id: String, draft: [String: Any]?)] {
+        guard let all = (try? CloudCore.call("playlists.list", ["playlists": lists]))?["playlists"] as? [[String: Any]] else { return [] }
+        var shown: [String: [String: Any]] = [:]
+        for playlist in all { if let id = playlist["id"] as? String { shown[id] = playlist } }
+        var out: [(id: String, draft: [String: Any]?)] = []
+        var here = Set<String>()
+        for playlist in library.userPlaylists {
+            let id = playlist.id.uuidString
+            here.insert(id)
+            let current = shown[id]
+            let draft = CloudPlaylists.draft(of: playlist, current: current, offline: keeper?.isKept(OfflineKeeper.key(own: playlist.id)) ?? false)
+            if let current, CloudPlaylists.same(draft, current) { continue }
+            out.append((id, draft))
+        }
+        let known = Set(listsKnownKey.flatMap { UserDefaults.standard.stringArray(forKey: $0) } ?? [])
+        for id in shown.keys.sorted() where !here.contains(id) && known.contains(id) { out.append((id, nil)) }
+        return out
+    }
+
+    /// Once, before this device first writes `offline`: playlists another device kept offline
+    /// are kept offline here, rather than written back as not kept.
+    private func feedOwnOffline(_ lists: UInt64) {
+        guard let ownOfflineFedKey, !UserDefaults.standard.bool(forKey: ownOfflineFedKey), let keeper,
+              let all = (try? CloudCore.call("playlists.list", ["playlists": lists]))?["playlists"] as? [[String: Any]] else { return }
+        for object in all {
+            guard let shown = CloudPlaylists.Shown(object), shown.offline, library.userPlaylist(shown.id) != nil else { continue }
+            keeper.setSynced(OfflineKeeper.key(own: shown.id), true)
+        }
+        UserDefaults.standard.set(true, forKey: ownOfflineFedKey)
+    }
+
+    /// Writes each of this device's playlist edits through the client, which writes the ops.
+    /// Whether any were written.
+    private func editLists(account: UInt64, lists: UInt64) -> Bool {
+        feedOwnOffline(lists)
+        var wrote = false
+        for (id, draft) in listEdits(lists) {
+            do {
+                let edited = try CloudCore.call("playlists.edit", [
+                    "playlists": lists, "account": account, "id": id,
+                    "playlist": draft ?? NSNull(), "now_ms": CloudCore.nowMs,
+                ])
+                if ((edited["ops"] as? NSNumber)?.intValue ?? 0) > 0 { wrote = true }
+            } catch {
+                log.error("Koda Cloud refused a playlist edit: \(error.localizedDescription, privacy: .public)")
+            }
+        }
+        return wrote
+    }
+
+    // MARK: Old devices
+
+    /// When the server last saw `device` sign in, in milliseconds since 1970: 0 when it never
+    /// has, nil when the server didn't say (an older server, or no plan read yet).
+    func lastSeen(_ device: Device) -> Int64? { plan?.devicesSeen?[device.id] }
+
+    private func quietSince(_ device: Device) -> Int64? {
+        CloudDevices.quietSinceMs(lastSeenMs: lastSeen(device), addedMs: device.added.map { Int64($0.timeIntervalSince1970 * 1000) })
+    }
+
+    /// The account's other devices not seen for 90 days (one never seen counts from when it
+    /// was added), less any the person said to keep since.
+    var staleDevices: [Device] {
+        devices.filter { device in
+            device.isActive && !device.isThisDevice
+                && CloudDevices.isStale(quietSinceMs: quietSince(device), keptSinceMs: staleKept[device.id])
+        }
+    }
+
+    /// "Not now" on an old device: not offered again until it is seen and then goes quiet again.
+    func keepStaleDevice(_ device: Device) {
+        guard let since = quietSince(device) else { return }
+        staleKept[device.id] = since
+        if let staleKeptKey { UserDefaults.standard.set(staleKept, forKey: staleKeptKey) }
     }
 
     // MARK: Changing the chain
@@ -808,6 +1247,11 @@ final class CloudService {
         mirror = CloudMirror()
         history = CloudHistory()
         historyChanged = true
+        resetLists()
+        // The account kept its profile's name: this device takes it.
+        setNameRole("waits")
+        serverCollections = nil
+        statusRead = nil
         if let rotationKey { UserDefaults.standard.set(true, forKey: rotationKey) }
         save()
         refreshInfo()

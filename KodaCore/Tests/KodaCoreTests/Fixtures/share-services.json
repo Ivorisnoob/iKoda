@@ -1,0 +1,1995 @@
+{
+ "deezer": {
+  "cruel-summer": {
+   "data": [
+    {
+     "type": "track",
+     "readable": true,
+     "title": "Cruel Summer",
+     "title_short": "Cruel Summer",
+     "title_version": "",
+     "link": "https://www.deezer.com/track/737967292",
+     "duration": 178,
+     "artist": {
+      "name": "Taylor Swift"
+     }
+    },
+    {
+     "type": "track",
+     "readable": true,
+     "title": "Cruel Summer (LP Giobbi Remix)",
+     "title_short": "Cruel Summer",
+     "title_version": "(LP Giobbi Remix)",
+     "link": "https://www.deezer.com/track/2504709411",
+     "duration": 192,
+     "artist": {
+      "name": "Taylor Swift"
+     }
+    },
+    {
+     "type": "track",
+     "readable": true,
+     "title": "Cruel Summer (Live from TS | The Eras Tour)",
+     "title_short": "Cruel Summer",
+     "title_version": "(Live from TS | The Eras Tour)",
+     "link": "https://www.deezer.com/track/2504709401",
+     "duration": 229,
+     "artist": {
+      "name": "Taylor Swift"
+     }
+    },
+    {
+     "type": "track",
+     "readable": true,
+     "title": "Cruel Summer",
+     "title_short": "Cruel Summer",
+     "title_version": "",
+     "link": "https://www.deezer.com/track/2504709421",
+     "duration": 178,
+     "artist": {
+      "name": "Taylor Swift"
+     }
+    },
+    {
+     "type": "track",
+     "readable": true,
+     "title": "Cruel Summer",
+     "title_short": "Cruel Summer",
+     "title_version": "",
+     "link": "https://www.deezer.com/track/2195692797",
+     "duration": 178,
+     "artist": {
+      "name": "Taylor Swift"
+     }
+    },
+    {
+     "type": "track",
+     "readable": true,
+     "title": "Cruel Summer",
+     "title_short": "Cruel Summer",
+     "title_version": "",
+     "link": "https://www.deezer.com/track/2535046291",
+     "duration": 178,
+     "artist": {
+      "name": "Taylor Swift"
+     }
+    },
+    {
+     "type": "track",
+     "readable": true,
+     "title": "Cruel Summer (Live from TS | The Eras Tour)",
+     "title_short": "Cruel Summer",
+     "title_version": "(Live from TS | The Eras Tour)",
+     "link": "https://www.deezer.com/track/2535046261",
+     "duration": 229,
+     "artist": {
+      "name": "Taylor Swift"
+     }
+    },
+    {
+     "type": "track",
+     "readable": true,
+     "title": "Cruel Summer (LP Giobbi Remix - Extended Version)",
+     "title_short": "Cruel Summer",
+     "title_version": "(LP Giobbi Remix - Extended Version)",
+     "link": "https://www.deezer.com/track/2535046281",
+     "duration": 255,
+     "artist": {
+      "name": "Taylor Swift"
+     }
+    },
+    {
+     "type": "track",
+     "readable": true,
+     "title": "Cruel Summer (LP Giobbi Remix)",
+     "title_short": "Cruel Summer",
+     "title_version": "(LP Giobbi Remix)",
+     "link": "https://www.deezer.com/track/2535046271",
+     "duration": 192,
+     "artist": {
+      "name": "Taylor Swift"
+     }
+    },
+    {
+     "type": "track",
+     "readable": true,
+     "title": "Cruel Summer",
+     "title_short": "Cruel Summer",
+     "title_version": "",
+     "link": "https://www.deezer.com/track/2887643682",
+     "duration": 101,
+     "artist": {
+      "name": "Swift Keys"
+     }
+    }
+   ]
+  },
+  "despacito": {
+   "data": [
+    {
+     "type": "track",
+     "readable": true,
+     "title": "Despacito",
+     "title_short": "Despacito",
+     "title_version": "",
+     "link": "https://www.deezer.com/track/623698142",
+     "duration": 228,
+     "artist": {
+      "name": "Luis Fonsi"
+     }
+    },
+    {
+     "type": "track",
+     "readable": true,
+     "title": "Despacito (Remix)",
+     "title_short": "Despacito",
+     "title_version": "(Remix)",
+     "link": "https://www.deezer.com/track/623698182",
+     "duration": 229,
+     "artist": {
+      "name": "Luis Fonsi"
+     }
+    },
+    {
+     "type": "track",
+     "readable": true,
+     "title": "Despacito",
+     "title_short": "Despacito",
+     "title_version": "",
+     "link": "https://www.deezer.com/track/143783500",
+     "duration": 228,
+     "artist": {
+      "name": "Luis Fonsi"
+     }
+    },
+    {
+     "type": "track",
+     "readable": true,
+     "title": "Despacito",
+     "title_short": "Despacito",
+     "title_version": "",
+     "link": "https://www.deezer.com/track/142342961",
+     "duration": 228,
+     "artist": {
+      "name": "Luis Fonsi"
+     }
+    },
+    {
+     "type": "track",
+     "readable": true,
+     "title": "Despacito (Remix)",
+     "title_short": "Despacito",
+     "title_version": "(Remix)",
+     "link": "https://www.deezer.com/track/369230081",
+     "duration": 229,
+     "artist": {
+      "name": "Luis Fonsi"
+     }
+    },
+    {
+     "type": "track",
+     "readable": true,
+     "title": "Despacito",
+     "title_short": "Despacito",
+     "title_version": "",
+     "link": "https://www.deezer.com/track/1000999452",
+     "duration": 230,
+     "artist": {
+      "name": "Luis Fonsi"
+     }
+    },
+    {
+     "type": "track",
+     "readable": true,
+     "title": "Despacito (Remix)",
+     "title_short": "Despacito",
+     "title_version": "(Remix)",
+     "link": "https://www.deezer.com/track/435821642",
+     "duration": 229,
+     "artist": {
+      "name": "Luis Fonsi"
+     }
+    },
+    {
+     "type": "track",
+     "readable": true,
+     "title": "Despacito (Major Lazer & MOSKA Remix)",
+     "title_short": "Despacito",
+     "title_version": "(Major Lazer & MOSKA Remix)",
+     "link": "https://www.deezer.com/track/356041461",
+     "duration": 190,
+     "artist": {
+      "name": "Luis Fonsi"
+     }
+    },
+    {
+     "type": "track",
+     "readable": true,
+     "title": "Despacito (Versión Urbana/Sky)",
+     "title_short": "Despacito",
+     "title_version": "(Versión Urbana/Sky)",
+     "link": "https://www.deezer.com/track/356004291",
+     "duration": 222,
+     "artist": {
+      "name": "Luis Fonsi"
+     }
+    },
+    {
+     "type": "track",
+     "readable": true,
+     "title": "Despacito (Live)",
+     "title_short": "Despacito (Live)",
+     "title_version": "",
+     "link": "https://www.deezer.com/track/1183706242",
+     "duration": 274,
+     "artist": {
+      "name": "Daddy Yankee"
+     }
+    }
+   ]
+  },
+  "yoru": {
+   "data": [
+    {
+     "type": "track",
+     "readable": true,
+     "title": "夜に駆ける",
+     "title_short": "夜に駆ける",
+     "title_version": "",
+     "link": "https://www.deezer.com/track/824731152",
+     "duration": 261,
+     "artist": {
+      "name": "YOASOBI"
+     }
+    },
+    {
+     "type": "track",
+     "readable": true,
+     "title": "夜に駆ける",
+     "title_short": "夜に駆ける",
+     "title_version": "",
+     "link": "https://www.deezer.com/track/1155879632",
+     "duration": 258,
+     "artist": {
+      "name": "YOASOBI"
+     }
+    },
+    {
+     "type": "track",
+     "readable": true,
+     "title": "夜に駆ける (YOASOBI 5th ANNIVERSARY DOME LIVE 2024 “超現実”)",
+     "title_short": "夜に駆ける",
+     "title_version": "(YOASOBI 5th ANNIVERSARY DOME LIVE 2024 “超現実”)",
+     "link": "https://www.deezer.com/track/4370918941",
+     "duration": 293,
+     "artist": {
+      "name": "YOASOBI"
+     }
+    },
+    {
+     "type": "track",
+     "readable": true,
+     "title": "夜に駆ける - From THE FIRST TAKE",
+     "title_short": "夜に駆ける - From THE FIRST TAKE",
+     "title_version": "",
+     "link": "https://www.deezer.com/track/2450202945",
+     "duration": 248,
+     "artist": {
+      "name": "YOASOBI"
+     }
+    },
+    {
+     "type": "track",
+     "readable": true,
+     "title": "夜に駆ける (YOASOBI)",
+     "title_short": "夜に駆ける (YOASOBI)",
+     "title_version": "",
+     "link": "https://www.deezer.com/track/4171849732",
+     "duration": 301,
+     "artist": {
+      "name": "コロムビアオルゴール"
+     }
+    },
+    {
+     "type": "track",
+     "readable": true,
+     "title": "YOASOBI - Racing Into The Night - 夜に駆ける - Yoru Ni Kakeru [2 pianos version]",
+     "title_short": "YOASOBI - Racing Into The Night - 夜に駆ける - Yoru Ni Kakeru [2 pianos version]",
+     "title_version": "",
+     "link": "https://www.deezer.com/track/2584138772",
+     "duration": 282,
+     "artist": {
+      "name": "KayThePianist"
+     }
+    },
+    {
+     "type": "track",
+     "readable": true,
+     "title": "夜に駆ける(原曲歌手:YOASOBI)[ガイド無しカラオケ]",
+     "title_short": "夜に駆ける(原曲歌手:YOASOBI)[ガイド無しカラオケ]",
+     "title_version": "",
+     "link": "https://www.deezer.com/track/1221786352",
+     "duration": 266,
+     "artist": {
+      "name": "歌っちゃ王"
+     }
+    },
+    {
+     "type": "track",
+     "readable": true,
+     "title": "夜に駆ける Key+3(原曲歌手:YOASOBI)[ガイド無しカラオケ]",
+     "title_short": "夜に駆ける Key+3(原曲歌手:YOASOBI)[ガイド無しカラオケ]",
+     "title_version": "",
+     "link": "https://www.deezer.com/track/1221786382",
+     "duration": 266,
+     "artist": {
+      "name": "歌っちゃ王"
+     }
+    },
+    {
+     "type": "track",
+     "readable": true,
+     "title": "夜に駆ける Key-2(原曲歌手:YOASOBI)[ガイド無しカラオケ]",
+     "title_short": "夜に駆ける Key-2(原曲歌手:YOASOBI)[ガイド無しカラオケ]",
+     "title_version": "",
+     "link": "https://www.deezer.com/track/1221786422",
+     "duration": 266,
+     "artist": {
+      "name": "歌っちゃ王"
+     }
+    },
+    {
+     "type": "track",
+     "readable": true,
+     "title": "夜に駆ける Key-3(原曲歌手:YOASOBI)[ガイド無しカラオケ]",
+     "title_short": "夜に駆ける Key-3(原曲歌手:YOASOBI)[ガイド無しカラオケ]",
+     "title_version": "",
+     "link": "https://www.deezer.com/track/1221786432",
+     "duration": 266,
+     "artist": {
+      "name": "歌っちゃ王"
+     }
+    }
+   ]
+  },
+  "kesariya": {
+   "data": [
+    {
+     "type": "track",
+     "readable": true,
+     "title": "Kesariya (From \"Brahmastra\")",
+     "title_short": "Kesariya (From \"Brahmastra\")",
+     "title_version": "",
+     "link": "https://www.deezer.com/track/1828361287",
+     "duration": 268,
+     "artist": {
+      "name": "Pritam"
+     }
+    },
+    {
+     "type": "track",
+     "readable": true,
+     "title": "Channa Mereya (From \"Ae Dil Hai Mushkil\")",
+     "title_short": "Channa Mereya (From \"Ae Dil Hai Mushkil\")",
+     "title_version": "",
+     "link": "https://www.deezer.com/track/133088188",
+     "duration": 289,
+     "artist": {
+      "name": "Pritam"
+     }
+    },
+    {
+     "type": "track",
+     "readable": true,
+     "title": "Hawayein (From \"Jab Harry Met Sejal\")",
+     "title_short": "Hawayein (From \"Jab Harry Met Sejal\")",
+     "title_version": "",
+     "link": "https://www.deezer.com/track/388198041",
+     "duration": 289,
+     "artist": {
+      "name": "Pritam"
+     }
+    },
+    {
+     "type": "track",
+     "readable": true,
+     "title": "Kesariya (From \"Brahmastra\")",
+     "title_short": "Kesariya (From \"Brahmastra\")",
+     "title_version": "",
+     "link": "https://www.deezer.com/track/1945135447",
+     "duration": 197,
+     "artist": {
+      "name": "Pritam"
+     }
+    },
+    {
+     "type": "track",
+     "readable": true,
+     "title": "Kesariya (From \"Brahmastra\")",
+     "title_short": "Kesariya (From \"Brahmastra\")",
+     "title_version": "",
+     "link": "https://www.deezer.com/track/2043692027",
+     "duration": 268,
+     "artist": {
+      "name": "Pritam"
+     }
+    },
+    {
+     "type": "track",
+     "readable": true,
+     "title": "Kesariya Audio Teaser (From \"Brahmastra\")",
+     "title_short": "Kesariya Audio Teaser (From \"Brahmastra\")",
+     "title_version": "",
+     "link": "https://www.deezer.com/track/1720643827",
+     "duration": 44,
+     "artist": {
+      "name": "Pritam"
+     }
+    },
+    {
+     "type": "track",
+     "readable": true,
+     "title": "Kesariya (From \"Brahmastra\")",
+     "title_short": "Kesariya (From \"Brahmastra\")",
+     "title_version": "",
+     "link": "https://www.deezer.com/track/2767609731",
+     "duration": 240,
+     "artist": {
+      "name": "Vibie"
+     }
+    }
+   ]
+  },
+  "hoppipolla": {
+   "data": [
+    {
+     "type": "track",
+     "readable": true,
+     "title": "Hoppípolla",
+     "title_short": "Hoppípolla",
+     "title_version": "",
+     "link": "https://www.deezer.com/track/607726822",
+     "duration": 268,
+     "artist": {
+      "name": "Sigur Rós"
+     }
+    },
+    {
+     "type": "track",
+     "readable": true,
+     "title": "Hoppipolla (The Tape Variations)",
+     "title_short": "Hoppipolla",
+     "title_version": "(The Tape Variations)",
+     "link": "https://www.deezer.com/track/3668837162",
+     "duration": 220,
+     "artist": {
+      "name": "Sigur Rós"
+     }
+    },
+    {
+     "type": "track",
+     "readable": true,
+     "title": "Hoppípolla (Live)",
+     "title_short": "Hoppípolla",
+     "title_version": "(Live)",
+     "link": "https://www.deezer.com/track/607726072",
+     "duration": 253,
+     "artist": {
+      "name": "Sigur Rós"
+     }
+    },
+    {
+     "type": "track",
+     "readable": true,
+     "title": "Hoppípolla (Planet Earth II Mix)",
+     "title_short": "Hoppípolla",
+     "title_version": "(Planet Earth II Mix)",
+     "link": "https://www.deezer.com/track/635271592",
+     "duration": 271,
+     "artist": {
+      "name": "Sigur Rós"
+     }
+    },
+    {
+     "type": "track",
+     "readable": true,
+     "title": "Hoppípolla",
+     "title_short": "Hoppípolla",
+     "title_version": "",
+     "link": "https://www.deezer.com/track/594667792",
+     "duration": 269,
+     "artist": {
+      "name": "Bjöllukór Tónlistarskóli Reykjanesbæjar"
+     }
+    },
+    {
+     "type": "track",
+     "readable": true,
+     "title": "Untitled #9 (Smáskífa 1)",
+     "title_short": "Untitled #9",
+     "title_version": "(Smáskífa 1)",
+     "link": "https://www.deezer.com/track/621238582",
+     "duration": 278,
+     "artist": {
+      "name": "Sigur Rós"
+     }
+    },
+    {
+     "type": "track",
+     "readable": true,
+     "title": "Untitled #3 (Samskeyti)",
+     "title_short": "Untitled #3",
+     "title_version": "(Samskeyti)",
+     "link": "https://www.deezer.com/track/613679872",
+     "duration": 393,
+     "artist": {
+      "name": "Sigur Rós"
+     }
+    },
+    {
+     "type": "track",
+     "readable": true,
+     "title": "Svefn-g-englar",
+     "title_short": "Svefn-g-englar",
+     "title_version": "",
+     "link": "https://www.deezer.com/track/1996162477",
+     "duration": 559,
+     "artist": {
+      "name": "Sigur Rós"
+     }
+    },
+    {
+     "type": "track",
+     "readable": true,
+     "title": "Svefn-g-englar",
+     "title_short": "Svefn-g-englar",
+     "title_version": "",
+     "link": "https://www.deezer.com/track/705575102",
+     "duration": 606,
+     "artist": {
+      "name": "Sigur Rós"
+     }
+    },
+    {
+     "type": "track",
+     "readable": true,
+     "title": "Starálfur",
+     "title_short": "Starálfur",
+     "title_version": "",
+     "link": "https://www.deezer.com/track/607726932",
+     "duration": 406,
+     "artist": {
+      "name": "Sigur Rós"
+     }
+    }
+   ]
+  },
+  "asap": {
+   "data": [
+    {
+     "type": "track",
+     "readable": true,
+     "title": "Praise The Lord (Da Shine) (feat. Skepta)",
+     "title_short": "Praise The Lord (Da Shine) (feat. Skepta)",
+     "title_version": "",
+     "link": "https://www.deezer.com/track/503169162",
+     "duration": 206,
+     "artist": {
+      "name": "A$AP Rocky"
+     }
+    },
+    {
+     "type": "track",
+     "readable": true,
+     "title": "Praise The Lord (Da Shine) (feat. Skepta) (Durdenhauer Edit)",
+     "title_short": "Praise The Lord (Da Shine) (feat. Skepta)",
+     "title_version": "(Durdenhauer Edit)",
+     "link": "https://www.deezer.com/track/2000286267",
+     "duration": 163,
+     "artist": {
+      "name": "Durdenhauer"
+     }
+    },
+    {
+     "type": "track",
+     "readable": true,
+     "title": "Praise The Lord (Da Shine) (feat. Skepta)",
+     "title_short": "Praise The Lord (Da Shine) (feat. Skepta)",
+     "title_version": "",
+     "link": "https://www.deezer.com/track/504196882",
+     "duration": 206,
+     "artist": {
+      "name": "A$AP Rocky"
+     }
+    }
+   ]
+  },
+  "bohemian": {
+   "data": [
+    {
+     "type": "track",
+     "readable": true,
+     "title": "Bohemian Rhapsody",
+     "title_short": "Bohemian Rhapsody",
+     "title_version": "",
+     "link": "https://www.deezer.com/track/4091937401",
+     "duration": 354,
+     "artist": {
+      "name": "Queen"
+     }
+    },
+    {
+     "type": "track",
+     "readable": true,
+     "title": "Bohemian Rhapsody",
+     "title_short": "Bohemian Rhapsody",
+     "title_version": "",
+     "link": "https://www.deezer.com/track/4091936671",
+     "duration": 354,
+     "artist": {
+      "name": "Queen"
+     }
+    },
+    {
+     "type": "track",
+     "readable": true,
+     "title": "Bohemian Rhapsody (Live Aid)",
+     "title_short": "Bohemian Rhapsody",
+     "title_version": "(Live Aid)",
+     "link": "https://www.deezer.com/track/4091936771",
+     "duration": 148,
+     "artist": {
+      "name": "Queen"
+     }
+    },
+    {
+     "type": "track",
+     "readable": true,
+     "title": "Bohemian Rhapsody (Live At Wembley Stadium / July 1986)",
+     "title_short": "Bohemian Rhapsody",
+     "title_version": "(Live At Wembley Stadium / July 1986)",
+     "link": "https://www.deezer.com/track/4092342471",
+     "duration": 351,
+     "artist": {
+      "name": "Queen"
+     }
+    },
+    {
+     "type": "track",
+     "readable": true,
+     "title": "Bohemian Rhapsody",
+     "title_short": "Bohemian Rhapsody",
+     "title_version": "",
+     "link": "https://www.deezer.com/track/4091941621",
+     "duration": 354,
+     "artist": {
+      "name": "Queen"
+     }
+    },
+    {
+     "type": "track",
+     "readable": true,
+     "title": "Bohemian Rhapsody / Radio Ga Ga (Live at Wembley Stadium, 13th July 1985)",
+     "title_short": "Bohemian Rhapsody / Radio Ga Ga",
+     "title_version": "(Live at Wembley Stadium, 13th July 1985)",
+     "link": "https://www.deezer.com/track/1306700592",
+     "duration": 390,
+     "artist": {
+      "name": "Queen"
+     }
+    },
+    {
+     "type": "track",
+     "readable": true,
+     "title": "Bohemian Rhapsody",
+     "title_short": "Bohemian Rhapsody",
+     "title_version": "",
+     "link": "https://www.deezer.com/track/4092336041",
+     "duration": 358,
+     "artist": {
+      "name": "Queen"
+     }
+    },
+    {
+     "type": "track",
+     "readable": true,
+     "title": "Bohemian Rhapsody",
+     "title_short": "Bohemian Rhapsody",
+     "title_version": "",
+     "link": "https://www.deezer.com/track/4092338861",
+     "duration": 355,
+     "artist": {
+      "name": "Queen"
+     }
+    },
+    {
+     "type": "track",
+     "readable": true,
+     "title": "Bohemian Rhapsody (Live At Milton Keynes Bowl / June 1982)",
+     "title_short": "Bohemian Rhapsody",
+     "title_version": "(Live At Milton Keynes Bowl / June 1982)",
+     "link": "https://www.deezer.com/track/4092314011",
+     "duration": 338,
+     "artist": {
+      "name": "Queen"
+     }
+    },
+    {
+     "type": "track",
+     "readable": true,
+     "title": "Bohemian Rhapsody (Live in Budapest)",
+     "title_short": "Bohemian Rhapsody",
+     "title_version": "(Live in Budapest)",
+     "link": "https://www.deezer.com/track/4380770271",
+     "duration": 330,
+     "artist": {
+      "name": "Queen"
+     }
+    }
+   ]
+  },
+  "spring-day": {
+   "data": [
+    {
+     "type": "track",
+     "readable": true,
+     "title": "Spring Day (봄날) (Originally Perfomed By BTS) (Instrumental Karaoke Version)",
+     "title_short": "Spring Day (봄날) (Originally Perfomed By BTS)",
+     "title_version": "(Instrumental Karaoke Version)",
+     "link": "https://www.deezer.com/track/4014097311",
+     "duration": 275,
+     "artist": {
+      "name": "ZZang KARAOKE"
+     }
+    },
+    {
+     "type": "track",
+     "readable": true,
+     "title": "Spring Day - Live",
+     "title_short": "Spring Day - Live",
+     "title_version": "",
+     "link": "https://www.deezer.com/track/3462560701",
+     "duration": 296,
+     "artist": {
+      "name": "BTS"
+     }
+    },
+    {
+     "type": "track",
+     "readable": true,
+     "title": "Spring Day",
+     "title_short": "Spring Day",
+     "title_version": "",
+     "link": "https://www.deezer.com/track/1783253587",
+     "duration": 274,
+     "artist": {
+      "name": "BTS"
+     }
+    },
+    {
+     "type": "track",
+     "readable": true,
+     "title": "Spring Day",
+     "title_short": "Spring Day",
+     "title_version": "",
+     "link": "https://www.deezer.com/track/1560786272",
+     "duration": 274,
+     "artist": {
+      "name": "BTS"
+     }
+    },
+    {
+     "type": "track",
+     "readable": true,
+     "title": "Spring Day (봄날) (Piano Version)",
+     "title_short": "Spring Day (봄날) (Piano Version)",
+     "title_version": "",
+     "link": "https://www.deezer.com/track/1532568852",
+     "duration": 335,
+     "artist": {
+      "name": "ICEBLAN"
+     }
+    },
+    {
+     "type": "track",
+     "readable": true,
+     "title": "Spring Day",
+     "title_short": "Spring Day",
+     "title_version": "",
+     "link": "https://www.deezer.com/track/3879928841",
+     "duration": 256,
+     "artist": {
+      "name": "Vita"
+     }
+    }
+   ]
+  },
+  "blinding-live": {
+   "data": [
+    {
+     "type": "track",
+     "readable": true,
+     "title": "Blinding Lights (Live)",
+     "title_short": "Blinding Lights",
+     "title_version": "(Live)",
+     "link": "https://www.deezer.com/track/2166259437",
+     "duration": 253,
+     "artist": {
+      "name": "The Weeknd"
+     }
+    },
+    {
+     "type": "track",
+     "readable": true,
+     "title": "Blinding Lights (Live)",
+     "title_short": "Blinding Lights",
+     "title_version": "(Live)",
+     "link": "https://www.deezer.com/track/2182481587",
+     "duration": 253,
+     "artist": {
+      "name": "The Weeknd"
+     }
+    },
+    {
+     "type": "track",
+     "readable": true,
+     "title": "Moth To A Flame (Live from Copenhagen)",
+     "title_short": "Moth To A Flame",
+     "title_version": "(Live from Copenhagen)",
+     "link": "https://www.deezer.com/track/2384401755",
+     "duration": 269,
+     "artist": {
+      "name": "Swedish House Mafia"
+     }
+    },
+    {
+     "type": "track",
+     "readable": true,
+     "title": "Blinding Lights",
+     "title_short": "Blinding Lights",
+     "title_version": "",
+     "link": "https://www.deezer.com/track/908604612",
+     "duration": 200,
+     "artist": {
+      "name": "The Weeknd"
+     }
+    },
+    {
+     "type": "track",
+     "readable": true,
+     "title": "Blinding Lights",
+     "title_short": "Blinding Lights",
+     "title_version": "",
+     "link": "https://www.deezer.com/track/908859852",
+     "duration": 200,
+     "artist": {
+      "name": "The Weeknd"
+     }
+    },
+    {
+     "type": "track",
+     "readable": true,
+     "title": "Blinding Lights (Remix)",
+     "title_short": "Blinding Lights",
+     "title_version": "(Remix)",
+     "link": "https://www.deezer.com/track/1161752782",
+     "duration": 216,
+     "artist": {
+      "name": "The Weeknd"
+     }
+    },
+    {
+     "type": "track",
+     "readable": true,
+     "title": "Blinding Lights",
+     "title_short": "Blinding Lights",
+     "title_version": "",
+     "link": "https://www.deezer.com/track/1078622712",
+     "duration": 200,
+     "artist": {
+      "name": "The Weeknd"
+     }
+    },
+    {
+     "type": "track",
+     "readable": true,
+     "title": "Blinding Lights",
+     "title_short": "Blinding Lights",
+     "title_version": "",
+     "link": "https://www.deezer.com/track/1225758552",
+     "duration": 201,
+     "artist": {
+      "name": "The Weeknd"
+     }
+    },
+    {
+     "type": "track",
+     "readable": true,
+     "title": "Blinding Lights",
+     "title_short": "Blinding Lights",
+     "title_version": "",
+     "link": "https://www.deezer.com/track/920991742",
+     "duration": 204,
+     "artist": {
+      "name": "The Weeknd"
+     }
+    },
+    {
+     "type": "track",
+     "readable": true,
+     "title": "Blinding Lights The Weeknd",
+     "title_short": "Blinding Lights The Weeknd",
+     "title_version": "",
+     "link": "https://www.deezer.com/track/2282985187",
+     "duration": 185,
+     "artist": {
+      "name": "Pancadão GD Som"
+     }
+    }
+   ]
+  }
+ },
+ "apple": {
+  "cruel-summer": {
+   "results": [
+    {
+     "kind": "song",
+     "trackName": "Cruel Summer",
+     "artistName": "Taylor Swift",
+     "collectionName": "Lover",
+     "trackTimeMillis": 178426,
+     "trackViewUrl": "https://music.apple.com/in/album/cruel-summer/1468058165?i=1468058171&uo=4"
+    },
+    {
+     "kind": "song",
+     "trackName": "Cruel Summer",
+     "artistName": "Léon Mignard",
+     "collectionName": "Cruel Summer - Single",
+     "trackTimeMillis": 171706,
+     "trackViewUrl": "https://music.apple.com/in/album/cruel-summer/1718521070?i=1718521075&uo=4"
+    },
+    {
+     "kind": "song",
+     "trackName": "Blank Space",
+     "artistName": "Taylor Swift",
+     "collectionName": "1989 (Deluxe Edition)",
+     "trackTimeMillis": 231833,
+     "trackViewUrl": "https://music.apple.com/in/album/blank-space/1445881848?i=1445882174&uo=4"
+    },
+    {
+     "kind": "song",
+     "trackName": "Style",
+     "artistName": "Taylor Swift",
+     "collectionName": "1989 (Deluxe Edition)",
+     "trackTimeMillis": 231000,
+     "trackViewUrl": "https://music.apple.com/in/album/style/1445881848?i=1445882179&uo=4"
+    },
+    {
+     "kind": "song",
+     "trackName": "Wildest Dreams",
+     "artistName": "Taylor Swift",
+     "collectionName": "1989 (Deluxe Edition)",
+     "trackTimeMillis": 220433,
+     "trackViewUrl": "https://music.apple.com/in/album/wildest-dreams/1445881848?i=1445882363&uo=4"
+    },
+    {
+     "kind": "song",
+     "trackName": "I Don’t Wanna Live Forever (Fifty Shades Darker)",
+     "artistName": "ZAYN & Taylor Swift",
+     "collectionName": "Fifty Shades Darker (Original Motion Picture Soundtrack)",
+     "trackTimeMillis": 245653,
+     "trackViewUrl": "https://music.apple.com/in/album/i-dont-wanna-live-forever-fifty-shades-darker/1440880777?i=1440880860&uo=4"
+    },
+    {
+     "kind": "song",
+     "trackName": "Love Story",
+     "artistName": "Taylor Swift",
+     "collectionName": "Fearless (Platinum Edition)",
+     "trackTimeMillis": 235280,
+     "trackViewUrl": "https://music.apple.com/in/album/love-story/1452879607?i=1452879748&uo=4"
+    },
+    {
+     "kind": "song",
+     "trackName": "Cruel Summer",
+     "artistName": "Bananarama",
+     "collectionName": "Bananarama (Collector's Edition)",
+     "trackTimeMillis": 215326,
+     "trackViewUrl": "https://music.apple.com/in/album/cruel-summer/1299774551?i=1299774701&uo=4"
+    },
+    {
+     "kind": "song",
+     "trackName": "Summer",
+     "artistName": "Marshmello",
+     "collectionName": "Joytime",
+     "trackTimeMillis": 233570,
+     "trackViewUrl": "https://music.apple.com/in/album/summer/6802264072?i=6802264437&uo=4"
+    },
+    {
+     "kind": "song",
+     "trackName": "Taylor",
+     "artistName": "Jack Johnson",
+     "collectionName": "On and On",
+     "trackTimeMillis": 238820,
+     "trackViewUrl": "https://music.apple.com/in/album/taylor/1440853796?i=1440854052&uo=4"
+    }
+   ]
+  },
+  "despacito": {
+   "results": [
+    {
+     "kind": "song",
+     "trackName": "Despacito (feat. Justin Bieber) [Remix]",
+     "artistName": "Luis Fonsi & Daddy Yankee",
+     "collectionName": "VIDA",
+     "trackTimeMillis": 230435,
+     "trackViewUrl": "https://music.apple.com/in/album/despacito-feat-justin-bieber-remix/1447401519?i=1447401626&uo=4"
+    },
+    {
+     "kind": "song",
+     "trackName": "Despacito (Versión Urbana/Sky)",
+     "artistName": "Luis Fonsi & Daddy Yankee",
+     "collectionName": "Despacito (Versión Urbana/Sky) - Single",
+     "trackTimeMillis": 222169,
+     "trackViewUrl": "https://music.apple.com/in/album/despacito-versi%C3%B3n-urbana-sky/1445011791?i=1445011795&uo=4"
+    },
+    {
+     "kind": "song",
+     "trackName": "Despacito",
+     "artistName": "Luis Fonsi & Daddy Yankee",
+     "collectionName": "VIDA",
+     "trackTimeMillis": 229387,
+     "trackViewUrl": "https://music.apple.com/in/album/despacito/1447401519?i=1447401620&uo=4"
+    },
+    {
+     "kind": "song",
+     "trackName": "Despacito (Major Lazer & MOSKA Remix)",
+     "artistName": "Luis Fonsi & Daddy Yankee",
+     "collectionName": "Despacito (Major Lazer & MOSKA Remix) - Single",
+     "trackTimeMillis": 189912,
+     "trackViewUrl": "https://music.apple.com/in/album/despacito-major-lazer-moska-remix/1444886829?i=1444887221&uo=4"
+    },
+    {
+     "kind": "song",
+     "trackName": "Despacito (feat. Justin Bieber) [Remix]",
+     "artistName": "Luis Fonsi & Daddy Yankee",
+     "collectionName": "2018 Award Nominees",
+     "trackTimeMillis": 228827,
+     "trackViewUrl": "https://music.apple.com/in/album/despacito-feat-justin-bieber-remix/6817920706?i=6817920720&uo=4"
+    },
+    {
+     "kind": "song",
+     "trackName": "Despacito",
+     "artistName": "Luis Fonsi & Daddy Yankee",
+     "collectionName": "Power Hits 2017",
+     "trackTimeMillis": 228200,
+     "trackViewUrl": "https://music.apple.com/in/album/despacito/1452871579?i=1452872006&uo=4"
+    },
+    {
+     "kind": "song",
+     "trackName": "Despacito (Mandarin Version) [feat. JJ Lin]",
+     "artistName": "Luis Fonsi",
+     "collectionName": "Despacito (Mandarin Version) [feat. JJ Lin] - Single",
+     "trackTimeMillis": 228933,
+     "trackViewUrl": "https://music.apple.com/in/album/despacito-mandarin-version-feat-jj-lin/1445038002?i=1445038004&uo=4"
+    },
+    {
+     "kind": "song",
+     "trackName": "Despacito (Versión Pop)",
+     "artistName": "Luis Fonsi",
+     "collectionName": "Despacito (Versión Pop) - Single",
+     "trackTimeMillis": 228113,
+     "trackViewUrl": "https://music.apple.com/in/album/despacito-versi%C3%B3n-pop/1445024909?i=1445025224&uo=4"
+    }
+   ]
+  },
+  "yoru": {
+   "results": [
+    {
+     "kind": "song",
+     "trackName": "夜に駆ける",
+     "artistName": "YOASOBI",
+     "collectionName": "夜に駆ける - Single",
+     "trackTimeMillis": 261013,
+     "trackViewUrl": "https://music.apple.com/in/album/%E5%A4%9C%E3%81%AB%E9%A7%86%E3%81%91%E3%82%8B/1490256978?i=1490256995&uo=4"
+    },
+    {
+     "kind": "song",
+     "trackName": "Into The Night - From THE FIRST TAKE",
+     "artistName": "YOASOBI",
+     "collectionName": "Into The Night - From THE FIRST TAKE - Single",
+     "trackTimeMillis": 248523,
+     "trackViewUrl": "https://music.apple.com/in/album/into-the-night-from-the-first-take/1707010186?i=1707010191&uo=4"
+    },
+    {
+     "kind": "song",
+     "trackName": "Yoru ni kakeru",
+     "artistName": "YOASOBI",
+     "collectionName": "THE BOOK",
+     "trackTimeMillis": 258840,
+     "trackViewUrl": "https://music.apple.com/in/album/yoru-ni-kakeru/1542182291?i=1542182776&uo=4"
+    },
+    {
+     "kind": "song",
+     "trackName": "Into The Night (YOASOBI 5th ANNIVERSARY DOME LIVE 2024 “超現実”)",
+     "artistName": "YOASOBI",
+     "collectionName": "YOASOBI 5th ANNIVERSARY DOME LIVE 2024 “cho-genjitsu” at TOKYO DOME",
+     "trackTimeMillis": 293100,
+     "trackViewUrl": "https://music.apple.com/in/album/into-the-night-yoasobi-5th-anniversary-dome-live-2024-%E8%B6%85%E7%8F%BE%E5%AE%9F/6826993131?i=6826993851&uo=4"
+    },
+    {
+     "kind": "song",
+     "trackName": "Racing Into the Night (Yoru ni Kakeru)",
+     "artistName": "Shayne Orok",
+     "collectionName": "Racing Into the Night (Yoru ni Kakeru) - Single",
+     "trackTimeMillis": 258237,
+     "trackViewUrl": "https://music.apple.com/in/album/racing-into-the-night-yoru-ni-kakeru/1526315264?i=1526315265&uo=4"
+    },
+    {
+     "kind": "song",
+     "trackName": "Into The Night (Hatsune Miku Ver.)",
+     "artistName": "Ayase",
+     "collectionName": "MIKUNOYOASOBI",
+     "trackTimeMillis": 259568,
+     "trackViewUrl": "https://music.apple.com/in/album/into-the-night-hatsune-miku-ver/1707023208?i=1707023214&uo=4"
+    },
+    {
+     "kind": "song",
+     "trackName": "Yoru ni Kakeru (feat. A V I A N D)",
+     "artistName": "Rainych",
+     "collectionName": "Yoru ni Kakeru (feat. A V I A N D) - Single",
+     "trackTimeMillis": 274808,
+     "trackViewUrl": "https://music.apple.com/in/album/yoru-ni-kakeru-feat-a-v-i-a-n-d/1525814777?i=1525814778&uo=4"
+    },
+    {
+     "kind": "song",
+     "trackName": "Into The Night (feat. 宵崎奏 & Hatsune Miku)",
+     "artistName": "Nightcord at 25:00",
+     "collectionName": "Nightcord at 25:00 SEKAI ALBUM Vol. 1",
+     "trackTimeMillis": 260053,
+     "trackViewUrl": "https://music.apple.com/in/album/into-the-night-feat-%E5%AE%B5%E5%B4%8E%E5%A5%8F-hatsune-miku/1616579015?i=1616579182&uo=4"
+    },
+    {
+     "kind": "song",
+     "trackName": "Yoru Ni Kakeru (Racing into the Night) [Piano Version]",
+     "artistName": "HalcyonMusic",
+     "collectionName": "Yoru Ni Kakeru (Racing into the Night) [Piano Version] - Single",
+     "trackTimeMillis": 261016,
+     "trackViewUrl": "https://music.apple.com/in/album/yoru-ni-kakeru-racing-into-the-night-piano-version/1702730656?i=1702730657&uo=4"
+    }
+   ]
+  },
+  "kesariya": {
+   "results": [
+    {
+     "kind": "song",
+     "trackName": "Kesariya (From \"Brahmastra\")",
+     "artistName": "Pritam, Arijit Singh & Amitabh Bhattacharya",
+     "collectionName": "Kesariya (From \"Brahmastra\") - Single",
+     "trackTimeMillis": 268165,
+     "trackViewUrl": "https://music.apple.com/in/album/kesariya-from-brahmastra/1635013814?i=1635014240&uo=4"
+    },
+    {
+     "kind": "song",
+     "trackName": "Kesariya (From \"Brahmastra\")",
+     "artistName": "Pritam, Arijit Singh & Amitabh Bhattacharya",
+     "collectionName": "Best of Arijit Singh - Starring Ranbir Kapoor",
+     "trackTimeMillis": 268165,
+     "trackViewUrl": "https://music.apple.com/in/album/kesariya-from-brahmastra/1743403061?i=1743403471&uo=4"
+    },
+    {
+     "kind": "song",
+     "trackName": "Kesariya Audio Teaser (From \"Brahmastra\")",
+     "artistName": "Pritam, Arijit Singh & Amitabh Bhattacharya",
+     "collectionName": "Kesariya Audio Teaser (From \"Brahmastra\") - Single",
+     "trackTimeMillis": 44699,
+     "trackViewUrl": "https://music.apple.com/in/album/kesariya-audio-teaser-from-brahmastra/1619336230?i=1619336245&uo=4"
+    },
+    {
+     "kind": "song",
+     "trackName": "Kesariya (From \"Brahmastra\")",
+     "artistName": "Pritam, Arijit Singh & Amitabh Bhattacharya",
+     "collectionName": "Pritam (All Time Hits)",
+     "trackTimeMillis": 268165,
+     "trackViewUrl": "https://music.apple.com/in/album/kesariya-from-brahmastra/1690027928?i=1690027929&uo=4"
+    },
+    {
+     "kind": "song",
+     "trackName": "Kesariya (From \"Brahmastra\")",
+     "artistName": "Pritam, Arijit Singh & Amitabh Bhattacharya",
+     "collectionName": "Arijit Singh - India Tour Hits",
+     "trackTimeMillis": 268165,
+     "trackViewUrl": "https://music.apple.com/in/album/kesariya-from-brahmastra/1657154310?i=1657154316&uo=4"
+    },
+    {
+     "kind": "song",
+     "trackName": "Kesariya (Dance Mix) [From \"Brahmastra\"]",
+     "artistName": "Pritam, Shashwat Singh, Antara Mitra, Arijit Singh & Amitabh Bhattacharya",
+     "collectionName": "Kesariya (Dance Mix) [From \"Brahmastra\"] - Single",
+     "trackTimeMillis": 197400,
+     "trackViewUrl": "https://music.apple.com/in/album/kesariya-dance-mix-from-brahmastra/1648094005?i=1648094060&uo=4"
+    },
+    {
+     "kind": "song",
+     "trackName": "Kesariya (Remix) [From \"Brahmastra\"]",
+     "artistName": "Pritam, Arijit Singh & DJ Chetas",
+     "collectionName": "Kesariya (Remix) [From \"Brahmastra\"] - Single",
+     "trackTimeMillis": 228006,
+     "trackViewUrl": "https://music.apple.com/in/album/kesariya-remix-from-brahmastra/1658247452?i=1658247558&uo=4"
+    },
+    {
+     "kind": "song",
+     "trackName": "Kesariya",
+     "artistName": "Pritam, Arijit Singh & Amitabh Bhattacharya",
+     "collectionName": "Brahmastra (Original Motion Picture Soundtrack)",
+     "trackTimeMillis": 268165,
+     "trackViewUrl": "https://music.apple.com/in/album/kesariya/1648663561?i=1648663570&uo=4"
+    },
+    {
+     "kind": "song",
+     "trackName": "Kesariya (Dance Mix)",
+     "artistName": "Pritam, Shashwat Singh, Antara Mitra & Arijit Singh",
+     "collectionName": "Brahmastra (Original Motion Picture Soundtrack)",
+     "trackTimeMillis": 197400,
+     "trackViewUrl": "https://music.apple.com/in/album/kesariya-dance-mix/1648663561?i=1648663692&uo=4"
+    },
+    {
+     "kind": "song",
+     "trackName": "Deva Deva (From \"Brahmastra\")",
+     "artistName": "Pritam, Arijit Singh, Amitabh Bhattacharya & Jonita Gandhi",
+     "collectionName": "Deva Deva (From \"Brahmastra\") - Single",
+     "trackTimeMillis": 279107,
+     "trackViewUrl": "https://music.apple.com/in/album/deva-deva-from-brahmastra/1638680266?i=1638680267&uo=4"
+    }
+   ]
+  },
+  "hoppipolla": {
+   "results": [
+    {
+     "kind": "song",
+     "trackName": "Hoppípolla",
+     "artistName": "Sigur Rós",
+     "collectionName": "Hoppípolla - Single",
+     "trackTimeMillis": 276507,
+     "trackViewUrl": "https://music.apple.com/in/album/hopp%C3%ADpolla/696681737?i=696681851&uo=4"
+    },
+    {
+     "kind": "song",
+     "trackName": "Hoppípolla (Planet Earth II Mix)",
+     "artistName": "Sigur Rós",
+     "collectionName": "Hoppípolla (Planet Earth II Mix) - Single",
+     "trackTimeMillis": 271953,
+     "trackViewUrl": "https://music.apple.com/in/album/hopp%C3%ADpolla-planet-earth-ii-mix/1176510816?i=1176511926&uo=4"
+    },
+    {
+     "kind": "song",
+     "trackName": "Hoppípolla",
+     "artistName": "Sigur Rós",
+     "collectionName": "Takk...",
+     "trackTimeMillis": 268707,
+     "trackViewUrl": "https://music.apple.com/in/album/hopp%C3%ADpolla/697318976?i=697319568&uo=4"
+    },
+    {
+     "kind": "song",
+     "trackName": "Hoppípolla (Live)",
+     "artistName": "Sigur Rós",
+     "collectionName": "Inni (Live)",
+     "trackTimeMillis": 253413,
+     "trackViewUrl": "https://music.apple.com/in/album/hopp%C3%ADpolla-live/1447488506?i=1447488851&uo=4"
+    },
+    {
+     "kind": "song",
+     "trackName": "Hoppípolla (2025 Remaster)",
+     "artistName": "Sigur Rós",
+     "collectionName": "Takk... (20th Anniversary Deluxe Edition)",
+     "trackTimeMillis": 268826,
+     "trackViewUrl": "https://music.apple.com/in/album/hopp%C3%ADpolla-2025-remaster/1831779897?i=1831780043&uo=4"
+    },
+    {
+     "kind": "song",
+     "trackName": "Hoppípolla (2025 Remaster)",
+     "artistName": "Sigur Rós",
+     "collectionName": "Takk... (20th Anniversary Remaster)",
+     "trackTimeMillis": 268826,
+     "trackViewUrl": "https://music.apple.com/in/album/hopp%C3%ADpolla-2025-remaster/6841764496?i=6841764631&uo=4"
+    },
+    {
+     "kind": "song",
+     "trackName": "Hoppipolla (The Tape Variations)",
+     "artistName": "Sigur Rós",
+     "collectionName": "Takk... (The Tape Variations)",
+     "trackTimeMillis": 220573,
+     "trackViewUrl": "https://music.apple.com/in/album/hoppipolla-the-tape-variations/1854519212?i=1854519608&uo=4"
+    },
+    {
+     "kind": "song",
+     "trackName": "Olsen Olsen",
+     "artistName": "Sigur Rós",
+     "collectionName": "Ágætis Byrjun",
+     "trackTimeMillis": 482947,
+     "trackViewUrl": "https://music.apple.com/in/album/olsen-olsen/1447442814?i=1447442947&uo=4"
+    },
+    {
+     "kind": "song",
+     "trackName": "Hoppípolla",
+     "artistName": "Chris Snelling",
+     "collectionName": "Simply Piano - EP",
+     "trackTimeMillis": 177037,
+     "trackViewUrl": "https://music.apple.com/in/album/hopp%C3%ADpolla/1117498008?i=1117498029&uo=4"
+    },
+    {
+     "kind": "song",
+     "trackName": "Hoppípolla",
+     "artistName": "James Shanon",
+     "collectionName": "Great Studying Playlist: Relaxing Classical Music for Study and Focus",
+     "trackTimeMillis": 207464,
+     "trackViewUrl": "https://music.apple.com/in/album/hopp%C3%ADpolla/1235635207?i=1235635932&uo=4"
+    }
+   ]
+  },
+  "asap": {
+   "results": [
+    {
+     "kind": "song",
+     "trackName": "Praise The Lord (Da Shine) [feat. Skepta]",
+     "artistName": "A$AP Rocky",
+     "collectionName": "TESTING",
+     "trackTimeMillis": 205813,
+     "trackViewUrl": "https://music.apple.com/in/album/praise-the-lord-da-shine-feat-skepta/1388565682?i=1388566993&uo=4"
+    },
+    {
+     "kind": "song",
+     "trackName": "Babushka Boi",
+     "artistName": "A$AP Rocky",
+     "collectionName": "Babushka Boi - Single",
+     "trackTimeMillis": 187105,
+     "trackViewUrl": "https://music.apple.com/in/album/babushka-boi/1477644078?i=1477644079&uo=4"
+    },
+    {
+     "kind": "song",
+     "trackName": "A$aP Rocky (Praise The Lord (Da Shine)) [Tsunam1_ Remix]",
+     "artistName": "Tsunam1_",
+     "collectionName": "A$aP Rocky (Praise The Lord (Da Shine)) [Tsunam1_ Remix] - Single",
+     "trackTimeMillis": 84062,
+     "trackViewUrl": "https://music.apple.com/in/album/a%24ap-rocky-praise-the-lord-da-shine-tsunam1-remix/1657300069?i=1657300070&uo=4"
+    },
+    {
+     "kind": "song",
+     "trackName": "Could You Be Loved",
+     "artistName": "Bob Marley & The Wailers",
+     "collectionName": "Legend – The Best Of Bob Marley & The Wailers",
+     "trackTimeMillis": 236758,
+     "trackViewUrl": "https://music.apple.com/in/album/could-you-be-loved/1469575763?i=1469575893&uo=4"
+    },
+    {
+     "kind": "song",
+     "trackName": "PRAISE THE LORD (PSALM 148)",
+     "artistName": "LOST & FOUND",
+     "collectionName": "PRAISE THE LORD (PSALM 148) - Single",
+     "trackTimeMillis": 201094,
+     "trackViewUrl": "https://music.apple.com/in/album/praise-the-lord-psalm-148/1853851460?i=1853851461&uo=4"
+    },
+    {
+     "kind": "song",
+     "trackName": "Free Fallin'",
+     "artistName": "Tom Petty",
+     "collectionName": "Full Moon Fever",
+     "trackTimeMillis": 255712,
+     "trackViewUrl": "https://music.apple.com/in/album/free-fallin/1440825367?i=1440825619&uo=4"
+    },
+    {
+     "kind": "song",
+     "trackName": "Off The Grid",
+     "artistName": "Kanye West",
+     "collectionName": "Donda",
+     "trackTimeMillis": 339250,
+     "trackViewUrl": "https://music.apple.com/in/album/off-the-grid/1587795158?i=1587795282&uo=4"
+    },
+    {
+     "kind": "song",
+     "trackName": "Bounce (feat. Wiley)",
+     "artistName": "Kida Kudz",
+     "collectionName": "Bounce (feat. Wiley) - Single",
+     "trackTimeMillis": 219375,
+     "trackViewUrl": "https://music.apple.com/in/album/bounce-feat-wiley/1468564485?i=1468564714&uo=4"
+    },
+    {
+     "kind": "song",
+     "trackName": "Around the World (La La La La La) [Radio Version]",
+     "artistName": "A Touch of Class",
+     "collectionName": "Planet Pop",
+     "trackTimeMillis": 214533,
+     "trackViewUrl": "https://music.apple.com/in/album/around-the-world-la-la-la-la-la-radio-version/1308905266?i=1308905282&uo=4"
+    },
+    {
+     "kind": "song",
+     "trackName": "BEAUTY AND THE BEAST",
+     "artistName": "Kanye West",
+     "collectionName": "BULLY",
+     "trackTimeMillis": 105722,
+     "trackViewUrl": "https://music.apple.com/in/album/beauty-and-the-beast/1888707282?i=1888707284&uo=4"
+    }
+   ]
+  },
+  "bohemian": {
+   "results": [
+    {
+     "kind": "song",
+     "trackName": "Bohemian Rhapsody (Operatic Section / 2011 A Cappella Mix)",
+     "artistName": "Queen",
+     "collectionName": "A Night At The Opera (Deluxe Edition)",
+     "trackTimeMillis": 64969,
+     "trackViewUrl": "https://music.apple.com/in/album/bohemian-rhapsody-operatic-section-2011-a-cappella-mix/6781024026?i=6781024442&uo=4"
+    },
+    {
+     "kind": "song",
+     "trackName": "Bohemian Rhapsody",
+     "artistName": "Queen",
+     "collectionName": "Bohemian Rhapsody (The Original Soundtrack)",
+     "trackTimeMillis": 354947,
+     "trackViewUrl": "https://music.apple.com/in/album/bohemian-rhapsody/6781027361?i=6781027645&uo=4"
+    },
+    {
+     "kind": "song",
+     "trackName": "Bohemian Rhapsody",
+     "artistName": "Queen",
+     "collectionName": "The Platinum Collection",
+     "trackTimeMillis": 355145,
+     "trackViewUrl": "https://music.apple.com/in/album/bohemian-rhapsody/6781080933?i=6781080934&uo=4"
+    },
+    {
+     "kind": "song",
+     "trackName": "Bohemian Rhapsody (Live Aid)",
+     "artistName": "Queen",
+     "collectionName": "Bohemian Rhapsody (The Original Soundtrack)",
+     "trackTimeMillis": 147840,
+     "trackViewUrl": "https://music.apple.com/in/album/bohemian-rhapsody-live-aid/6781027361?i=6781027700&uo=4"
+    },
+    {
+     "kind": "song",
+     "trackName": "Bohemian Rhapsody",
+     "artistName": "Queen",
+     "collectionName": "A Night At The Opera (Deluxe Edition)",
+     "trackTimeMillis": 354320,
+     "trackViewUrl": "https://music.apple.com/in/album/bohemian-rhapsody/6781024026?i=6781024437&uo=4"
+    },
+    {
+     "kind": "song",
+     "trackName": "Bohemian Rhapsody",
+     "artistName": "Queen",
+     "collectionName": "Greatest Hits",
+     "trackTimeMillis": 355145,
+     "trackViewUrl": "https://music.apple.com/in/album/bohemian-rhapsody/6781080300?i=6781080302&uo=4"
+    },
+    {
+     "kind": "song",
+     "trackName": "Bohemian Rhapsody (Live At Wembley Stadium / July 1986)",
+     "artistName": "Queen",
+     "collectionName": "Live at Wembley Stadium",
+     "trackTimeMillis": 350613,
+     "trackViewUrl": "https://music.apple.com/in/album/bohemian-rhapsody-live-at-wembley-stadium-july-1986/6781081544?i=6781081746&uo=4"
+    },
+    {
+     "kind": "song",
+     "trackName": "Bohemian Rhapsody (Live)",
+     "artistName": "Queen",
+     "collectionName": "Queen Rock Montreal",
+     "trackTimeMillis": 328933,
+     "trackViewUrl": "https://music.apple.com/in/album/bohemian-rhapsody-live/6781075516?i=6781075714&uo=4"
+    },
+    {
+     "kind": "song",
+     "trackName": "Bohemian Rhapsody",
+     "artistName": "Queen",
+     "collectionName": "Greatest Hits In Japan",
+     "trackTimeMillis": 355145,
+     "trackViewUrl": "https://music.apple.com/in/album/bohemian-rhapsody/6781076775?i=6781076960&uo=4"
+    },
+    {
+     "kind": "song",
+     "trackName": "Bohemian Rhapsody",
+     "artistName": "Rockabye Baby!",
+     "collectionName": "Lullaby Renditions of Queen",
+     "trackTimeMillis": 274280,
+     "trackViewUrl": "https://music.apple.com/in/album/bohemian-rhapsody/314711784?i=314711810&uo=4"
+    }
+   ]
+  },
+  "spring-day": {
+   "results": [
+    {
+     "kind": "song",
+     "trackName": "Spring Day",
+     "artistName": "BTS",
+     "collectionName": "YOU NEVER WALK ALONE",
+     "trackTimeMillis": 274097,
+     "trackViewUrl": "https://music.apple.com/in/album/spring-day/1596528839?i=1596529381&uo=4"
+    },
+    {
+     "kind": "song",
+     "trackName": "Spring Day",
+     "artistName": "BTS",
+     "collectionName": "Proof",
+     "trackTimeMillis": 274704,
+     "trackViewUrl": "https://music.apple.com/in/album/spring-day/1627573936?i=1627574950&uo=4"
+    },
+    {
+     "kind": "song",
+     "trackName": "Spring Day (Live)",
+     "artistName": "BTS",
+     "collectionName": "PERMISSION TO DANCE ON STAGE (LIVE)",
+     "trackTimeMillis": 296932,
+     "trackViewUrl": "https://music.apple.com/in/album/spring-day-live/1823627665?i=1823627897&uo=4"
+    },
+    {
+     "kind": "song",
+     "trackName": "Life Goes On",
+     "artistName": "BTS",
+     "collectionName": "BE",
+     "trackTimeMillis": 207481,
+     "trackViewUrl": "https://music.apple.com/in/album/life-goes-on/1596532185?i=1596532189&uo=4"
+    },
+    {
+     "kind": "song",
+     "trackName": "Dynamite",
+     "artistName": "BTS",
+     "collectionName": "BE",
+     "trackTimeMillis": 199054,
+     "trackViewUrl": "https://music.apple.com/in/album/dynamite/1596532185?i=1596532400&uo=4"
+    },
+    {
+     "kind": "song",
+     "trackName": "Blood Sweat & Tears",
+     "artistName": "BTS",
+     "collectionName": "Wings",
+     "trackTimeMillis": 217052,
+     "trackViewUrl": "https://music.apple.com/in/album/blood-sweat-tears/1596532477?i=1596532481&uo=4"
+    },
+    {
+     "kind": "song",
+     "trackName": "FAKE LOVE",
+     "artistName": "BTS",
+     "collectionName": "Love Yourself 轉 'Tear'",
+     "trackTimeMillis": 242334,
+     "trackViewUrl": "https://music.apple.com/in/album/fake-love/1598660934?i=1598660938&uo=4"
+    },
+    {
+     "kind": "song",
+     "trackName": "Euphoria",
+     "artistName": "BTS",
+     "collectionName": "Love Yourself 結 'Answer'",
+     "trackTimeMillis": 228615,
+     "trackViewUrl": "https://music.apple.com/in/album/euphoria/1598730614?i=1598730615&uo=4"
+    },
+    {
+     "kind": "song",
+     "trackName": "Pied Piper",
+     "artistName": "BTS",
+     "collectionName": "LOVE YOURSELF 承 'Her'",
+     "trackTimeMillis": 245621,
+     "trackViewUrl": "https://music.apple.com/in/album/pied-piper/1596529064?i=1596529071&uo=4"
+    },
+    {
+     "kind": "song",
+     "trackName": "Dreamers (Music from the FiFA World Cup Qatar 2022 Official Soundtrack)",
+     "artistName": "Jung Kook & BTS",
+     "collectionName": "Dreamers (Music from the FiFA World Cup Qatar 2022 Official Soundtrack) - Single",
+     "trackTimeMillis": 201391,
+     "trackViewUrl": "https://music.apple.com/in/album/dreamers-music-from-the-fifa-world-cup-qatar-2022/1655441867?i=1655441868&uo=4"
+    }
+   ]
+  },
+  "blinding-live": {
+   "results": [
+    {
+     "kind": "song",
+     "trackName": "Blinding Lights (Live)",
+     "artistName": "The Weeknd",
+     "collectionName": "Live At SoFi Stadium",
+     "trackTimeMillis": 253365,
+     "trackViewUrl": "https://music.apple.com/in/album/blinding-lights-live/1676301803?i=1676308593&uo=4"
+    },
+    {
+     "kind": "song",
+     "trackName": "Blinding Lights",
+     "artistName": "The Weeknd",
+     "collectionName": "After Hours",
+     "trackTimeMillis": 200046,
+     "trackViewUrl": "https://music.apple.com/in/album/blinding-lights/1499385848?i=1499386265&uo=4"
+    },
+    {
+     "kind": "song",
+     "trackName": "Blinding Lights",
+     "artistName": "The Weeknd",
+     "collectionName": "After Hours (Deluxe)",
+     "trackTimeMillis": 200046,
+     "trackViewUrl": "https://music.apple.com/in/album/blinding-lights/1505683705?i=1505683988&uo=4"
+    },
+    {
+     "kind": "song",
+     "trackName": "Blinding Lights",
+     "artistName": "The Weeknd",
+     "collectionName": "After Hours",
+     "trackTimeMillis": 200046,
+     "trackViewUrl": "https://music.apple.com/in/album/blinding-lights/1499378108?i=1499378607&uo=4"
+    },
+    {
+     "kind": "song",
+     "trackName": "Blinding Lights (Remix)",
+     "artistName": "The Weeknd & ROSALÍA",
+     "collectionName": "Blinding Lights (Remix) - Single",
+     "trackTimeMillis": 216123,
+     "trackViewUrl": "https://music.apple.com/in/album/blinding-lights-remix/1542842760?i=1542842761&uo=4"
+    },
+    {
+     "kind": "song",
+     "trackName": "Blinding Lights (feat. Chromatics) [Chromatics Remix]",
+     "artistName": "The Weeknd",
+     "collectionName": "After Hours (Remixes) - EP",
+     "trackTimeMillis": 261239,
+     "trackViewUrl": "https://music.apple.com/in/album/blinding-lights-feat-chromatics-chromatics-remix/1505682596?i=1505682603&uo=4"
+    }
+   ]
+  }
+ },
+ "jiosaavn": {
+  "kesariya": {
+   "results": [
+    {
+     "song": "Kesariya",
+     "primary_artists": "Pritam, Arijit Singh, Amitabh Bhattacharya",
+     "singers": "",
+     "album": "Brahmastra",
+     "duration": "268",
+     "perma_url": "https://www.jiosaavn.com/song/kesariya/AgIAQyBeWlI"
+    },
+    {
+     "song": "Kesariya (Dance Mix)",
+     "primary_artists": "Pritam, Shashwat Singh, Antara Mitra, Arijit Singh",
+     "singers": "",
+     "album": "Brahmastra",
+     "duration": "197",
+     "perma_url": "https://www.jiosaavn.com/song/kesariya-dance-mix/AEUiZzp1Rko"
+    },
+    {
+     "song": "Kesariya Audio Teaser (From &quot;Brahmastra&quot;)",
+     "primary_artists": "Pritam, Arijit Singh, Amitabh Bhattacharya",
+     "singers": "Pritam, Arijit Singh, Amitabh Bhattacharya",
+     "album": "Kesariya Audio Teaser (From &quot;Brahmastra&quot;)",
+     "duration": "44",
+     "perma_url": "https://www.jiosaavn.com/song/kesariya-audio-teaser-from-brahmastra/BioIUgJyZwU"
+    },
+    {
+     "song": "Kesariya (Remix) (From &quot;Brahmastra&quot;)",
+     "primary_artists": "Pritam, Arijit Singh, Dj Chetas",
+     "singers": "Pritam, Arijit Singh, Dj Chetas",
+     "album": "Kesariya (Remix) (From &quot;Brahmastra&quot;)",
+     "duration": "228",
+     "perma_url": "https://www.jiosaavn.com/song/kesariya-remix-from-brahmastra/BF85eTxAcQY"
+    },
+    {
+     "song": "Kesariya (From &quot;Brahmastra&quot;)",
+     "primary_artists": "Pritam, Arijit Singh, Amitabh Bhattacharya",
+     "singers": "Pritam, Arijit Singh, Dj Chetas",
+     "album": "Arijit Singh - India Tour Hits",
+     "duration": "268",
+     "perma_url": "https://www.jiosaavn.com/song/kesariya-from-brahmastra/Lw0echxhRXU"
+    }
+   ]
+  },
+  "cruel-summer": {
+   "results": [
+    {
+     "song": "Cruel Summer",
+     "primary_artists": "Calming &amp; Relaxing Beats",
+     "singers": "Calming &amp; Relaxing Beats",
+     "album": "Cruel Summer",
+     "duration": "150",
+     "perma_url": "https://www.jiosaavn.com/song/cruel-summer/Oj0CdzlycGY"
+    },
+    {
+     "song": "Cruel Summer",
+     "primary_artists": "Sunset Roses",
+     "singers": "Sunset Roses",
+     "album": "Pop Covers, Vol. 1",
+     "duration": "177",
+     "perma_url": "https://www.jiosaavn.com/song/cruel-summer/MgQdfDd8Gl8"
+    },
+    {
+     "song": "Cruel Summer",
+     "primary_artists": "PACANI, LØST SIGNAL, Veronica Bravo",
+     "singers": "PACANI, LØST SIGNAL, Veronica Bravo",
+     "album": "Cruel Summer",
+     "duration": "153",
+     "perma_url": "https://www.jiosaavn.com/song/cruel-summer/KBs9RwZAdFI"
+    },
+    {
+     "song": "Cruel Summer",
+     "primary_artists": "Night Cascade",
+     "singers": "PACANI, LØST SIGNAL, Veronica Bravo",
+     "album": "Cruel Summer",
+     "duration": "177",
+     "perma_url": "https://www.jiosaavn.com/song/cruel-summer/HyIge0xVYXE"
+    },
+    {
+     "song": "Cruel Summer",
+     "primary_artists": "Zambazi, Nyama, Kura S",
+     "singers": "PACANI, LØST SIGNAL, Veronica Bravo",
+     "album": "Cruel Summer",
+     "duration": "166",
+     "perma_url": "https://www.jiosaavn.com/song/cruel-summer/QC0qbhlJcGQ"
+    }
+   ]
+  }
+ },
+ "musicbrainz": {
+  "USUG11901472": {
+   "recordings": [
+    {
+     "title": "Cruel Summer",
+     "relations": [
+      {
+       "type": "free streaming",
+       "url": {
+        "resource": "https://open.spotify.com/track/1BxfuPKGuaTgP7aM0Bbdwr"
+       }
+      },
+      {
+       "type": "free streaming",
+       "url": {
+        "resource": "https://www.deezer.com/track/737967292"
+       }
+      },
+      {
+       "type": "purchase for download",
+       "url": {
+        "resource": "https://music.apple.com/gb/song/1468058171"
+       }
+      },
+      {
+       "type": "purchase for download",
+       "url": {
+        "resource": "https://music.apple.com/us/song/1468058171"
+       }
+      },
+      {
+       "type": "streaming",
+       "url": {
+        "resource": "https://music.apple.com/gb/song/1468058171"
+       }
+      },
+      {
+       "type": "streaming",
+       "url": {
+        "resource": "https://music.apple.com/us/song/1468058171"
+       }
+      },
+      {
+       "type": "streaming",
+       "url": {
+        "resource": "https://tidal.com/track/116125896"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "USUM71607007": {
+   "recordings": [
+    {
+     "title": "Despacito",
+     "relations": [
+      {
+       "type": "free streaming",
+       "url": {
+        "resource": "https://audiomack.com/luisfonsi/song/despacito"
+       }
+      },
+      {
+       "type": "free streaming",
+       "url": {
+        "resource": "https://music.youtube.com/watch?v=FWOXAPI5kZg"
+       }
+      },
+      {
+       "type": "free streaming",
+       "url": {
+        "resource": "https://music.youtube.com/watch?v=FXovf5dsRTw"
+       }
+      },
+      {
+       "type": "free streaming",
+       "url": {
+        "resource": "https://open.spotify.com/track/6habFhsOp2NvshLv26DqMb"
+       }
+      },
+      {
+       "type": "free streaming",
+       "url": {
+        "resource": "https://soundcloud.com/luisfonsiofficial/despacito"
+       }
+      },
+      {
+       "type": "free streaming",
+       "url": {
+        "resource": "https://www.deezer.com/track/623698142"
+       }
+      },
+      {
+       "type": "purchase for download",
+       "url": {
+        "resource": "https://music.apple.com/us/song/1447401620"
+       }
+      },
+      {
+       "type": "purchase for download",
+       "url": {
+        "resource": "https://open.qobuz.com/track/57355780"
+       }
+      },
+      {
+       "type": "streaming",
+       "url": {
+        "resource": "https://music.amazon.com/tracks/B07LHB2VKC"
+       }
+      },
+      {
+       "type": "streaming",
+       "url": {
+        "resource": "https://music.apple.com/us/song/1447401620"
+       }
+      },
+      {
+       "type": "streaming",
+       "url": {
+        "resource": "https://open.qobuz.com/track/57355780"
+       }
+      },
+      {
+       "type": "streaming",
+       "url": {
+        "resource": "https://tidal.com/track/103378046"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "JPP301900716": {
+   "recordings": [
+    {
+     "title": "夜に駆ける",
+     "relations": [
+      {
+       "type": "free streaming",
+       "url": {
+        "resource": "https://open.spotify.com/track/6MCjmGYlw6mQVWRFVgBRvB"
+       }
+      },
+      {
+       "type": "free streaming",
+       "url": {
+        "resource": "https://soundcloud.com/yoasobimusic/into-the-night"
+       }
+      },
+      {
+       "type": "free streaming",
+       "url": {
+        "resource": "https://www.deezer.com/track/1155879632"
+       }
+      },
+      {
+       "type": "purchase for download",
+       "url": {
+        "resource": "https://music.apple.com/jp/song/1542182776"
+       }
+      },
+      {
+       "type": "purchase for download",
+       "url": {
+        "resource": "https://open.qobuz.com/track/106749578"
+       }
+      },
+      {
+       "type": "streaming",
+       "url": {
+        "resource": "https://music.apple.com/jp/song/1542182776"
+       }
+      },
+      {
+       "type": "streaming",
+       "url": {
+        "resource": "https://open.qobuz.com/track/106749578"
+       }
+      },
+      {
+       "type": "streaming",
+       "url": {
+        "resource": "https://tidal.com/track/163718326"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "INS172203702": {
+   "recordings": [
+    {
+     "title": "Kesariya",
+     "relations": [
+      {
+       "type": "free streaming",
+       "url": {
+        "resource": "https://open.spotify.com/track/4UMIv5jd9gK98a39BQRD9X"
+       }
+      },
+      {
+       "type": "free streaming",
+       "url": {
+        "resource": "https://open.spotify.com/track/6VBhH7CyP56BXjp8VsDFPZ"
+       }
+      },
+      {
+       "type": "free streaming",
+       "url": {
+        "resource": "https://www.deezer.com/track/1951240687"
+       }
+      },
+      {
+       "type": "free streaming",
+       "url": {
+        "resource": "https://www.youtube.com/watch?v=BddP6PYo2gs"
+       }
+      },
+      {
+       "type": "streaming",
+       "url": {
+        "resource": "https://music.apple.com/in/song/1648663570"
+       }
+      },
+      {
+       "type": "streaming",
+       "url": {
+        "resource": "https://tidal.com/track/252606900"
+       }
+      }
+     ]
+    }
+   ]
+  }
+ },
+ "deezerTrack": {
+  "cruel-summer": {
+   "id": 737967292,
+   "title": "Cruel Summer",
+   "isrc": "USUG11901472",
+   "link": "https://www.deezer.com/track/737967292"
+  }
+ },
+ "deezerMissing": {
+  "error": {
+   "type": "DataException",
+   "message": "no data",
+   "code": 800
+  }
+ }
+}

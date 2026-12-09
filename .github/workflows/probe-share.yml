@@ -1,88 +1,21 @@
-name: Probe share services
+name: Share links check
 
-# Temporary: records what each music service's public search answers, for the share sheet's
-# parsers and test fixtures. Removed before the pull request is opened.
+# Temporary: builds KodaCore and runs the share-link tests, including the live ones against
+# the real services, before the pull request exists. Removed before the pull request is opened.
 on:
   push:
     branches: [claude/project-thread-bqd0cw]
-    paths: [.github/workflows/probe-share.yml]
+    paths: [.github/workflows/probe-share.yml, KodaCore/**]
 
 jobs:
-  probe:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+  test:
+    runs-on: xcode-27
+    timeout-minutes: 30
     steps:
-      - name: Probe
-        shell: python3 {0}
+      - uses: actions/checkout@v7
+      - name: Share link tests
+        working-directory: KodaCore
         run: |
-          import json, os, time, urllib.request, urllib.parse
-          os.makedirs("out", exist_ok=True)
-          UA = "Koda/1.0 ( https://github.com/Ivorisnoob/iKoda )"
-          def get(url, headers=None, data=None, method=None):
-              h = {"User-Agent": UA, "Accept": "application/json"}
-              h.update(headers or {})
-              req = urllib.request.Request(url, data=data, headers=h, method=method)
-              try:
-                  with urllib.request.urlopen(req, timeout=20) as r:
-                      return r.status, r.read().decode("utf-8", "replace")
-              except urllib.error.HTTPError as e:
-                  return e.code, e.read().decode("utf-8", "replace")
-              except Exception as e:
-                  return 0, repr(e)
-          def save(name, body):
-              with open("out/" + name, "w") as f: f.write(body)
-          def q(s): return urllib.parse.quote(s, safe="")
-
-          songs = [
-              ("cruel-summer", "Cruel Summer", "Taylor Swift"),
-              ("despacito", "Despacito (feat. Daddy Yankee)", "Luis Fonsi"),
-              ("yoru", "夜に駆ける", "YOASOBI"),
-              ("kesariya", "Kesariya (From \"Brahmastra\")", "Pritam, Arijit Singh"),
-              ("hoppipolla", "Hoppípolla", "Sigur Rós"),
-              ("asap", "Praise The Lord (Da Shine)", "A$AP Rocky"),
-              ("bohemian", "Bohemian Rhapsody (Remastered 2011)", "Queen"),
-              ("spring-day", "봄날", "BTS"),
-              ("blinding-live", "Blinding Lights (Live)", "The Weeknd"),
-          ]
-
-          for key, title, artist in songs:
-              s, b = get("https://api.deezer.com/search/track?limit=10&q=" + q(f'{title} {artist}'))
-              save(f"deezer-search-{key}.json", b); print("deezer search", key, s, len(b))
-              s, b = get("https://itunes.apple.com/search?media=music&entity=song&limit=10&term=" + q(f'{title} {artist}'))
-              save(f"itunes-search-{key}.json", b); print("itunes search", key, s, len(b))
-              s, b = get("https://itunes.apple.com/search?media=music&entity=song&limit=10&country=IN&term=" + q(f'{title} {artist}'))
-              save(f"itunes-search-in-{key}.json", b); print("itunes search IN", key, s, len(b))
-              time.sleep(1)
-          s, b = get("https://api.deezer.com/search/track?limit=10&q=" + q('artist:"Taylor Swift" track:"Cruel Summer"'))
-          save("deezer-search-advanced.json", b); print("deezer advanced", s, len(b))
-          s, b = get("https://api.deezer.com/track/isrc:USUG11901472"); save("deezer-isrc.json", b); print("deezer isrc", s, b[:300])
-          s, b = get("https://api.deezer.com/track/isrc:XX0000000000"); save("deezer-isrc-missing.json", b); print("deezer isrc missing", s, b[:200])
-
-          isrcs = ["USUG11901472", "USUM71703861", "QZES71982312"]
-          for key, title, artist in songs:
-              d = json.load(open(f"out/deezer-search-{key}.json"))
-              if d.get("data"):
-                  tid = d["data"][0]["id"]
-                  s, b = get(f"https://api.deezer.com/track/{tid}")
-                  save(f"deezer-track-{key}.json", b)
-                  isrc = json.loads(b).get("isrc")
-                  print("deezer track", key, s, isrc)
-                  if isrc: isrcs.append(isrc)
-          for isrc in isrcs:
-              for attempt in range(3):
-                  s, b = get(f"https://musicbrainz.org/ws/2/isrc/{isrc}?inc=url-rels&fmt=json")
-                  time.sleep(1.5)
-                  if s != 503: break
-              save(f"musicbrainz-isrc-{isrc}.json", b); print("musicbrainz", isrc, s, len(b))
-
-          s, b = get("https://soundcloud.com/search/sounds?q=" + q("Cruel Summer Taylor Swift"), {"Accept": "text/html"})
-          save("soundcloud-search.html", b); print("soundcloud", s, len(b))
-          for key, title, artist in songs:
-              s, b = get("https://www.jiosaavn.com/api.php?__call=search.getResults&p=1&n=5&cc=in&_marker=0&_format=json&q=" + q(f'{title} {artist}'))
-              save(f"jiosaavn-search-{key}.json", b); print("jiosaavn", key, s, len(b), b[:120])
-          s, b = get("https://bandcamp.com/api/bcsearch_public_api/1/autocomplete_elastic", {"Content-Type": "application/json"},
-                     json.dumps({"search_text": "Hoppipolla Sigur Ros", "search_filter": "t", "full_page": False, "fan_id": None}).encode(), "POST")
-          save("bandcamp.json", b); print("bandcamp", s, b[:200])
-
-      - name: Print the answers
-        run: tar -cJf - out | base64 -w 2000 | sed 's/^/B64:/'
+          set -o pipefail
+          swift build --build-tests 2>&1 | grep -E "error:|Build complete" || true
+          KODA_LIVE=1 swift test --filter "SongLinksTests" 2>&1 | tail -n 150

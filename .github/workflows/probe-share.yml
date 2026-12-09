@@ -58,9 +58,22 @@ jobs:
           s, b = get("https://api.deezer.com/track/isrc:USUG11901472"); save("deezer-isrc.json", b); print("deezer isrc", s, b[:300])
           s, b = get("https://api.deezer.com/track/isrc:XX0000000000"); save("deezer-isrc-missing.json", b); print("deezer isrc missing", s, b[:200])
 
-          for isrc in ["USUG11901472", "USUM71703861", "QZES71982312"]:
-              s, b = get(f"https://musicbrainz.org/ws/2/isrc/{isrc}?inc=url-rels&fmt=json")
-              save(f"musicbrainz-isrc-{isrc}.json", b); print("musicbrainz", isrc, s, len(b), b[:300]); time.sleep(1.2)
+          isrcs = ["USUG11901472", "USUM71703861", "QZES71982312"]
+          for key, title, artist in songs:
+              d = json.load(open(f"out/deezer-search-{key}.json"))
+              if d.get("data"):
+                  tid = d["data"][0]["id"]
+                  s, b = get(f"https://api.deezer.com/track/{tid}")
+                  save(f"deezer-track-{key}.json", b)
+                  isrc = json.loads(b).get("isrc")
+                  print("deezer track", key, s, isrc)
+                  if isrc: isrcs.append(isrc)
+          for isrc in isrcs:
+              for attempt in range(3):
+                  s, b = get(f"https://musicbrainz.org/ws/2/isrc/{isrc}?inc=url-rels&fmt=json")
+                  time.sleep(1.5)
+                  if s != 503: break
+              save(f"musicbrainz-isrc-{isrc}.json", b); print("musicbrainz", isrc, s, len(b))
 
           s, b = get("https://soundcloud.com/search/sounds?q=" + q("Cruel Summer Taylor Swift"), {"Accept": "text/html"})
           save("soundcloud-search.html", b); print("soundcloud", s, len(b))
@@ -71,7 +84,5 @@ jobs:
                      json.dumps({"search_text": "Hoppipolla Sigur Ros", "search_filter": "t", "full_page": False, "fan_id": None}).encode(), "POST")
           save("bandcamp.json", b); print("bandcamp", s, b[:200])
 
-      - uses: actions/upload-artifact@v7
-        with:
-          name: share-probe
-          path: out
+      - name: Print the answers
+        run: tar -cJf - out | base64 -w 2000 | sed 's/^/B64:/'

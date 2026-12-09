@@ -64,6 +64,11 @@ final class AppModel {
     var pendingRoute: Route?
     /// Songs waiting for the listener to pick a playlist for them.
     var playlistTarget: PlaylistTarget?
+    /// The song the share sheet is finding on other services.
+    var shareTarget: ShareTarget?
+    /// Finds songs on Spotify, Apple Music and the rest for the share sheet, and remembers
+    /// what it found this run.
+    let songLinks = SongLinkFinder(appVersion: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0")
     /// A shared link that could not be opened, shown as an alert.
     var linkError: String?
     /// The sheet that adds a profile, asked for from a toolbar menu, the profile page or the Mac's sidebar.
@@ -115,6 +120,11 @@ final class AppModel {
     /// The iPhone's downloads Live Activity.
     @ObservationIgnored private var downloadActivity: DownloadActivityController?
     #endif
+
+    struct ShareTarget: Identifiable {
+        let id = UUID()
+        let song: Song
+    }
 
     struct PlaylistTarget: Identifiable {
         let id = UUID()
@@ -401,6 +411,11 @@ final class AppModel {
     func addToPlaylist(_ songs: [Song]) {
         guard !songs.isEmpty else { return }
         playlistTarget = PlaylistTarget(songs: songs)
+    }
+
+    /// The share sheet for a song: its link on each service a friend might use.
+    func share(_ song: Song) {
+        shareTarget = ShareTarget(song: song)
     }
 
     /// A new playlist from the songs (on the Mac, the small sheet that asks for its name).

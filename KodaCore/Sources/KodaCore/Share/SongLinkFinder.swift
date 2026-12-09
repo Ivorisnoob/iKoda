@@ -10,7 +10,8 @@ public enum SongLinkEvent: Sendable, Equatable {
 /// Finds a song on other services, on the device: YouTube's links come from the song itself,
 /// Deezer, Apple Music and JioSaavn are searched and their results matched by `SongMatching`,
 /// and the ISRC of Deezer's match finds Spotify, TIDAL, Amazon Music, SoundCloud and Qobuz
-/// through MusicBrainz. Every service answers on its own, so a slow or failing one only leaves
+/// through MusicBrainz. If that path finds no Spotify link, try MusicBrainz by title and artist.
+/// Every service answers on its own, so a slow or failing one only leaves
 /// its own row out.
 public actor SongLinkFinder {
     /// What a finished search found, by song, so opening the sheet again costs nothing.
@@ -28,7 +29,11 @@ public actor SongLinkFinder {
         configuration.httpCookieAcceptPolicy = .never
         configuration.httpShouldSetCookies = false
         configuration.urlCache = nil
-        session = URLSession(configuration: configuration)
+        self.init(session: URLSession(configuration: configuration), appVersion: appVersion)
+    }
+
+    init(session: URLSession, appVersion: String = "1.0") {
+        self.session = session
         userAgent = "Koda/\(appVersion) ( https://github.com/Ivorisnoob/iKoda )"
     }
 
@@ -64,7 +69,7 @@ public actor SongLinkFinder {
         var appleFromISRC: ServiceLink?
         if query.isSearchable {
             await withTaskGroup(of: Lookup.self) { group in
-                group.addTask { await self.deezerAndISRC(query, out) }
+                group.addTask { await self.deezerAndMusicBrainz(query, out) }
                 group.addTask { await self.apple(query, country: country, out) }
                 if wanted.contains(.jioSaavn) { group.addTask { await self.jioSaavn(query, out) } }
                 for await lookup in group {
@@ -105,30 +110,56 @@ public actor SongLinkFinder {
 
     // MARK: Each service
 
-    private func deezerAndISRC(_ query: SongQuery, _ out: AsyncStream<SongLinkEvent>.Continuation) async -> Lookup {
+    private func deezerAndMusicBrainz(_ query: SongQuery, _ out: AsyncStream<SongLinkEvent>.Continuation) async -> Lookup {
         var lookup = Lookup()
-        guard let url = ServiceSearch.deezerSearch(query), let json = await fetch(url) else { return Lookup(complete: false) }
-        guard let match = SongMatching.best(ServiceSearch.deezerCandidates(json), for: query) else { return lookup }
-        let deezer = ServiceLink(service: .deezer, url: match.url)
-        lookup.links.append(deezer)
-        out.yield(.found(deezer))
 
-        var isrc = match.isrc.flatMap(ServiceSearch.isrc)
-        if isrc == nil, let id = match.url.pathComponents.last, let track = ServiceSearch.deezerTrack(id: id) {
-            guard let json = await fetch(track) else { lookup.complete = false; return lookup }
-            isrc = ServiceSearch.deezerISRC(json)
-        }
-        guard let isrc, let musicBrainz = ServiceSearch.musicBrainz(isrc: isrc) else { return lookup }
-        guard let json = await fetchMusicBrainz(musicBrainz) else { lookup.complete = false; return lookup }
-        for link in ServiceSearch.musicBrainzLinks(json) {
-            switch link.service {
-            case .youTubeMusic, .youTube, .deezer, .jioSaavn: continue
-            case .appleMusic: lookup.appleFallback = link
-            default:
-                lookup.links.append(link)
-                out.yield(.found(link))
+        func addMusicBrainz(_ links: [ServiceLink]) {
+            for link in links {
+                switch link.service {
+                case .youTubeMusic, .youTube, .deezer, .jioSaavn: continue
+                case .appleMusic:
+                    if lookup.appleFallback == nil { lookup.appleFallback = link }
+                default:
+                    guard !lookup.links.contains(where: { $0.service == link.service }) else { continue }
+                    lookup.links.append(link)
+                    out.yield(.found(link))
+                }
             }
         }
+
+        if let url = ServiceSearch.deezerSearch(query), let json = await fetch(url), !json["error"].isObject {
+            if let match = SongMatching.best(ServiceSearch.deezerCandidates(json), for: query) {
+                let deezer = ServiceLink(service: .deezer, url: match.url)
+                lookup.links.append(deezer)
+                out.yield(.found(deezer))
+
+                var isrc = match.isrc.flatMap(ServiceSearch.isrc)
+                if isrc == nil, let id = match.url.pathComponents.last, let track = ServiceSearch.deezerTrack(id: id) {
+                    if let json = await fetch(track), !json["error"].isObject {
+                        isrc = ServiceSearch.deezerISRC(json)
+                    } else {
+                        lookup.complete = false
+                    }
+                }
+                if let isrc, let url = ServiceSearch.musicBrainz(isrc: isrc) {
+                    if let json = await fetchMusicBrainz(url) {
+                        addMusicBrainz(ServiceSearch.musicBrainzISRCLinks(json, for: query))
+                    } else {
+                        lookup.complete = false
+                    }
+                }
+            }
+        } else {
+            lookup.complete = false
+        }
+
+        guard !Task.isCancelled, !lookup.links.contains(where: { $0.service == .spotify }),
+              let search = ServiceSearch.musicBrainzSearch(query) else { return lookup }
+        guard let results = await fetchMusicBrainz(search) else { lookup.complete = false; return lookup }
+        guard let match = ServiceSearch.musicBrainzMatch(results, for: query) else { return lookup }
+        guard let recording = await fetchMusicBrainz(match.url) else { lookup.complete = false; return lookup }
+        guard let id = recording["id"].string, ServiceSearch.musicBrainzRecording(id: id) == match.url else { return lookup }
+        addMusicBrainz(ServiceSearch.musicBrainzLinks(recording))
         return lookup
     }
 

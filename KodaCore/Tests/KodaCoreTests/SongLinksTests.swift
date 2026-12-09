@@ -241,7 +241,8 @@ import Testing
     }
 
     @Test func musicBrainzGivesEachServicesSongPage() throws {
-        let links = ServiceSearch.musicBrainzLinks(try answer("musicbrainz", "USUM71607007"))
+        let links = ServiceSearch.musicBrainzISRCLinks(try answer("musicbrainz", "USUM71607007"),
+                                                     for: SongQuery(song("Despacito", by: ["Luis Fonsi"], duration: 229)))
         let byService = Dictionary(links.map { ($0.service, $0.url.absoluteString) }, uniquingKeysWith: { first, _ in first })
         #expect(links.count == byService.count)
         #expect(byService[.spotify] == "https://open.spotify.com/track/6habFhsOp2NvshLv26DqMb")
@@ -253,8 +254,66 @@ import Testing
         // Audiomack isn't one Koda offers.
         #expect(!links.contains { $0.url.host()?.contains("audiomack") == true })
 
-        let yoru = ServiceSearch.musicBrainzLinks(try answer("musicbrainz", "JPP301900716"))
+        let yoru = ServiceSearch.musicBrainzISRCLinks(try answer("musicbrainz", "JPP301900716"),
+                                                    for: SongQuery(song("夜に駆ける", by: ["YOASOBI"], duration: 261)))
         #expect(yoru.first { $0.service == .spotify }?.url.absoluteString == "https://open.spotify.com/track/6MCjmGYlw6mQVWRFVgBRvB")
+    }
+
+    @Test func musicBrainzISRCNeverBorrowsLinksFromAnotherVersion() throws {
+        let json = try JSON(data: Data(#"""
+            {"recordings":[
+                {"title":"As It Was","disambiguation":"live at Wembley",
+                 "relations":[{"url":{"resource":"https://open.spotify.com/track/liveFixture"}}]},
+                {"title":"As It Was","relations":[]}
+            ]}
+            """#.utf8))
+        let query = SongQuery(song("As It Was", by: ["Harry Styles"], duration: 167))
+        #expect(ServiceSearch.musicBrainzISRCLinks(json, for: query).isEmpty)
+    }
+
+    @Test func musicBrainzSearchRejectsOtherVersionsArtistsAndLengths() throws {
+        let json = try JSON(data: Data(#"""
+            {"recordings":[
+                {"id":"11111111-1111-1111-1111-111111111111","title":"As It Was (Live)","length":167000,
+                 "artist-credit":[{"name":"Harry Styles"}]},
+                {"id":"22222222-2222-2222-2222-222222222222","title":"As It Was","length":167000,
+                 "artist-credit":[{"name":"Another Artist"}]},
+                {"id":"33333333-3333-3333-3333-333333333333","title":"As It Was","length":200000,
+                 "artist-credit":[{"name":"Harry Styles"}]},
+                {"id":"53969964-673a-4407-9396-3087be9245f6","title":"As It Was","length":167000,
+                 "artist-credit":[{"name":"Harry Styles"}]}
+            ]}
+            """#.utf8))
+        let query = SongQuery(song("As It Was", by: ["Harry Styles"], duration: 167))
+        let url = try #require(ServiceSearch.musicBrainzSearch(query))
+        let components = try #require(URLComponents(url: url, resolvingAgainstBaseURL: false))
+        #expect(components.queryItems?.first { $0.name == "query" }?.value == #"recording:"As It Was" AND artist:"Harry Styles""#)
+        let recording = ServiceSearch.musicBrainzMatch(json, for: query)
+        #expect(recording?.url.lastPathComponent == "53969964-673a-4407-9396-3087be9245f6")
+        #expect(ServiceSearch.musicBrainzRecording(id: "../search") == nil)
+    }
+
+    @Test(arguments: [true, false])
+    func spotifyFallbackAfterEmptyDeezer(hasRecording: Bool) async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [ShareFallbackURLProtocol.self]
+        let finder = SongLinkFinder(session: URLSession(configuration: configuration))
+        let input = song(hasRecording ? "As It Was" : "No Matching Recording", by: ["Harry Styles"], duration: 167)
+        var spotify: [ServiceLink] = []
+        var deezerMissing = false
+        for await event in finder.links(for: input, country: "US") {
+            if case .found(let link) = event, link.service == .spotify { spotify.append(link) }
+            if case .missing(.deezer) = event { deezerMissing = true }
+        }
+        #expect(deezerMissing)
+        #expect(spotify.count == 1)
+        let link = try #require(spotify.first)
+        #expect(link.isSearch == !hasRecording)
+        if hasRecording {
+            #expect(link.url.absoluteString == "https://open.spotify.com/track/4Dvkj6JhhA12EX05fT7y2e")
+        } else {
+            #expect(link.url.path.hasPrefix("/search/"))
+        }
     }
 
     @Test func spotifyIsASearchWhenItIsNotKnown() throws {
@@ -333,4 +392,41 @@ import Testing
         for await event in finder.links(for: song, country: "IN") { if case .found = event { again += 1 } }
         #expect(again == found.count)
     }
+}
+
+/// The full resolver sees the empty Deezer payload from the report. Only MusicBrainz
+/// can supply a direct Spotify link; the negative case stays a labelled search.
+private final class ShareFallbackURLProtocol: URLProtocol, @unchecked Sendable {
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        guard let url = request.url, let response = HTTPURLResponse(url: url, statusCode: 200,
+                                                                    httpVersion: nil, headerFields: nil) else {
+            client?.urlProtocol(self, didFailWithError: URLError(.badURL))
+            return
+        }
+        let payload: String
+        switch (url.host, url.path) {
+        case ("api.deezer.com", "/search/track"):
+            payload = #"{"total":66,"data":[]}"#
+        case ("musicbrainz.org", "/ws/2/recording"):
+            let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?
+                .first { $0.name == "query" }?.value
+            if query == #"recording:"As It Was" AND artist:"Harry Styles""# {
+                payload = #"{"recordings":[{"id":"53969964-673a-4407-9396-3087be9245f6","title":"As It Was","length":167000,"artist-credit":[{"name":"Harry Styles"}]}]}"#
+            } else {
+                payload = #"{"recordings":[]}"#
+            }
+        case ("musicbrainz.org", "/ws/2/recording/53969964-673a-4407-9396-3087be9245f6"):
+            payload = #"{"id":"53969964-673a-4407-9396-3087be9245f6","relations":[{"url":{"resource":"https://open.spotify.com/track/4Dvkj6JhhA12EX05fT7y2e"}}]}"#
+        default:
+            payload = #"{"results":[]}"#
+        }
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(payload.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {}
 }

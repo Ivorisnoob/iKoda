@@ -93,20 +93,72 @@ public enum ServiceSearch {
         return URL(string: "https://musicbrainz.org/ws/2/isrc/\(code)?inc=url-rels&fmt=json")
     }
 
-    /// Each service's song page among the links MusicBrainz keeps for the recordings with this
-    /// ISRC, the first of each in its order. Album, artist and playlist links are left out.
-    static func musicBrainzLinks(_ json: JSON) -> [ServiceLink] {
-        var found: [MusicService: ServiceLink] = [:]
-        var order: [MusicService] = []
-        for recording in json["recordings"].array {
-            for relation in recording["relations"].array {
-                guard let url = relation["url"]["resource"].string.flatMap(URL.init(string:)),
-                      let service = MusicService(songURL: url), found[service] == nil else { continue }
-                found[service] = ServiceLink(service: service, url: url)
-                order.append(service)
-            }
+    // Search responses identify recordings but don't include their URL relationships.
+    static func musicBrainzSearch(_ query: SongQuery) -> URL? {
+        guard query.isSearchable, query.duration != nil, let artist = query.searchArtist, !artist.isEmpty else { return nil }
+        func phrase(_ value: String) -> String {
+            let escaped = value.replacingOccurrences(of: "\\", with: "\\\\")
+                .replacingOccurrences(of: "\"", with: "\\\"")
+            return "\"" + escaped + "\""
         }
-        return order.compactMap { found[$0] }
+        let title = SongMatching.clipped(query.searchTitle, to: SongMatching.longestSearch)
+        return url("https://musicbrainz.org/ws/2/recording",
+                   ["query": "recording:\(phrase(title)) AND artist:\(phrase(artist))", "limit": "10", "fmt": "json"])
+    }
+
+    static func musicBrainzRecording(id: String) -> URL? {
+        guard let uuid = UUID(uuidString: id) else { return nil }
+        return URL(string: "https://musicbrainz.org/ws/2/recording/\(uuid.uuidString.lowercased())?inc=url-rels&fmt=json")
+    }
+
+    static func musicBrainzMatch(_ json: JSON, for query: SongQuery) -> SongCandidate? {
+        guard let duration = query.duration else { return nil }
+        let candidates = json["recordings"].array.compactMap { recording -> SongCandidate? in
+            guard let id = recording["id"].string, let url = musicBrainzRecording(id: id),
+                  let title = musicBrainzTitle(recording),
+                  let length = recording["length"].double.map({ $0 / 1000 }), length > 0,
+                  abs(length - duration) <= SongMatching.lengthTolerance else { return nil }
+            let artists = recording["artist-credit"].array.compactMap { credit in
+                credit["name"].nonEmpty ?? credit["artist"]["name"].nonEmpty
+            }
+            return SongCandidate(title: title, artist: artists.joined(separator: ", "), duration: length, url: url)
+        }
+        return SongMatching.best(candidates, for: query)
+    }
+
+    /// An exact ISRC is strong evidence, but don't borrow a link from another row.
+    static func musicBrainzISRCLinks(_ json: JSON, for query: SongQuery) -> [ServiceLink] {
+        var seen: Set<MusicService> = []
+        return json["recordings"].array.flatMap { recording -> [ServiceLink] in
+            guard let title = musicBrainzTitle(recording) else { return [] }
+            let parts = SongMatching.parts(of: title, artists: query.artists)
+            let core = SongMatching.comparable(parts.name)
+            let version = parts.version.map(SongMatching.normalized).filter { !$0.isEmpty }
+            guard core == query.core, SongMatching.sameVersion(query.version, version) != nil else { return [] }
+            return musicBrainzLinks(recording).filter { seen.insert($0.service).inserted }
+        }
+    }
+
+    private static func musicBrainzTitle(_ recording: JSON) -> String? {
+        guard let title = recording["title"].nonEmpty else { return nil }
+        guard let note = recording["disambiguation"].nonEmpty else { return title }
+        // MusicBrainz can put "live" here instead of in the title.
+        let words = Set(SongMatching.normalized(note).split(separator: " ").map(String.init))
+        let kinds = SongMatching.versionKinds.subtracting(["taylor", "version"])
+        guard !words.isDisjoint(with: kinds) else { return title }
+        let groups = SongMatching.parts(of: title, artists: []).version
+        let titleWords = Set(groups.flatMap { SongMatching.normalized($0).split(separator: " ").map(String.init) })
+        return words.intersection(kinds).isSubset(of: titleWords) ? title : "\(title) (\(note))"
+    }
+
+    /// Read only the URL relationships on this recording, not other editions in the response.
+    static func musicBrainzLinks(_ recording: JSON) -> [ServiceLink] {
+        var seen: Set<MusicService> = []
+        return recording["relations"].array.compactMap { relation in
+            guard let url = relation["url"]["resource"].string.flatMap(URL.init(string:)),
+                  let service = MusicService(songURL: url), seen.insert(service).inserted else { return nil }
+            return ServiceLink(service: service, url: url)
+        }
     }
 
     /// An ISRC: two letters, three letters or digits, seven digits.

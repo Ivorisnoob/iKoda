@@ -19,9 +19,10 @@ public struct SongQuery: Sendable, Equatable {
     var isVideo: Bool
 
     public init(_ song: Song) {
-        let names = (song.artists.map(\.name) + [song.artistLine])
-            .map(SongMatching.artist)
-            .filter { !$0.isEmpty }
+        // The artists YouTube linked are names, each whole ("She & Him" is one); a byline with no
+        // links is read as a list of names.
+        let line = song.artists.isEmpty ? SongMatching.names(inByline: song.artistLine) : [SongMatching.artist(song.artistLine)]
+        let names = (song.artists.map { SongMatching.artist($0.name) } + line).filter { !$0.isEmpty }
         var seen = Set<String>()
         artists = names.filter { seen.insert($0).inserted }
         let parts = SongMatching.parts(of: song.title, artists: artists)
@@ -104,7 +105,7 @@ public enum SongMatching {
             return abs(ours - theirs)
         }()
         // With no artist, nothing tells the song from a cover with the same name and length.
-        guard sharesAnArtist(query.artists, theirArtist) else { return nil }
+        guard sharesAnArtist(query.artists, candidate.artist) else { return nil }
         if let difference, difference > (query.isVideo ? videoLengthTolerance : lengthTolerance) { return nil }
         let closeLength = difference.map { $0 <= 2 } ?? false
         return [exactTitle ? 0 : 1, exactVersion ? 0 : 1, closeLength ? 0 : 1]
@@ -233,12 +234,32 @@ public enum SongMatching {
 
     // MARK: Artists
 
-    /// One byline names the other: "Luis Fonsi" in "Luis Fonsi & Daddy Yankee", "Pritam" in
-    /// "Pritam, Arijit Singh & Amitabh Bhattacharya". Whole words only, so "Ed" isn't "Ed Sheeran".
-    static func sharesAnArtist(_ ours: [String], _ theirs: String) -> Bool {
-        guard !theirs.isEmpty, !ours.isEmpty else { return false }
-        let padded = " \(theirs) "
-        return ours.contains { name in padded.contains(" \(name) ") || " \(name) ".contains(padded) }
+    /// One of the song's artists is a name in the service's byline: "Luis Fonsi" in "Luis Fonsi &
+    /// Daddy Yankee", "Pritam" in "Pritam, Arijit Singh & Amitabh Bhattacharya". Whole names
+    /// only, so "Ed" isn't "Ed Sheeran", and "She & Him" is still "She & Him".
+    static func sharesAnArtist(_ ours: [String], _ byline: String) -> Bool {
+        let theirs = Set(names(inByline: byline).map(nameKey))
+        return ours.contains { !$0.isEmpty && theirs.contains(nameKey($0)) }
+    }
+
+    /// The names a byline lists, folded: each between commas, "&", "and", "x", "feat." and the
+    /// like, and every run of neighbours together, since a byline can't say whether "She & Him"
+    /// is one act or two.
+    static func names(inByline byline: String) -> [String] {
+        let separated = clean(byline).replacingOccurrences(
+            of: #"\s*(?:[,，、;/&+]|\s(?:and|x|×|feat\.?|ft\.?|featuring|with|vs\.?)\s)\s*"#,
+            with: "\u{1F}", options: [.regularExpression, .caseInsensitive])
+        let parts = separated.split(separator: "\u{1F}").map { artist(String($0)) }.filter { !$0.isEmpty }
+        var names: [String] = []
+        for start in parts.indices {
+            for end in start..<min(parts.count, start + 4) { names.append(parts[start...end].joined(separator: " and ")) }
+        }
+        return names
+    }
+
+    /// A name without its "and"s, so "Earth, Wind & Fire" and "Earth Wind and Fire" agree.
+    private static func nameKey(_ name: String) -> String {
+        name.split(separator: " ").filter { $0 != "and" }.joined(separator: " ")
     }
 
     static func isImitation(_ artist: String) -> Bool {

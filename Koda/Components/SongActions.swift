@@ -26,9 +26,7 @@ struct SongMenuItems: View {
                 }
             }
             GoToArtistItems(song: song) { model.open(.artist($0)) }
-            ShareLink(item: URL(string: "https://music.youtube.com/watch?v=\(song.id)")!) {
-                Label("Share", systemImage: "square.and.arrow.up")
-            }
+            Button("Share Song…", systemImage: "square.and.arrow.up") { model.share(song) }
         }
         Section {
             NotInterestedMenu(song: song)

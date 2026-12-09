@@ -186,10 +186,17 @@ import Testing
     }
 
     @Test func artistsAreWholeWords() {
-        #expect(SongMatching.sharesAnArtist(["pritam"], "pritam arijit singh and amitabh bhattacharya"))
-        #expect(SongMatching.sharesAnArtist(["luis fonsi and daddy yankee"], "luis fonsi"))
-        #expect(!SongMatching.sharesAnArtist(["ed"], "ed sheeran"))
+        #expect(SongMatching.sharesAnArtist(["pritam"], "Pritam, Arijit Singh & Amitabh Bhattacharya"))
+        #expect(SongMatching.sharesAnArtist(["daddy yankee"], "Luis Fonsi & Daddy Yankee"))
+        #expect(SongMatching.sharesAnArtist(["she and him"], "She & Him"))
+        #expect(SongMatching.sharesAnArtist(["earth wind and fire"], "Earth, Wind & Fire"))
+        #expect(SongMatching.sharesAnArtist(["weeknd"], "The Weeknd x Someone"))
+        #expect(!SongMatching.sharesAnArtist(["ed"], "Ed Sheeran"))
+        #expect(!SongMatching.sharesAnArtist(["taylor swift"], "Swift Keys"))
         #expect(!SongMatching.sharesAnArtist([], "anyone"))
+        // A byline with no linked artists is read as its names.
+        let unlinked = SongQuery(Song(id: "x", title: "Despacito", artistLine: "Luis Fonsi & Daddy Yankee", duration: 229))
+        #expect(SongMatching.sharesAnArtist(unlinked.artists, "Luis Fonsi"))
     }
 
     // MARK: Requests and answers

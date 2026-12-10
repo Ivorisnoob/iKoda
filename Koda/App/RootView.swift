@@ -127,6 +127,7 @@ struct RootView: View {
         // Now Playing opens already in the song's colours, rather than fading into them mid-zoom.
         .task(id: player.current?.artwork) { await model.nowPlayingPalette.load(player.current?.artwork) }
         .playlistPicker(whenOnTop: !showsNowPlaying)
+        .songSharer(whenOnTop: !showsNowPlaying)
         .sheet(isPresented: $model.isProfilePresented) { ProfileView().appEnvironment(model) }
         // A new release found by the daily check; never over the welcome or Settings, which
         // shows it itself when asked from there.

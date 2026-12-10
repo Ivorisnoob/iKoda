@@ -243,6 +243,7 @@ struct MacRootView: View {
         }
         .task(id: player.current?.artwork) { await model.nowPlayingPalette.load(player.current?.artwork) }
         .playlistPicker(whenOnTop: !showsNowPlaying)
+        .songSharer(whenOnTop: !showsNowPlaying)
         // Settings is a window of its own on the Mac; one, brought forward if it's already open.
         .onChange(of: model.isProfilePresented) { _, asked in
             guard asked else { return }

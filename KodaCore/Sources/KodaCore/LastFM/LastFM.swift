@@ -113,6 +113,8 @@ public final class LastFM {
     private var operation: Task<Void, Never>?
     private var retryAfter = Date.distantPast
     private var clock = LastFMListeningClock()
+    /// A play handed over from another device (Play Here), waiting for its occurrence to start here.
+    private var carried: (occurrence: UUID, heard: TimeInterval, startedAt: Date, submitted: Bool)?
 
     public init(directory: URL, keychainService: String = "ivors.Koda.lastfm") {
         stateFile = directory.appending(path: "lastfm.json")
@@ -246,8 +248,29 @@ public final class LastFM {
         // Called once per play: a song coming round again on repeat one is a new play, announced
         // and scrobbled again, though it is the same occurrence in the queue.
         clock.start(occurrence, at: Date())
+        if let carried, carried.occurrence == occurrence {
+            clock.carryOn(occurrence, heard: carried.heard, startedAt: carried.startedAt, submitted: carried.submitted)
+        }
+        carried = nil
         let play = LastFMPlay(artist: artist, track: track, album: album, duration: duration, startedAt: Date())
         Task { [self] in try? await nowPlaying(play) }
+    }
+
+    /// The play of `occurrence` began on another device, which handed it over with Play Here:
+    /// heard there for `heard` from `startedAt`, and scrobbled there already when `scrobbled`.
+    /// It is scrobbled here only if it wasn't there and all of it together qualifies.
+    public func carryOn(_ occurrence: UUID, heard: TimeInterval, startedAt: Date, scrobbled: Bool) {
+        if clock.occurrence == occurrence {
+            clock.carryOn(occurrence, heard: heard, startedAt: startedAt, submitted: scrobbled)
+        } else {
+            carried = (occurrence, heard, startedAt, scrobbled)
+        }
+    }
+
+    /// Whether the play of `occurrence` has been scrobbled (or queued to be): what a device
+    /// handing it over tells the next, so it is scrobbled once.
+    public func hasScrobbled(_ occurrence: UUID) -> Bool {
+        clock.occurrence == occurrence && clock.isSubmitted
     }
 
     /// `seconds` more of a song were heard.

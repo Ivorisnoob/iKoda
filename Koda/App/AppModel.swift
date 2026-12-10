@@ -28,6 +28,11 @@ final class AppModel {
     var recapStory: RecapPeriod?
     let settings = AppSettings()
     let downloads: Downloads
+    /// Keep offline (everywhere): saved albums, playlists and own playlists whose songs stay downloaded.
+    let keeper: OfflineKeeper
+    /// Something another device sent here to play, offered rather than played: a song or video
+    /// opened there (Send to Device's Open There), or one played there too long ago.
+    var sentOffer: SentOffer?
     let lastFM: LastFM
     /// The video player, beside the songs' (Koda/Video).
     let videos: VideoPlayback
@@ -166,6 +171,8 @@ final class AppModel {
         let audio = AudioStore(directory: audioDirectory, cacheLimit: settings.cacheLimit.rawValue)
         player.audioStore = audio
         downloads = Downloads(store: audio, music: music)
+        keeper = OfflineKeeper(downloads: downloads, music: music, library: library)
+        cloud.keeper = keeper
         player.onSongStarted = { [videos] _ in
             // A song and a video never play over each other.
             videos.pause()
@@ -174,6 +181,11 @@ final class AppModel {
         // and each play keeps how long it was heard (what Recap is told from).
         player.onPlayCounted = { [library] id, song, started, heard in
             if settings.savesListeningHistory { library.recordPlay(song, at: started, heard: heard, id: id) }
+        }
+        // A play another device handed over with Play Here: the same play, under the moment it
+        // started there, so the account's history keeps one play of it.
+        player.onPlayCarried = { [library] id, song, started, heard in
+            if settings.savesListeningHistory { library.recordCarriedPlay(song, at: started, heard: heard, id: id) }
         }
         player.onPlayHeard = { [library, cloud] id, heard in
             if settings.savesListeningHistory {
@@ -206,6 +218,11 @@ final class AppModel {
                            duration: song.duration ?? player.duration, isVideo: song.isVideo)
         }
         lastFM.isPaused = !settings.savesListeningHistory
+        // Play Here hands a play on with whether it was scrobbled, so it is scrobbled once.
+        live.scrobbled = { [lastFM] occurrence in lastFM.hasScrobbled(occurrence) }
+        live.carryScrobble = { [lastFM] occurrence, heard, started, scrobbled in
+            lastFM.carryOn(occurrence, heard: heard, startedAt: started, scrobbled: scrobbled)
+        }
         // Plays that waited out a network failure or a rate limit go when it's over.
         Task { [lastFM] in
             while !Task.isCancelled {
@@ -234,6 +251,13 @@ final class AppModel {
             return await LockScreenAnimatedArt.artwork(for: song, app: self)
         }
         connectAccounts()
+        // Koda Cloud: a mark kept offline syncs, the account's profile name becomes this
+        // profile's, and what another device sends here is carried out.
+        keeper.onChange = { [cloud] in cloud.syncSoon(after: .seconds(1)) }
+        cloud.onProfileName = { [roster] id, name in roster.update(id) { $0.name = name } }
+        cloud.carryOutSent = { [weak self] action, item, from in self?.carryOutSent(action, item: item, from: from) }
+        live.carryOutSent = { [weak self] action, item, from in self?.carryOutSent(action, item: item, from: from) }
+        keeper.open(folder: roster.folder(for: roster.activeID))
         cloud.open(profile: roster.activeID, folder: roster.folder(for: roster.activeID))
         live.start()
         Task { [weak self, motionArtwork] in
@@ -268,6 +292,7 @@ final class AppModel {
         library.open(directory: roster.folder(for: id))
         home = HomeModel(profile: id)
         roster.setActive(id)
+        keeper.open(folder: roster.folder(for: id))
         cloud.open(profile: id, folder: roster.folder(for: id))
         moveSession(from: leaving, to: profile)
     }
@@ -283,6 +308,7 @@ final class AppModel {
             library.open(directory: roster.folder(for: nextID))
             home = HomeModel(profile: nextID)
             next = roster.profile(nextID)
+            keeper.open(folder: roster.folder(for: nextID))
             cloud.open(profile: nextID, folder: roster.folder(for: nextID))
         }
         guard deleted else { return }
@@ -404,6 +430,48 @@ final class AppModel {
             } catch {
                 linkError = error.friendlyMessage
             }
+        }
+    }
+
+    /// A song or video another device sent, offered here with Play.
+    struct SentOffer: Identifiable {
+        let id = UUID()
+        let song: Song
+        let from: String
+    }
+
+    /// Something another device sent here (Koda Cloud's Send to Device), live or through the
+    /// inbox: `play_item` plays it now, an album, playlist or artist from its first song;
+    /// `open_item` opens its page, and a song or video is offered with Play, since it has no
+    /// page of its own.
+    func carryOutSent(_ action: String, item: CloudSendItem, from device: String) {
+        if let song = item.song {
+            if action == "play_item" {
+                player.play([song])
+            } else {
+                sentOffer = SentOffer(song: song, from: device)
+            }
+            return
+        }
+        let artwork = item.artworkURL.flatMap(URL.init(string:)).map { Artwork(url: $0) }
+        let route: Route? = switch item.kind {
+        case "album": .album(AlbumSummary(id: item.youtubeID, title: item.title, artistLine: item.artist, artwork: artwork))
+        case "playlist": .playlist(PlaylistSummary(id: item.youtubeID, title: item.title, subtitle: item.artist.isEmpty ? nil : item.artist, artwork: artwork))
+        case "artist": .artist(ArtistSummary(id: item.youtubeID, name: item.title, artwork: artwork))
+        default: nil
+        }
+        guard let route else { return }
+        guard action == "play_item" else { return open(route) }
+        Task {
+            let songs: [Song]? = switch item.kind {
+            case "album": try? await music.album(item.youtubeID).songs
+            case "playlist": try? await music.playlist(item.youtubeID).songs
+            case "artist": try? await music.artist(item.youtubeID).topSongs
+            default: nil
+            }
+            // Nothing to play from it: its page instead.
+            guard let songs, !songs.isEmpty else { return open(route) }
+            player.play(songs)
         }
     }
 

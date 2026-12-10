@@ -144,6 +144,41 @@ public final class Library {
         }
     }
 
+    /// A play another device handed over with Play Here (Koda Cloud's `handoff_play`), now
+    /// carried on here: the same play, so it keeps the moment it started to the millisecond
+    /// and with it its key in the account's history (`play:<song>:<started ms>`), and `heard`
+    /// is all of it, there and here. One already here under that key (the other device's
+    /// write came first) is replaced, not counted again. Brought up to date with `amendPlay`
+    /// under `id`, as any play.
+    @discardableResult
+    public func recordCarriedPlay(_ song: Song, at date: Date, heard: TimeInterval, id: UUID = UUID()) -> PlayEvent {
+        var event = PlayEvent(song: song, date: date, heard: heard, id: id)
+        let key = event.syncKey
+        if let index = history.firstIndex(where: { $0.syncKey == key }) {
+            let old = history.remove(at: index)
+            event.heard = max(heard, old.heard ?? 0)
+            plays?.remove([old.id])
+        } else {
+            var stats = songStats[song.id] ?? SongStats(song: song, firstPlayed: date)
+            stats.song = song
+            stats.plays += 1
+            stats.firstPlayed = min(stats.firstPlayed, date)
+            stats.lastPlayed = max(stats.lastPlayed, date)
+            songStats[song.id] = stats
+        }
+        // In date order: it started on the other device, maybe before plays recorded here since.
+        let at = history.firstIndex { $0.date <= date } ?? history.endIndex
+        history.insert(event, at: at)
+        if history.count > Self.historyLimit { history.removeLast(history.count - Self.historyLimit) }
+        recent.removeAll { $0.id == song.id }
+        recent.insert(song, at: 0)
+        if recent.count > Self.recentLimit { recent.removeLast(recent.count - Self.recentLimit) }
+        save()
+        plays?.merge([event])
+        playsVersion += 1
+        return event
+    }
+
     /// Every play, oldest first, read off the main thread: what Recap is built from. In memory
     /// only, the plays `history` holds.
     public func allPlays() async -> [PlayEvent] {

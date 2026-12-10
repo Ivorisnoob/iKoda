@@ -137,6 +137,7 @@ struct CollectionMenuItems: View {
                 ShareLink(item: URL(string: "https://music.youtube.com/browse/\(album.id)")!) {
                     Label("Share", systemImage: "square.and.arrow.up")
                 }
+                SendToDeviceMenu(item: CloudSendItem(album: album))
             }
         case .playlist(let playlist):
             Section {
@@ -152,6 +153,7 @@ struct CollectionMenuItems: View {
                 ShareLink(item: URL(string: "https://music.youtube.com/playlist?list=\(playlist.id)")!) {
                     Label("Share", systemImage: "square.and.arrow.up")
                 }
+                SendToDeviceMenu(item: CloudSendItem(playlist: playlist))
             }
         case .artist(let artist):
             Section {
@@ -163,6 +165,7 @@ struct CollectionMenuItems: View {
                 ShareLink(item: URL(string: "https://music.youtube.com/channel/\(artist.id)")!) {
                     Label("Share", systemImage: "square.and.arrow.up")
                 }
+                SendToDeviceMenu(item: CloudSendItem(artist: artist))
             }
         case .song:
             EmptyView()

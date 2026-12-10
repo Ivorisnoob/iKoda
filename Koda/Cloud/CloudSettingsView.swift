@@ -212,6 +212,15 @@ struct CloudSettingsView: View {
                 .modifier(HandoffFailureAlert())
             }
 
+            // A device quiet for 90 days is likely lost or given away: its key still opens the account.
+            ForEach(cloud.staleDevices) { device in
+                Section {
+                    Text("Your \(name(of: device)) hasn't been seen in 90 days. Remove it?")
+                    Button("Remove…", role: .destructive) { removing = device }
+                    Button("Not Now") { withAnimation(.smooth) { cloud.keepStaleDevice(device) } }
+                }
+            }
+
             devicesSection
 
             Section {
@@ -265,7 +274,8 @@ struct CloudSettingsView: View {
     private var devicesSection: some View {
         Section {
             ForEach(cloud.devices.filter(\.isActive)) { device in
-                DeviceRow(device: device, name: name(of: device), isRemoving: removingNow.contains(device.id))
+                DeviceRow(device: device, name: name(of: device), isRemoving: removingNow.contains(device.id),
+                          lastSeenMs: device.isThisDevice ? nil : cloud.lastSeen(device))
                     .contextMenu {
                         Button("Rename…", systemImage: "pencil") { startRenaming(device) }
                         if !device.isThisDevice {
@@ -387,6 +397,8 @@ private struct DeviceRow: View {
     let device: CloudService.Device
     let name: String
     let isRemoving: Bool
+    /// When the server last saw it sign in (0: never); nil for this device, or when the server didn't say.
+    var lastSeenMs: Int64?
 
     private var symbol: String {
         switch device.platform ?? (device.isThisDevice ? CloudService.platform : nil) {
@@ -449,6 +461,11 @@ private struct DeviceRow: View {
     }
 
     private var subtitle: String {
+        if let lastSeenMs {
+            guard lastSeenMs > 0 else { return "\(kind) · Not seen yet" }
+            let seen = Date(timeIntervalSince1970: Double(lastSeenMs) / 1000)
+            return "\(kind) · Last seen \(seen.formatted(.relative(presentation: .named)))"
+        }
         guard let added = device.added else { return kind }
         return "\(kind) · Added \(added.formatted(date: .abbreviated, time: .omitted))"
     }

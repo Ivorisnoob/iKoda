@@ -61,6 +61,32 @@ final class CloudLive {
     private(set) var takingFrom: String?
     /// Why the last "Play Here" didn't happen, to show once.
     var handoffFailure: String?
+    /// Why the last command to another device didn't get there ("Couldn't reach …"), to show once.
+    var commandFailure: String?
+
+    /// A command sent to another device that hasn't answered yet: shown as asked, never as
+    /// done, until that device's next presence says how it is now.
+    struct PendingCommand: Equatable {
+        let id: UUID
+        let action: String
+        let positionMs: Int64
+        let volumePercent: Int
+        /// Sent, so the next presence from that device answers it. A presence before it went
+        /// says nothing about it.
+        var sent = false
+    }
+
+    /// Commands waiting on the device they went to, by its id: the newest one to each.
+    private(set) var pending: [String: PendingCommand] = [:]
+
+    /// Whether this device has scrobbled the play of an occurrence, and carrying on the
+    /// scrobbling of one handed over: Last.fm's, set by the app (Play Here keeps the play).
+    @ObservationIgnored var scrobbled: (UUID) -> Bool = { _ in false }
+    @ObservationIgnored var carryScrobble: (_ occurrence: UUID, _ heard: TimeInterval, _ started: Date, _ scrobbled: Bool) -> Void = { _, _, _, _ in }
+    /// Carries out what another device sent here to play or open (`play_item`, `open_item`),
+    /// live or through the inbox; set by the app, which owns pages and the player. The last
+    /// argument names the device that sent it.
+    @ObservationIgnored var carryOutSent: (_ action: String, _ item: CloudSendItem, _ from: String) -> Void = { _, _, _ in }
 
     /// The device whose playing this one shows and controls: one that is playing while this one
     /// isn't, the one heard from last if there are several.
@@ -90,6 +116,9 @@ final class CloudLive {
     @ObservationIgnored private var askedTimeout: Task<Void, Never>?
     /// A queue this device handed over, until the other device says it plays.
     @ObservationIgnored private var handing: (nonce: String, to: String, until: Date)?
+    /// The play that came with the queue this device asked for (`handoff_play`), until the
+    /// queue arrives: when it started and how long it was heard there, and whether it was scrobbled.
+    @ObservationIgnored private var handedPlay: (nonce: String, from: String, startedMs: Int64, heardMs: Int64, scrobbled: Bool)?
     /// This device's own id, from the welcome.
     @ObservationIgnored private var me = ""
     /// The server's clock minus this device's, kept for views that tick a position.
@@ -150,11 +179,14 @@ final class CloudLive {
         if status != .elsewhere { status = .off }
     }
 
-    /// The app came to the screen, or left it.
-    func scenePhaseChanged(active: Bool) {
+    /// The app came to the screen, or left it. On the iPhone the connection closes only once
+    /// the app is in the background with nothing playing: Control Center, a notification or the
+    /// app switcher pulled over Koda make it inactive for a moment, and closing then dropped
+    /// commands and Play Here mid-way.
+    func scenePhaseChanged(active: Bool, background: Bool) {
         if active || Platform.isMac || player.wantsToPlay {
             start()
-        } else {
+        } else if background {
             stop()
         }
     }
@@ -484,21 +516,34 @@ final class CloudLive {
                 upcomingCount: Int(Self.int64(message["queue_length"])),
                 volumePercent: Int(Self.int64(message["volume_percent"])),
                 heard: Date())
+            // The device says how it is now, the command sent to it carried out or not.
+            if pending[from]?.sent == true { pending[from] = nil }
             forgetSilentLater()
         case "handoff_request":
             await handOver(nonce: message["nonce"] as? String ?? "", to: from)
+        case "handoff_play":
+            // Kept for the queue it comes before, which carries the play on here.
+            if let asked, asked.nonce == message["nonce"] as? String, asked.from == from {
+                handedPlay = (asked.nonce, from, Self.int64(message["started_ms"]), Self.int64(message["heard_ms"]),
+                              message["scrobbled"] as? Bool ?? false)
+            }
         case "handoff_state":
             await takeOver(message, from: from)
         case "handoff_done":
             if let handing, handing.nonce == message["nonce"] as? String, handing.to == from {
                 self.handing = nil
-                if handing.until > Date() { player.pause(from: "Play Here on another device") }
+                if handing.until > Date() {
+                    player.pause(from: "Play Here on another device")
+                    // The play is the other device's now. Paused, this one counts nothing more of
+                    // it, and whatever the listener plays here next is theirs to count again.
+                    player.keepPlay()
+                }
             }
         case "command":
             // The counter it came with is written before it is carried out, so a restart
             // can't carry it out twice.
             cloud.saveState()
-            carryOut(message)
+            carryOut(message, from: from)
             publishSoon(after: .milliseconds(300))
         default:
             break
@@ -522,7 +567,7 @@ final class CloudLive {
         }
     }
 
-    private func carryOut(_ command: [String: Any]) {
+    private func carryOut(_ command: [String: Any], from device: String) {
         let song = Self.song(command["item"])
         switch command["action"] as? String {
         case "play": player.resume()
@@ -552,47 +597,102 @@ final class CloudLive {
             }
         case "queue_remove":
             if let id = Self.uuid(command["occurrence_id"]) { player.remove(id) }
-        case "play_item":
-            if let song { player.play([song]) }
+        case "play_item", "open_item":
+            guard let action = command["action"] as? String, let item = CloudSendItem(json: command["item"]) else { return }
+            carryOutSent(action, item, name(of: device))
         default:
-            // open_item needs a page to open on; it waits for "Send to Device".
             break
         }
     }
 
     // MARK: Controlling another device
 
-    /// Sends `action` to `peer`, and shows its result there at once rather than when the
-    /// device's next presence arrives.
+    /// Sends `action` to `peer`. While the connection is down or coming back the command waits
+    /// up to 10 seconds and goes once it is back. It shows as asked (`pending`), never as done,
+    /// until the device's next presence says how it is now; not sent or not answered in 10
+    /// seconds, it is let go and "Couldn't reach" it says so.
     func command(_ action: String, to peer: Peer, positionMs: Int64 = 0, volumePercent: Int = 0) {
         let command: [String: Any] = [
             "kind": "command", "target_device_id": peer.id, "action": action,
             "position_ms": positionMs, "volume_percent": volumePercent,
             "item": NSNull(), "occurrence_id": NSNull(), "to_index": 0, "play_next": false,
         ]
-        if let index = peers.firstIndex(where: { $0.id == peer.id }), var presence = peers[index].presence {
-            let now = serverNow
-            switch action {
-            case "play", "pause":
-                presence.positionMs = Int64(presence.position(serverNow: now) * 1000)
-                presence.atServerMs = now
-                presence.isPlaying = action == "play"
-            case "seek":
-                presence.positionMs = positionMs
-                presence.atServerMs = now
-            case "set_volume":
-                presence.volumePercent = volumePercent
-            default:
-                break
+        let entry = PendingCommand(id: UUID(), action: action, positionMs: positionMs, volumePercent: volumePercent)
+        pending[peer.id] = entry
+        commandFailure = nil
+        Task { [weak self] in await self?.deliver(command, entry.id, to: peer) }
+    }
+
+    private func deliver(_ command: [String: Any], _ id: UUID, to peer: Peer) async {
+        var sent = false
+        let sendBy = Date().addingTimeInterval(10)
+        while pending[peer.id]?.id == id, Date() < sendBy {
+            if status == .connected, socket != nil, peers.contains(where: { $0.id == peer.id }) {
+                // Marked before it goes, so a presence that answers it at once isn't missed.
+                pending[peer.id]?.sent = true
+                do {
+                    try await send(command, to: [peer.id])
+                    sent = true
+                    break
+                } catch {
+                    log.info("A command wasn't sent: \(error.localizedDescription, privacy: .public)")
+                    if pending[peer.id]?.id == id { pending[peer.id]?.sent = false }
+                }
             }
-            presence.heard = Date()
-            peers[index].presence = presence
+            try? await Task.sleep(for: .milliseconds(500))
         }
-        Task { [weak self] in
-            do { try await self?.send(command, to: [peer.id]) } catch {
-                self?.log.info("A command wasn't sent: \(error.localizedDescription, privacy: .public)")
+        if sent {
+            let answerBy = Date().addingTimeInterval(10)
+            while pending[peer.id]?.id == id, Date() < answerBy {
+                try? await Task.sleep(for: .milliseconds(250))
             }
         }
+        // Answered, or a newer command to the same device took its place.
+        guard pending[peer.id]?.id == id else { return }
+        pending[peer.id] = nil
+        commandFailure = "Couldn't reach \(peer.name)."
+    }
+
+    // MARK: Send to device
+
+    /// What came of sending something to another device.
+    enum SendOutcome {
+        /// It went to the device, connected now.
+        case sent
+        /// The device isn't connected: it waits in the inbox until Koda opens there.
+        case waiting
+        /// It couldn't go: the device isn't connected and the server keeps no inbox.
+        case unreachable
+    }
+
+    /// Whether `device` is connected now, so something sent to it goes at once.
+    func isOnline(_ device: String) -> Bool {
+        status == .connected && peers.contains { $0.id == device }
+    }
+
+    /// Plays or opens `item` on `device` (`play_item` or `open_item`): live when it is connected,
+    /// else through the inbox, when the server keeps one.
+    func send(_ action: String, item: CloudSendItem, to device: String) async -> SendOutcome {
+        if isOnline(device) {
+            do {
+                try await send([
+                    "kind": "command", "target_device_id": device, "action": action,
+                    "position_ms": 0, "volume_percent": 0, "item": item.json,
+                    "occurrence_id": NSNull(), "to_index": 0, "play_next": false,
+                ], to: [device])
+                return .sent
+            } catch {
+                log.info("An item wasn't sent live: \(error.localizedDescription, privacy: .public)")
+            }
+        }
+        return cloud.sendToInbox(action, item: item, to: device) ? .waiting : .unreachable
+    }
+
+    /// The name of one of the account's devices, as this one knows it.
+    private func name(of device: String) -> String {
+        peers.first { $0.id == device }?.name
+            ?? cloud.devices.first { $0.id == device }?.name
+            ?? Self.fallbackName(platform: nil)
     }
 
     // MARK: Play Here
@@ -626,19 +726,47 @@ final class CloudLive {
     /// plays (or 10 seconds pass), so the music never stops if it fails.
     private func handOver(nonce: String, to device: String) async {
         guard player.current != nil, !nonce.isEmpty else { return }
+        // The play goes with the queue, sent first (live.md): from now on the other device
+        // counts and scrobbles it, unless it never says it plays.
+        if let play = player.handOverPlay() {
+            do {
+                try await send([
+                    "kind": "handoff_play", "nonce": nonce, "target_device_id": device,
+                    "started_ms": CloudHistory.ms(play.started), "heard_ms": Int64(play.heard * 1000),
+                    "scrobbled": scrobbled(play.occurrence),
+                ], to: [device])
+            } catch {
+                log.info("The play wasn't handed over: \(error.localizedDescription, privacy: .public)")
+                player.keepPlay()
+            }
+        }
         var window = 600
         while window >= 25 {
             do {
                 try await send(handoffState(nonce: nonce, to: device, window: window), to: [device])
                 handing = (nonce, device, Date().addingTimeInterval(10))
+                keepPlayUnlessDone(nonce)
                 return
             } catch let failure as CloudCore.Failure where failure.kind == "limit_reached" {
                 // Long titles made it too big for one message: a smaller window around the song.
                 window /= 2
             } catch {
                 log.info("The queue wasn't handed over: \(error.localizedDescription, privacy: .public)")
+                player.keepPlay()
                 return
             }
+        }
+        player.keepPlay()
+    }
+
+    /// Without `handoff_done` in 10 seconds this device keeps playing, and the play is its own
+    /// to count and scrobble again.
+    private func keepPlayUnlessDone(_ nonce: String) {
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(10))
+            guard let self, handing?.nonce == nonce else { return }
+            handing = nil
+            player.keepPlay()
         }
     }
 
@@ -705,6 +833,15 @@ final class CloudLive {
         let rate = max(0, Double(Self.int64(state["rate_permille"])) / 1000)
         let elapsed = state["playing"] as? Bool == true ? Double(max(0, serverNow - Self.int64(state["at_server_ms"]))) * rate : 0
         player.take(queue, at: (Double(Self.int64(state["position_ms"])) + elapsed) / 1000, playing: true)
+        // The play carries on here: the same play in the history, counted on from where it was.
+        if let play = handedPlay, play.nonce == state["nonce"] as? String, play.from == device,
+           let occurrence = player.queue.current?.id, play.startedMs > 0 {
+            let started = CloudHistory.date(play.startedMs)
+            let heard = Double(max(0, play.heardMs)) / 1000
+            player.carryOn(started: started, heard: heard)
+            carryScrobble(occurrence, heard, started, play.scrobbled)
+        }
+        handedPlay = nil
         do {
             try await send(["kind": "handoff_done", "nonce": state["nonce"] as? String ?? "", "source_device_id": device], to: [device])
         } catch {

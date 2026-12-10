@@ -208,6 +208,9 @@ public final class Player {
     /// A song heard long enough to count as a play (`ListeningLedger`): the play's id, the song,
     /// when it started and how long it has been heard. For the listening history.
     public var onPlayCounted: ((_ play: UUID, _ song: Song, _ started: Date, _ heard: TimeInterval) -> Void)?
+    /// A play handed over from another device (`carryOn`) heard long enough, all of it
+    /// together, to count: as `onPlayCounted`, `started` being the exact moment it started there.
+    public var onPlayCarried: ((_ play: UUID, _ song: Song, _ started: Date, _ heard: TimeInterval) -> Void)?
     /// A counted play heard for longer, by its id.
     public var onPlayHeard: ((_ play: UUID, _ heard: TimeInterval) -> Void)?
     /// Called every few seconds of actual sound with the seconds heard since the last call, for listening stats.
@@ -262,6 +265,13 @@ public final class Player {
     private var ledgerItem: QueueItem?
     /// When that occurrence first sounded: when its play started, paused time and all.
     private var ledgerItemStarted: Date?
+    /// When the play the ledger recorded for that occurrence started, as it was recorded.
+    private var ledgerItemRecorded: Date?
+    /// The occurrence handed to another device with Play Here: its play goes on there, so it
+    /// isn't counted here while it goes (`handOverPlay`, `keepPlay`).
+    private var handedOccurrence: UUID?
+    /// A play handed over from another device, carried on here: when it started there.
+    private var carriedPlay: (occurrence: UUID, started: Date)?
     /// The playing song's loudness above target, kept so normalization can be switched mid-song.
     private var currentLoudnessDb: Double?
     /// The queue player's volume before any fade: Koda's level with normalization applied.
@@ -1351,7 +1361,8 @@ public final class Player {
     private func periodicTick() {
         sampleTime()
         let now = Date()
-        let playing = avPlayer.timeControlStatus == .playing
+        // A song handed to another device sounds here a moment longer; its time is heard there.
+        let playing = avPlayer.timeControlStatus == .playing && (handedOccurrence == nil || handedOccurrence != queue.current?.id)
         if playing, let last = lastListenedTick, let song = current {
             // A gap longer than the tick means the app was suspended; that time was not heard.
             let heard = min(now.timeIntervalSince(last), 6)
@@ -1368,10 +1379,11 @@ public final class Player {
     /// playing, and whenever playback starts or stops) and when a song starts.
     private func sampleLedger() {
         let current = queue.current
-        let playing = avPlayer.timeControlStatus == .playing
+        let playing = avPlayer.timeControlStatus == .playing && (handedOccurrence == nil || handedOccurrence != current?.id)
         report(ledger.sample(occurrence: current?.id, playing: playing, at: ProcessInfo.processInfo.systemUptime))
         if current?.id != ledgerItem?.id {
             ledgerItemStarted = playing ? Date() : nil
+            ledgerItemRecorded = nil
         } else if ledgerItemStarted == nil, playing {
             ledgerItemStarted = Date()
         }
@@ -1384,12 +1396,53 @@ public final class Player {
             case let .record(play, occurrence, heard):
                 // Recorded as it moves on, the play is the occurrence the ledger was counting.
                 guard let item = [ledgerItem, queue.current].lazy.compactMap({ $0 }).first(where: { $0.id == occurrence }) else { continue }
-                let started = item.id == ledgerItem?.id ? ledgerItemStarted : nil
-                onPlayCounted?(play, item.song, started ?? Date().addingTimeInterval(-heard), heard)
+                if let carriedPlay, carriedPlay.occurrence == occurrence {
+                    self.carriedPlay = nil
+                    if item.id == ledgerItem?.id { ledgerItemRecorded = carriedPlay.started }
+                    onPlayCarried?(play, item.song, carriedPlay.started, heard)
+                    continue
+                }
+                let started = (item.id == ledgerItem?.id ? ledgerItemStarted : nil) ?? Date().addingTimeInterval(-heard)
+                // As the library keeps it, to the whole second: what a later Play Here hands on.
+                if item.id == ledgerItem?.id { ledgerItemRecorded = Date(timeIntervalSince1970: started.timeIntervalSince1970.rounded(.down)) }
+                onPlayCounted?(play, item.song, started, heard)
             case let .amend(play, heard):
                 onPlayHeard?(play, heard)
             }
         }
+    }
+
+    /// The play of the current song, handed to another device with Play Here (Koda Cloud's
+    /// `handoff_play`): its occurrence, when it started (as the history recorded it, or
+    /// will), and how long it has been heard. From now on it isn't counted here, as the other
+    /// device counts on from there; `keepPlay` takes it back if the handover doesn't happen.
+    public func handOverPlay() -> (occurrence: UUID, started: Date, heard: TimeInterval)? {
+        guard let item = queue.current else { return nil }
+        sampleLedger()
+        guard let current = ledger.current, current.occurrence == item.id else { return nil }
+        handedOccurrence = item.id
+        let started = ledgerItemRecorded
+            ?? (item.id == ledgerItem?.id ? ledgerItemStarted : nil)
+            ?? Date().addingTimeInterval(-current.heard)
+        // Whole seconds: the moment this device's history records the play at, if it does.
+        return (item.id, Date(timeIntervalSince1970: started.timeIntervalSince1970.rounded(.down)), current.heard)
+    }
+
+    /// The handover didn't happen: the play is this device's to count again.
+    public func keepPlay() {
+        guard handedOccurrence != nil else { return }
+        handedOccurrence = nil
+        lastListenedTick = avPlayer.timeControlStatus == .playing ? Date() : nil
+        sampleLedger()
+    }
+
+    /// The current song's play was handed over from another device (`take` came first): it
+    /// started there at `started` and was heard there for `heard`. Counted on from there,
+    /// recorded under the moment it started (`onPlayCarried`).
+    public func carryOn(started: Date, heard: TimeInterval) {
+        guard let item = queue.current else { return }
+        carriedPlay = (item.id, started)
+        ledger.carryOn(item.id, heard: heard)
     }
 
     /// Write down how far the playing song has got: for when the app leaves the screen and may

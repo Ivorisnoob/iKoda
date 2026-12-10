@@ -131,6 +131,7 @@ struct UserPlaylistView: View {
                         Button("Play Next", systemImage: "text.line.first.and.arrowtriangle.forward") { player.playNext(playlist.songs) }
                         Button("Add to Queue", systemImage: "text.line.last.and.arrowtriangle.forward") { player.addToQueue(playlist.songs) }
                     }
+                    KeepOfflineToggle(key: OfflineKeeper.key(own: playlist.id))
                     PinMenuItem(pin: .userPlaylist(playlist.id))
                     Button("Delete Playlist", systemImage: "trash", role: .destructive) { confirmDelete = true }
                 }
@@ -179,6 +180,7 @@ struct UserPlaylistView: View {
                         Button("Add to Queue", systemImage: "text.line.last.and.arrowtriangle.forward") { player.addToQueue(playlist.songs) }
                         Divider()
                     }
+                    KeepOfflineToggle(key: OfflineKeeper.key(own: playlist.id))
                     PinMenuItem(pin: .userPlaylist(playlist.id))
                     Button("Edit Details…", systemImage: "pencil") { editingDetails = true }
                     Button("Delete Playlist…", systemImage: "trash", role: .destructive) { confirmDelete = true }

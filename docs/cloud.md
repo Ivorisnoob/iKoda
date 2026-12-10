@@ -30,12 +30,24 @@ Built against koda-cloud's live connection (its `spec/v1/live.md`, client calls 
 - **Who's on and what they play**: while the app is open (on the Mac always, on the iPhone while on screen or playing) each device keeps a live connection and says what it plays on every change and every 30 seconds while playing. Settings → Koda Cloud lists the devices on now under On Now; the Mac's player bar has a devices button with the same list.
 - **Control another device**: when another device plays and this one doesn't, the iPhone's mini player and the Mac's player bar show its song with "Playing on <device>", and play/pause, next, previous and the progress line act there. On the iPhone a tap opens its controls (progress, transport, volume). On the Mac the Controls menu and its keys (space, Command-arrows) act there too.
 - **Play Here**: brings that device's queue here and carries on from the same moment; the other device pauses once this one plays, never before, so a failure leaves the music on. Queue entries are looked up by id (this device's library first, then YouTube Music's `music/get_queue`). Mac: Controls → Play on This Mac (Shift-Command-H).
-- Commands carried out here: play, pause, next, previous, seek, volume, like, add to the queue, move and remove in it, play an item. Opening a page (`open_item`) waits for Send to Device.
+- Commands carried out here: play, pause, next, previous, seek, volume, like, add to the queue, move and remove in it, play or open an item (Send to Device, 8 December).
+
+## Done (8 December 2026): the December batch
+
+Koda for Android's 7 December batch, on iPhone and Mac. KodaCore's tests pass and the Debug Mac app (x86_64) and the Debug iPhone app (generic iOS device) both build with the client linked; none of it has been tried against a server or between two devices yet.
+
+- **Old devices**: each other device shows when the server last saw it ("Last seen …", "Not seen yet"). One not seen for 90 days (counted from when it was added if never seen) is offered for removal above the device list; Not Now keeps quiet until it is seen and goes quiet again.
+- **Send to Device**: songs, videos, albums, playlists and artists, from their menus and pages: Play There or Open There on another of the profile's devices. A device on now gets it at once; one that isn't gets it from the `inbox` the next time Koda opens there, when the server keeps one (`GET /v1/status`). Received: a song plays, an album, playlist or artist plays or opens, a song sent to open is offered with Play. A play that waited more than 10 minutes opens instead; one 30 days old is dropped.
+- **Commands while reconnecting**: a command waits up to 10 seconds for the connection, goes once, and shows as asked (a spinner, the asked position or volume) until that device says how it is; otherwise "Couldn't reach …". Control Center and notifications no longer close the iPhone's connection.
+- **Play Here keeps the play**: the play moves with the queue (`handoff_play`), so history keeps one play under the moment it started, heard time counts on, and Last.fm scrobbles it once.
+- **Profile name**: the account's `profile` collection carries the profile's name; the device that made the account writes it, a device that joins takes it.
+- **Playlists that merge**: with a server that keeps `own_playlists`, own playlists merge field by field and song by song through the client's `playlists.*`, converted once from `playlists`, which is then no longer written.
+- **Keep Offline Everywhere**: in the menu of a saved album, a YouTube playlist or an own playlist. Every device downloads it for itself, songs added later too (read again daily); a mark from another device waits for Wi-Fi. Without Koda Cloud, or with a server that doesn't keep the mark, it is Keep Offline on this device.
 
 ## Next
 
 1. **Try it**: two devices against a test server: remove, rename, recover on a third, history both ways.
-2. **Try playing across devices**: two devices on at once, then Play Here both ways, and control each from the other. Then Send to Device (open or play something on another device), and video in presence.
+2. **Try playing across devices**: two devices on at once, then Play Here both ways, and control each from the other. Then the December batch: Send to Device both live and through the inbox, a command sent while reconnecting, Play Here's play in history and Last.fm, the profile's name on a joining device, playlists edited on two devices at once, Keep Offline Everywhere on Wi-Fi and mobile data. Video in presence later.
 3. **More collections**: Suggest Less (`blocklist`), taste setup, video progress, searches, some settings, the profile's YouTube account names. Held back for now.
 4. **Playlist photos**, once the client has blobs.
 

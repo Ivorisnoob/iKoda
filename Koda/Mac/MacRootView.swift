@@ -262,6 +262,7 @@ struct MacRootView: View {
 
     private func dialogs<V: View>(_ content: V) -> some View {
         content
+        .modifier(SentOfferAlert())
         .alert("Couldn't Open Link", isPresented: Binding(get: { model.linkError != nil }, set: { if !$0 { model.linkError = nil } })) {
             Button("OK", role: .cancel) {}
         } message: {

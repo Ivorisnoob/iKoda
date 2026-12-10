@@ -35,6 +35,8 @@ public struct ListeningLedger: Sendable {
     private var heard: TimeInterval = 0
     private var recorded = false
     private var amendedAt: TimeInterval = 0
+    /// Time heard on another device of a play handed over to this one, for its occurrence.
+    private var carried: (occurrence: UUID, heard: TimeInterval)?
 
     public init() {}
 
@@ -71,6 +73,19 @@ public struct ListeningLedger: Sendable {
         begin(occurrence, at: now)
         wasPlaying = playing
         return closing
+    }
+
+    /// The play of `occurrence` began on another device and was heard there for `heard`
+    /// (Play Here): it counts on from there, so it is recorded as soon as all of it together
+    /// qualifies, with all of it heard. For the occurrence being counted, or the next one
+    /// to begin if it is that one.
+    public mutating func carryOn(_ occurrence: UUID, heard prior: TimeInterval) {
+        guard prior > 0 else { return }
+        if self.occurrence == occurrence, !recorded {
+            heard += prior
+        } else {
+            carried = (occurrence, prior)
+        }
     }
 
     /// Write down how far the play has got without ending it: for when the app leaves the
@@ -114,7 +129,8 @@ public struct ListeningLedger: Sendable {
     private mutating func begin(_ occurrence: UUID?, at now: TimeInterval) {
         self.occurrence = occurrence
         play = UUID()
-        heard = 0
+        heard = carried?.occurrence == occurrence && occurrence != nil ? carried!.heard : 0
+        if occurrence != nil { carried = nil }
         recorded = false
         amendedAt = 0
         wasPlaying = false

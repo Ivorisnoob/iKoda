@@ -81,6 +81,13 @@ struct AlbumView: View {
         .task { if state.value == nil { await load() } }
     }
 
+    /// Keep Offline (Everywhere): kept, the album is saved first.
+    private func keepOffline(_ songs: [Song]) -> some View {
+        KeepOfflineToggle(key: OfflineKeeper.key(album: summary.id), songs: songs) {
+            if !library.isSaved(album: summary.id) { library.toggleSave(album) }
+        }
+    }
+
     @ViewBuilder
     private var macActions: some View {
         LibraryToggleButton(isSaved: library.isSaved(album: summary.id)) { library.toggleSave(album) }
@@ -92,10 +99,12 @@ struct AlbumView: View {
                 Button("Play Next", systemImage: "text.line.first.and.arrowtriangle.forward") { player.playNext(songs) }
                 Button("Add to Queue", systemImage: "text.line.last.and.arrowtriangle.forward") { player.addToQueue(songs) }
                 AddToPlaylistMenu(songs: songs)
+                keepOffline(songs)
                 PinMenuItem(pin: .album(summary))
                 ShareLink(item: URL(string: "https://music.youtube.com/browse/\(summary.id)")!) {
                     Label("Share", systemImage: "square.and.arrow.up")
                 }
+                SendToDeviceMenu(item: CloudSendItem(album: album))
             }
         }
     }
@@ -184,10 +193,12 @@ struct AlbumView: View {
                         Button("Add to Queue", systemImage: "text.line.last.and.arrowtriangle.forward") { player.addToQueue(songs) }
                         AddToPlaylistMenu(songs: songs)
                     }
+                    keepOffline(state.value?.songs ?? [])
                     PinMenuItem(pin: .album(summary))
                     ShareLink(item: URL(string: "https://music.youtube.com/browse/\(summary.id)")!) {
                         Label("Share", systemImage: "square.and.arrow.up")
                     }
+                    SendToDeviceMenu(item: CloudSendItem(album: album))
                 }
             }
         }

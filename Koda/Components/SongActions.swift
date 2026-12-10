@@ -27,6 +27,7 @@ struct SongMenuItems: View {
             }
             GoToArtistItems(song: song) { model.open(.artist($0)) }
             Button("Share Song…", systemImage: "square.and.arrow.up") { model.share(song) }
+            SendToDeviceMenu(item: CloudSendItem(song: song))
         }
         Section {
             NotInterestedMenu(song: song)

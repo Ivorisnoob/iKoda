@@ -299,10 +299,11 @@ public final class YouTubeMusic: Sendable {
     }
 
     /// The next page of a playlist's tracks.
-    public func playlistMore(_ continuation: String) async throws -> (songs: [Song], continuation: String?) {
+    public func playlistMore(_ continuation: String) async throws -> (songs: [Song], setVideoIds: [String?], continuation: String?) {
         let root = try await api.music("browse", ["continuation": continuation])
         let next = Pages.playlistContinuation(root)
-        return (Pages.playlistSongs(root), next == continuation ? nil : next)
+        let rows = Pages.playlistRows(root)
+        return (rows.map(\.song), rows.map(\.setVideoId), next == continuation ? nil : next)
     }
 
     /// Every track of a playlist, following continuations.

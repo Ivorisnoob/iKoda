@@ -311,26 +311,34 @@ struct MacLibraryGrid: View {
                 if library.playlists.isEmpty && library.userPlaylists.isEmpty {
                     empty("No Playlists", "music.note.list", "Make one with New Playlist in the sidebar, or add playlists with the + button on their pages.")
                 } else {
-                    if !library.userPlaylists.isEmpty {
+                    if !library.userPlaylists.isEmpty || !library.accountPlaylists.isEmpty {
                         MacSectionTitle(title: "Your Playlists")
                             .padding(.horizontal, MacMetrics.gutter)
-                        MacGrid(items: sortedUserPlaylists) { playlist, side in
-                            NavigationLink(value: Route.userPlaylist(playlist.id)) {
-                                MacCoverCard(title: playlist.name,
-                                             subtitle: playlist.songs.count == 1 ? "1 song" : "\(playlist.songs.count) songs",
-                                             width: side,
-                                             onPlay: playlist.songs.isEmpty ? nil : { player.play(playlist.songs) }) {
-                                    PlaylistCover(playlist: playlist, size: side, cornerRadius: 10)
+                        if !library.userPlaylists.isEmpty {
+                            MacGrid(items: sortedUserPlaylists) { playlist, side in
+                                NavigationLink(value: Route.userPlaylist(playlist.id)) {
+                                    MacCoverCard(title: playlist.name,
+                                                 subtitle: playlist.songs.count == 1 ? "1 song" : "\(playlist.songs.count) songs",
+                                                 width: side,
+                                                 onPlay: playlist.songs.isEmpty ? nil : { player.play(playlist.songs) }) {
+                                        PlaylistCover(playlist: playlist, size: side, cornerRadius: 10)
+                                    }
                                 }
+                                .buttonStyle(.plain)
                             }
-                            .buttonStyle(.plain)
+                        }
+                        // The account's own playlists on YouTube Music are the listener's too.
+                        if !library.accountPlaylists.isEmpty {
+                            MacGrid(items: sorted(library.accountPlaylists)) { playlist, side in
+                                MacItemCard(item: .playlist(playlist), width: side)
+                            }
                         }
                     }
-                    if !library.playlists.isEmpty {
+                    if !library.savedPlaylists.isEmpty {
                         MacSectionTitle(title: "Saved Playlists")
                             .padding(.horizontal, MacMetrics.gutter)
-                            .padding(.top, library.userPlaylists.isEmpty ? 0 : 12)
-                        MacGrid(items: sortedPlaylists) { playlist, side in MacItemCard(item: .playlist(playlist), width: side) }
+                            .padding(.top, library.userPlaylists.isEmpty && library.accountPlaylists.isEmpty ? 0 : 12)
+                        MacGrid(items: sorted(library.savedPlaylists)) { playlist, side in MacItemCard(item: .playlist(playlist), width: side) }
                     }
                 }
             case .artists:
@@ -360,10 +368,10 @@ struct MacLibraryGrid: View {
         }
     }
 
-    private var sortedPlaylists: [PlaylistSummary] {
+    private func sorted(_ playlists: [PlaylistSummary]) -> [PlaylistSummary] {
         switch sort {
-        case .recent: library.playlists
-        case .title, .artist: library.playlists.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+        case .recent: playlists
+        case .title, .artist: playlists.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
         }
     }
 

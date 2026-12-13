@@ -9,9 +9,21 @@ struct PlaylistView: View {
     @Environment(Library.self) private var library
     @State private var state: LoadState<PlaylistPage> = .loading
     @State private var songs: [Song] = []
+    /// Each row's own id in the playlist, beside `songs`, for editing the account's own.
+    @State private var setVideoIds: [String?] = []
     @State private var continuation: String?
     @State private var loadingMore = false
     @State private var palette = PaletteModel()
+    @State private var editing = false
+    @State private var confirmsDelete = false
+    @Environment(\.dismiss) private var dismiss
+
+    /// One of the signed-in account's own playlists, which it can rename, reorder and delete.
+    /// The page says so (signed out it never does); the cached page may be another profile's,
+    /// so the active one has to be signed in too.
+    private var canEdit: Bool {
+        state.value?.isEditable == true && app.roster.active.isSignedIn
+    }
 
     var body: some View {
         if Platform.isMac { macBody } else { phoneBody }
@@ -41,7 +53,8 @@ struct PlaylistView: View {
                 let rows = state.value == nil ? page.songs : songs
                 VStack(spacing: 12) {
                     MacTrackList(songs: rows, play: { player.play(songs, startAt: $0) },
-                                 onRowAppear: { index in if index >= songs.count - 10 { Task { await loadMore() } } })
+                                 onRowAppear: { index in if index >= songs.count - 10 { Task { await loadMore() } } },
+                                 rowMenu: ownerRowMenu)
                     if loadingMore { ProgressView().controlSize(.small) }
                 }
             }
@@ -50,14 +63,18 @@ struct PlaylistView: View {
         .navigationTitle(title)
         .task { await palette.load(summary.artwork) }
         .task { if state.value == nil { await load() } }
+        .modifier(ownerEditing(title: title))
     }
 
     @ViewBuilder
     private var macActions: some View {
-        LibraryToggleButton(isSaved: library.isSaved(playlist: summary.id)) {
-            library.toggleSave(state.value?.playlist ?? summary)
+        // The account's own playlist is in the library because it's theirs, not saved there.
+        if !canEdit {
+            LibraryToggleButton(isSaved: library.isSaved(playlist: summary.id)) {
+                library.toggleSave(state.value?.playlist ?? summary)
+            }
+            .buttonStyle(MacIconButtonStyle())
         }
-        .buttonStyle(MacIconButtonStyle())
         if !songs.isEmpty {
             DownloadButton(songs: songs, allSongs: allSongs)
                 .buttonStyle(MacIconButtonStyle())
@@ -74,6 +91,59 @@ struct PlaylistView: View {
                 Label("Share", systemImage: "square.and.arrow.up")
             }
             SendToDeviceMenu(item: CloudSendItem(playlist: state.value?.playlist ?? summary))
+            ownerItems
+        }
+    }
+
+    /// Edit and Delete, for the account's own playlist.
+    @ViewBuilder
+    private var ownerItems: some View {
+        if canEdit {
+            Divider()
+            Button("Edit Playlist…", systemImage: "pencil") {
+                // The editor works on every row, so the pages not scrolled to yet come first.
+                Task {
+                    _ = await allSongs()
+                    editing = true
+                }
+            }
+            Button("Delete Playlist…", systemImage: "trash", role: .destructive) { confirmsDelete = true }
+        }
+    }
+
+    /// Each row's menu on the Mac, for the account's own playlist.
+    private var ownerRowMenu: ((Int) -> AnyView)? {
+        guard canEdit else { return nil }
+        return { AnyView(removeButton(at: $0)) }
+    }
+
+    /// Remove from Playlist for one row, by its own id so only that occurrence goes.
+    private func removeButton(at index: Int) -> some View {
+        Button("Remove from Playlist", systemImage: "minus.circle") {
+            guard index < songs.count, index < setVideoIds.count, let setVideoId = setVideoIds[index] else { return }
+            let row = PlaylistRow(videoId: songs[index].id, setVideoId: setVideoId)
+            let rows = zip(songs, setVideoIds).compactMap { song, id in id.map { PlaylistRow(videoId: song.id, setVideoId: $0) } }
+            Task {
+                if await app.editAccountPlaylist(summary.id, title: nil, description: nil, from: rows, to: rows.filter { $0 != row }) {
+                    await load()
+                }
+            }
+        }
+        .disabled(index >= setVideoIds.count || setVideoIds[index] == nil)
+    }
+
+    /// The editor sheet and the delete confirmation, on both platforms' pages.
+    private func ownerEditing(title: String) -> some ViewModifier {
+        OwnerEditing(editing: $editing, confirmsDelete: $confirmsDelete, title: title) {
+            AccountPlaylistEditor(playlistId: summary.id, title: title, description: state.value?.description ?? "",
+                                  songs: songs, setVideoIds: setVideoIds) {
+                Task { await load() }
+            }
+            .appEnvironment(app)
+        } delete: {
+            Task {
+                if await app.deleteAccountPlaylist(summary.id) { dismiss() }
+            }
         }
     }
 
@@ -121,9 +191,11 @@ struct PlaylistView: View {
         .revealsTitle(state.value?.playlist.title ?? summary.title, after: 320)
         #if os(iOS)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                LibraryToggleButton(isSaved: library.isSaved(playlist: summary.id)) {
-                    library.toggleSave(state.value?.playlist ?? summary)
+            if !canEdit {
+                ToolbarItem(placement: .topBarTrailing) {
+                    LibraryToggleButton(isSaved: library.isSaved(playlist: summary.id)) {
+                        library.toggleSave(state.value?.playlist ?? summary)
+                    }
                 }
             }
             if !songs.isEmpty {
@@ -144,12 +216,14 @@ struct PlaylistView: View {
                         Label("Share", systemImage: "square.and.arrow.up")
                     }
                     SendToDeviceMenu(item: CloudSendItem(playlist: state.value?.playlist ?? summary))
+                    ownerItems
                 }
             }
         }
         #endif
         .task { await palette.load(summary.artwork) }
         .task { if state.value == nil { await load() } }
+        .modifier(ownerEditing(title: state.value?.playlist.title ?? summary.title))
     }
 
     private func play(shuffled: Bool) {
@@ -162,8 +236,11 @@ struct PlaylistView: View {
         do {
             let page = try await app.music.playlist(summary.id)
             songs = page.songs
+            setVideoIds = page.setVideoIds
             continuation = page.continuation
             state = .loaded(page)
+            // A signed-in page says whose the playlist is, which the library's list can't.
+            if app.roster.active.isSignedIn { library.setOwned(playlist: summary.id, page.isEditable) }
             if summary.artwork == nil { await palette.load(page.playlist.artwork) }
         } catch {
             state = .failed(error.friendlyMessage)
@@ -191,6 +268,26 @@ struct PlaylistView: View {
         defer { loadingMore = false }
         guard let page = try? await app.music.playlistMore(token) else { return }
         songs += page.songs
+        setVideoIds += page.setVideoIds
         continuation = page.continuation
+    }
+}
+
+/// The account playlist's editor sheet and its delete confirmation.
+private struct OwnerEditing<Editor: View>: ViewModifier {
+    @Binding var editing: Bool
+    @Binding var confirmsDelete: Bool
+    let title: String
+    @ViewBuilder let editor: () -> Editor
+    let delete: () -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .sheet(isPresented: $editing, content: editor)
+            .confirmationDialog("Delete “\(title)”?", isPresented: $confirmsDelete, titleVisibility: .visible) {
+                Button("Delete Playlist", role: .destructive, action: delete)
+            } message: {
+                Text("It's deleted from your YouTube Music account too, on every device.")
+            }
     }
 }

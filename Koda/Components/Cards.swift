@@ -146,8 +146,11 @@ struct CollectionMenuItems: View {
             }
             Section {
                 let saved = library.isSaved(playlist: playlist.id)
-                Button(saved ? "Remove from Library" : "Add to Library", systemImage: saved ? "minus.circle" : "plus") {
-                    library.toggleSave(playlist)
+                // The account's own playlist is deleted on its page, not taken out of the library.
+                if !library.isOwned(playlist: playlist.id) {
+                    Button(saved ? "Remove from Library" : "Add to Library", systemImage: saved ? "minus.circle" : "plus") {
+                        library.toggleSave(playlist)
+                    }
                 }
                 PinMenuItem(pin: .playlist(playlist))
                 ShareLink(item: URL(string: "https://music.youtube.com/playlist?list=\(playlist.id)")!) {

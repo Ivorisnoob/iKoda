@@ -7,6 +7,8 @@ enum MacSection: Hashable {
     case recent, history, liked, albums, playlists, artists, downloads, offline, stats
     case lastFM
     case userPlaylist(UUID)
+    /// One of the YouTube Music account's own playlists, listed with Koda's own.
+    case accountPlaylist(PlaylistSummary)
     /// An album, playlist or artist pinned to the top of the sidebar.
     case pinned(Pin)
     /// YouTube: the Home feed, the subscriptions feed, and search results.
@@ -215,7 +217,12 @@ struct MacRootView: View {
             closeNowPlaying()
             paths = [:]
             if case .userPlaylist = section { section = .home }
+            if case .accountPlaylist = section { section = .home }
             if case .pinned = section { section = .home }
+        }
+        // An account playlist deleted (here or on another device) leaves its row behind.
+        .onChange(of: library.accountPlaylists.map(\.id)) { _, ids in
+            if case .accountPlaylist(let playlist) = section, !ids.contains(playlist.id) { section = .playlists }
         }
         .sheet(isPresented: Binding(get: { model.isAddingProfile }, set: { model.isAddingProfile = $0 })) {
             AddProfileView().appEnvironment(model)
@@ -472,6 +479,10 @@ struct MacRootView: View {
                         Button("Delete Playlist…", systemImage: "trash", role: .destructive) { deleting = playlist }
                     }
             }
+            ForEach(library.accountPlaylists) { playlist in
+                sidebarRow(playlist.title, "music.note.list", .accountPlaylist(playlist))
+                    .contextMenu { CollectionMenuItems(item: .playlist(playlist)) }
+            }
             sidebarAction("New Playlist", "plus", dimmed: true) {
                 draftName = ""
                 namingPlaylist = true
@@ -624,6 +635,7 @@ struct MacRootView: View {
         case .history: HistoryView()
         case .lastFM: MacLastFMView()
         case .userPlaylist(let id): UserPlaylistView(id: id).id(id)
+        case .accountPlaylist(let playlist): PlaylistView(summary: playlist).id(playlist.id)
         case .pinned(.album(let album)): AlbumView(summary: album).id(album.id)
         case .pinned(.playlist(let playlist)): PlaylistView(summary: playlist).id(playlist.id)
         case .pinned(.artist(let artist)): ArtistView(summary: artist).id(artist.id)

@@ -1,51 +1,13 @@
-name: Probe Spotify links
-
-# Temporary: records what Spotify's public pages, Odesli, MusicBrainz and YouTube Music answer
-# for shared Spotify links, for Share to Koda's parsers and test fixtures. Removed before the
-# pull request is opened.
+name: Spotify core check (temporary)
 on:
   push:
     branches: [claude/project-thread-9qmwop]
-    paths: [.github/workflows/probe-spotify.yml]
-
 jobs:
-  probe:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+  core:
+    runs-on: xcode-27
+    timeout-minutes: 30
     steps:
-      - name: Probe
-        shell: python3 {0}
-        run: |
-          import json, os, re, time, urllib.request, urllib.parse
-          os.makedirs("out", exist_ok=True)
-          UA = "Koda/1.0 ( https://github.com/Ivorisnoob/iKoda )"
-          SAFARI = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"
-          def get(url, headers=None, data=None, method=None):
-              h = {"User-Agent": UA, "Accept": "application/json"}
-              h.update(headers or {})
-              req = urllib.request.Request(url, data=data, headers=h, method=method)
-              try:
-                  with urllib.request.urlopen(req, timeout=20) as r:
-                      return r.status, r.read().decode("utf-8", "replace"), r.geturl()
-              except urllib.error.HTTPError as e:
-                  return e.code, e.read().decode("utf-8", "replace"), url
-              except Exception as e:
-                  return 0, repr(e), url
-          def save(name, body):
-              with open("out/" + name, "w") as f: f.write(body)
-          def q(s): return urllib.parse.quote(s, safe="")
-          def nextdata(html):
-              m = re.search(r'<script id="__NEXT_DATA__" type="application/json">(.*?)</script>', html, re.S)
-              return json.loads(m.group(1)) if m else None
-
-          for lst in ["OLAK5uy_maaVAsTyTB6c-EPSUeUskM-PwCMt5EqKA"]:
-              body = json.dumps({"context": {"client": {"clientName": "WEB_REMIX", "clientVersion": "1.20260901.12.00", "hl": "en", "gl": "US"}}, "browseId": "VL" + lst}).encode()
-              s, b, _ = get("https://music.youtube.com/youtubei/v1/browse?prettyPrint=false", {"Content-Type": "application/json", "Origin": "https://music.youtube.com", "User-Agent": SAFARI}, body, "POST")
-              save(f"ytm-browse-{lst}.json", b)
-              print("olak", s, len(b), sorted(set(re.findall(r'MPREb_[A-Za-z0-9_-]+', b)))[:8], re.findall(r'"urlCanonical":"[^"]*"', b)[:2])
-              for m in re.finditer(r'MPREb_[A-Za-z0-9_-]+', b):
-                  print("ctx", b[max(0, m.start()-400):m.start()+40].replace("\n", " "))
-                  break
-
-      - name: Print the answers
-        run: tar -cJf - out | base64 -w 2000 | sed 's/^/B64:/'
+      - uses: actions/checkout@v7
+      - name: Test KodaCore
+        working-directory: KodaCore
+        run: swift test 2>&1 | tail -n 120

@@ -38,45 +38,14 @@ jobs:
               m = re.search(r'<script id="__NEXT_DATA__" type="application/json">(.*?)</script>', html, re.S)
               return json.loads(m.group(1)) if m else None
 
-          tracks = {
-              "cruel-summer": ("1BxfuPKGuaTgP7aM0Bbdwr", "Cruel Summer Taylor Swift"),
-              "despacito": ("6habFhsOp2NvshLv26DqMb", "Despacito Luis Fonsi"),
-              "yoru": ("6MCjmGYlw6mQVWRFVgBRvB", "夜に駆ける YOASOBI"),
-              "kesariya": ("4UMIv5jd9gK98a39BQRD9X", "Kesariya Pritam"),
-              "never-gonna": ("4uLU6hMCjMI75M1A2tKUQC", "Never Gonna Give You Up Rick Astley"),
-          }
-          def mb(url, name):
-              for attempt in range(8):
-                  s, b, _ = get(url)
-                  time.sleep(2 + attempt * 2)
-                  if s != 503: break
-              save(name, b); print("mb", name, s, b[:1500])
-              return s, b
-          def ytm(query, params, name):
-              payload = {"context": {"client": {"clientName": "WEB_REMIX", "clientVersion": "1.20260901.12.00", "hl": "en", "gl": "US"}}, "query": query, "params": params}
-              s, b, _ = get("https://music.youtube.com/youtubei/v1/search?prettyPrint=false", {"Content-Type": "application/json", "Origin": "https://music.youtube.com", "User-Agent": SAFARI}, json.dumps(payload).encode(), "POST")
-              save(name, b)
-              runs = re.findall(r'"musicResponsiveListItemFlexColumnRenderer":\{"text":\{"runs":\[\{"text":"([^"]*)"', b)
-              print("ytm", name, s, len(b), runs[:10])
-          for key, (tid, query) in tracks.items():
-              ytm(query, "EgWKAQIIAWoSEAUQCRADEAoQBBAQEBUQDhAR", f"ytm-songs-{key}.json")
-          for key, query in [("lover", "Lover Taylor Swift"), ("vida", "VIDA Luis Fonsi"), ("the-book", "THE BOOK YOASOBI")]:
-              ytm(query, "EgWKAQIYAWoSEAUQCRADEAoQBBAQEBUQDhAR", f"ytm-albums-{key}.json")
-          for key, (tid, query) in tracks.items():
-              s, b = mb(f"https://musicbrainz.org/ws/2/url?resource={q('https://open.spotify.com/track/' + tid)}&inc=recording-rels&fmt=json", f"musicbrainz-url-{key}.json")
-              try:
-                  rels = json.loads(b).get("relations", [])
-                  for rel in rels[:2]:
-                      rid = rel["recording"]["id"]
-                      mb(f"https://musicbrainz.org/ws/2/recording/{rid}?inc=url-rels+isrcs+artist-credits&fmt=json", f"musicbrainz-recording-{key}-{rid}.json")
-              except Exception as e: print("mb parse", e)
-          for key, aid in [("lover", "1NAmidJlEaVgA3MpcPFYGq"), ("vida", "5C0YLr4OoRGFDaqdMQmkeH")]:
-              s, b = mb(f"https://musicbrainz.org/ws/2/url?resource={q('https://open.spotify.com/album/' + aid)}&inc=release-rels&fmt=json", f"musicbrainz-url-album-{key}.json")
-              try:
-                  for rel in json.loads(b).get("relations", [])[:1]:
-                      rid = rel["release"]["id"]
-                      mb(f"https://musicbrainz.org/ws/2/release/{rid}?inc=url-rels&fmt=json", f"musicbrainz-release-{key}.json")
-              except Exception as e: print("mb parse", e)
+          for lst in ["OLAK5uy_maaVAsTyTB6c-EPSUeUskM-PwCMt5EqKA"]:
+              body = json.dumps({"context": {"client": {"clientName": "WEB_REMIX", "clientVersion": "1.20260901.12.00", "hl": "en", "gl": "US"}}, "browseId": "VL" + lst}).encode()
+              s, b, _ = get("https://music.youtube.com/youtubei/v1/browse?prettyPrint=false", {"Content-Type": "application/json", "Origin": "https://music.youtube.com", "User-Agent": SAFARI}, body, "POST")
+              save(f"ytm-browse-{lst}.json", b)
+              print("olak", s, len(b), sorted(set(re.findall(r'MPREb_[A-Za-z0-9_-]+', b)))[:8], re.findall(r'"urlCanonical":"[^"]*"', b)[:2])
+              for m in re.finditer(r'MPREb_[A-Za-z0-9_-]+', b):
+                  print("ctx", b[max(0, m.start()-400):m.start()+40].replace("\n", " "))
+                  break
 
       - name: Print the answers
         run: tar -cJf - out | base64 -w 2000 | sed 's/^/B64:/'

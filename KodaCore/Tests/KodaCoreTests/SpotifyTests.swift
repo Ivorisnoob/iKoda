@@ -82,6 +82,10 @@ import Testing
         #expect(SpotifyCollection.embedTrackLimit == 100)
         #expect(full.mayBeCut)
         #expect(!SpotifyCollection(link: full.link, name: full.name, byline: nil, artwork: nil, tracks: Array(full.tracks.dropLast())).mayBeCut)
+        // Read whole from Spotify's API, it is no longer cut however long it is.
+        var whole = full
+        whole.isWhole = true
+        #expect(!whole.mayBeCut)
 
         let hits = try #require(SpotifyPages.collection(try spotify("embed", "playlist-top-hits"), link: .playlist(id: "37i9dQZF1DXcBWIGoYBM5M")))
         #expect(hits.name == "Today’s Top Hits")
@@ -165,5 +169,61 @@ import Testing
         // Piano covers of the album by others, and no artist at all, aren't it.
         #expect(SpotifyPages.bestAlbum(albums, named: "Lover", by: "Lily Lewis") == nil)
         #expect(SpotifyPages.bestAlbum(albums, named: "Lover", by: nil) == nil)
+    }
+
+    // MARK: Spotify's API (a build given a key)
+
+    @Test func credentialsNeedBothHalvesFilledIn() {
+        #expect(SpotifyCredentials(clientID: "abc", clientSecret: "def") != nil)
+        #expect(SpotifyCredentials(clientID: " abc\n", clientSecret: "def")?.clientID == "abc")
+        // A build with no secrets set gets empty values, or the setting's own name if left unresolved.
+        #expect(SpotifyCredentials(clientID: "", clientSecret: "") == nil)
+        #expect(SpotifyCredentials(clientID: "abc", clientSecret: "  ") == nil)
+        #expect(SpotifyCredentials(clientID: nil, clientSecret: "def") == nil)
+        #expect(SpotifyCredentials(clientID: "$(KODA_SPOTIFY_CLIENT_ID)", clientSecret: "def") == nil)
+    }
+
+    @Test func asksForTheAppsTokenAndEveryPageOfAPlaylist() throws {
+        let request = SpotifyAPI.tokenRequest(try #require(SpotifyCredentials(clientID: "id", clientSecret: "secret")))
+        #expect(request.httpMethod == "POST")
+        #expect(request.url?.absoluteString == "https://accounts.spotify.com/api/token")
+        #expect(request.value(forHTTPHeaderField: "Authorization") == "Basic " + Data("id:secret".utf8).base64EncodedString())
+        #expect(request.httpBody == Data("grant_type=client_credentials".utf8))
+
+        let token = try #require(SpotifyAPIPages.token(try fixture("spotify-api-playlist-items")["token"]))
+        #expect(token.token == "BQDexampleAccessToken")
+        #expect(token.lifetime == 3600)
+        #expect(SpotifyAPIPages.token(JSON(["error": "invalid_client"])) == nil)
+
+        let url = SpotifyAPI.playlistURL(id: "3cEYpjA9oz9GiPac4AsH4n", path: "items", market: "IN")
+        let components = try #require(URLComponents(url: url, resolvingAgainstBaseURL: false))
+        #expect(components.host == "api.spotify.com")
+        #expect(components.path == "/v1/playlists/3cEYpjA9oz9GiPac4AsH4n/items")
+        #expect(components.queryItems?.first { $0.name == "limit" }?.value == "100")
+        #expect(components.queryItems?.first { $0.name == "market" }?.value == "IN")
+
+        #expect(SpotifyAPI.market("in") == "IN")
+        #expect(SpotifyAPI.market("001") == "US")
+        #expect(SpotifyAPI.market(nil) == "US")
+    }
+
+    @Test func readsAPlaylistPageSkippingWhatIsntASong() throws {
+        let pages = try fixture("spotify-api-playlist-items")
+        let first = SpotifyAPIPages.playlistPage(pages["firstPage"])
+        // A local file, a podcast episode and a song taken down (a null item) are left out.
+        #expect(first.tracks.map(\.title) == ["Cruel Summer", "Tyler Herro"])
+        #expect(first.tracks[0].id == "1BxfuPKGuaTgP7aM0Bbdwr")
+        #expect(first.tracks[0].artists == ["Taylor Swift"])
+        #expect(first.tracks[0].duration == 178.426)
+        // The older shape names the song `track`, and an artist's own comma stays in the name.
+        #expect(first.tracks[1].artists == ["Jack Harlow", "Tyler, The Creator"])
+        #expect(first.next?.absoluteString == "https://api.spotify.com/v1/playlists/3cEYpjA9oz9GiPac4AsH4n/items?offset=100&limit=100&market=IN")
+
+        let last = SpotifyAPIPages.playlistPage(pages["lastPage"])
+        #expect(last.tracks.map(\.title) == ["Kesariya"])
+        #expect(last.next == nil)
+
+        // A next page anywhere but Spotify's API isn't followed.
+        #expect(SpotifyAPIPages.playlistPage(pages["foreignNext"]).next == nil)
     }
 }

@@ -1,0 +1,89 @@
+{
+  "_note": "Reconstructed from Spotify's Web API reference (GET /v1/playlists/{id}/items and the client-credentials token answer, December 2026), trimmed; not a captured answer. Replace with a real one once a key is set.",
+  "token": {
+    "access_token": "BQDexampleAccessToken",
+    "token_type": "Bearer",
+    "expires_in": 3600
+  },
+  "firstPage": {
+    "href": "https://api.spotify.com/v1/playlists/3cEYpjA9oz9GiPac4AsH4n/items?offset=0&limit=100&market=IN",
+    "limit": 100,
+    "offset": 0,
+    "total": 205,
+    "previous": null,
+    "next": "https://api.spotify.com/v1/playlists/3cEYpjA9oz9GiPac4AsH4n/items?offset=100&limit=100&market=IN",
+    "items": [
+      {
+        "added_at": "2026-03-02T10:15:00Z",
+        "is_local": false,
+        "item": {
+          "type": "track",
+          "id": "1BxfuPKGuaTgP7aM0Bbdwr",
+          "name": "Cruel Summer",
+          "duration_ms": 178426,
+          "is_local": false,
+          "artists": [{ "type": "artist", "id": "06HL4z0CvFAxyc27GXpf02", "name": "Taylor Swift" }],
+          "album": { "name": "Lover", "album_type": "album" }
+        }
+      },
+      {
+        "added_at": "2026-03-02T10:16:00Z",
+        "is_local": false,
+        "track": {
+          "type": "track",
+          "id": "4oa0bGtyZwS9OM3Qb7AM9u",
+          "name": "Tyler Herro",
+          "duration_ms": 156000,
+          "is_local": false,
+          "artists": [{ "name": "Jack Harlow" }, { "name": "Tyler, The Creator" }]
+        }
+      },
+      {
+        "added_at": "2026-03-03T09:00:00Z",
+        "is_local": true,
+        "item": {
+          "type": "track",
+          "id": null,
+          "name": "Voice memo",
+          "duration_ms": 61000,
+          "is_local": true,
+          "artists": [{ "name": "" }]
+        }
+      },
+      {
+        "added_at": "2026-03-04T09:00:00Z",
+        "is_local": false,
+        "item": {
+          "type": "episode",
+          "id": "512ojhOuo1ktJprKbVcKyQ",
+          "name": "An episode",
+          "duration_ms": 3600000
+        }
+      },
+      { "added_at": "2026-03-05T09:00:00Z", "is_local": false, "item": null }
+    ]
+  },
+  "lastPage": {
+    "limit": 100,
+    "offset": 200,
+    "total": 205,
+    "next": null,
+    "items": [
+      {
+        "is_local": false,
+        "item": {
+          "type": "track",
+          "id": "2ZR8m0TD8YuPRHNUZEWv0q",
+          "name": "Kesariya",
+          "duration_ms": 268000,
+          "is_local": false,
+          "artists": [{ "name": "Pritam" }, { "name": "Arijit Singh" }, { "name": "Amitabh Bhattacharya" }]
+        }
+      }
+    ]
+  },
+  "foreignNext": {
+    "next": "https://example.com/v1/playlists/x/items?offset=100",
+    "items": []
+  }
+}

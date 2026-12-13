@@ -119,6 +119,8 @@ public struct SpotifyCollection: Hashable, Sendable {
     public var byline: String?
     public var artwork: Artwork?
     public var tracks: [SpotifyTrack]
+    /// Every song, read from Spotify's API, rather than as many as the embed page shows.
+    public var isWhole = false
 
     /// The embed page lists no more than this many songs of a playlist and has no next page; the
     /// rest are only on Spotify's API, which needs a key. [verified December 2026: 100, as Koda for
@@ -127,7 +129,7 @@ public struct SpotifyCollection: Hashable, Sendable {
 
     /// A playlist this long may have more songs than the page shows.
     public var mayBeCut: Bool {
-        if case .playlist = link { return tracks.count >= Self.embedTrackLimit }
+        if case .playlist = link, !isWhole { return tracks.count >= Self.embedTrackLimit }
         return false
     }
 }

@@ -75,6 +75,14 @@ import Testing
         #expect(lover.artwork != nil)
         #expect(!lover.mayBeCut)
 
+        // A playlist the page cut shows exactly its limit; one a song shorter was shown whole.
+        let song = SpotifyTrack(id: nil, title: "Song", artists: ["Artist"], duration: 180)
+        let full = SpotifyCollection(link: .playlist(id: "37i9dQZF1DXcBWIGoYBM5M"), name: "Long", byline: nil, artwork: nil,
+                                     tracks: Array(repeating: song, count: SpotifyCollection.embedTrackLimit))
+        #expect(SpotifyCollection.embedTrackLimit == 100)
+        #expect(full.mayBeCut)
+        #expect(!SpotifyCollection(link: full.link, name: full.name, byline: nil, artwork: nil, tracks: Array(full.tracks.dropLast())).mayBeCut)
+
         let hits = try #require(SpotifyPages.collection(try spotify("embed", "playlist-top-hits"), link: .playlist(id: "37i9dQZF1DXcBWIGoYBM5M")))
         #expect(hits.name == "Today’s Top Hits")
         #expect(hits.byline == "Spotify")

@@ -16,8 +16,8 @@ public struct SpotifyCredentials: Sendable, Equatable {
             return value
         }
         guard let id = usable(clientID), let secret = usable(clientSecret) else { return nil }
-        clientID = id
-        clientSecret = secret
+        self.clientID = id
+        self.clientSecret = secret
     }
 }
 

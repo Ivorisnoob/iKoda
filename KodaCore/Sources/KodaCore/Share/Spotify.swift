@@ -120,8 +120,10 @@ public struct SpotifyCollection: Hashable, Sendable {
     public var artwork: Artwork?
     public var tracks: [SpotifyTrack]
 
-    /// The embed page lists no more than this many songs of a playlist. [verified December 2026: 50]
-    public static let embedTrackLimit = 50
+    /// The embed page lists no more than this many songs of a playlist and has no next page; the
+    /// rest are only on Spotify's API, which needs a key. [verified December 2026: 100, as Koda for
+    /// Android found in October]
+    public static let embedTrackLimit = 100
 
     /// A playlist this long may have more songs than the page shows.
     public var mayBeCut: Bool {

@@ -47,6 +47,9 @@ public final class Library {
     /// so Recently Added can put the two kinds in one order. What was saved before Koda kept
     /// these has none.
     public private(set) var savedDates: [String: Date] = [:]
+    /// Which of `playlists` the signed-in account owns, rather than keeps of someone else's:
+    /// these are the listener's own, to edit, and Library shows them beside the ones made here.
+    public private(set) var ownedPlaylists: Set<String> = []
     /// The newest play taken from a Koda for Android backup, so importing the same backup,
     /// or a later one that repeats its history, never counts a play twice.
     private var androidPlaysImportedThrough: Date?
@@ -559,6 +562,52 @@ public final class Library {
         return incoming.filter { !known.contains($0.id) } + list
     }
 
+    // MARK: The account's own playlists
+
+    /// Saved playlists the account owns, in the library's order.
+    public var accountPlaylists: [PlaylistSummary] { playlists.filter { ownedPlaylists.contains($0.id) } }
+    /// Saved playlists of other people's.
+    public var savedPlaylists: [PlaylistSummary] { playlists.filter { !ownedPlaylists.contains($0.id) } }
+
+    public func isOwned(playlist id: String) -> Bool { ownedPlaylists.contains(id) && isSaved(playlist: id) }
+
+    /// Every playlist the account owns, as YouTube listed them; only saved ones are kept.
+    public func setOwnedPlaylists(_ ids: Set<String>) {
+        let owned = ids.intersection(playlists.map(\.id))
+        guard owned != ownedPlaylists else { return }
+        ownedPlaylists = owned
+        save()
+    }
+
+    /// What one playlist's own page said about it.
+    public func setOwned(playlist id: String, _ owned: Bool) {
+        guard owned != ownedPlaylists.contains(id), !owned || isSaved(playlist: id) else { return }
+        if owned { ownedPlaylists.insert(id) } else { ownedPlaylists.remove(id) }
+        save()
+    }
+
+    /// A new name given on the account, so Library shows it before the next sync.
+    public func retitleAccountPlaylist(_ id: String, to title: String) {
+        guard let index = playlists.firstIndex(where: { $0.id == id }) else { return }
+        playlists[index].title = title
+        pins = pins.map { pin -> Pin in
+            guard case .playlist(var saved) = pin, saved.id == id else { return pin }
+            saved.title = title
+            return .playlist(saved)
+        }
+        save()
+    }
+
+    /// One the account deleted: gone from here without telling `onChange`, which would send a
+    /// removal from the library for a playlist that no longer exists.
+    public func removeAccountPlaylist(_ id: String) {
+        playlists.removeAll { $0.id == id }
+        ownedPlaylists.remove(id)
+        savedDates[Self.savedKey(playlist: id)] = nil
+        pins.removeAll { if case .playlist(let p) = $0 { return p.id == id }; return false }
+        save()
+    }
+
     // MARK: Playlists made here
 
     public func userPlaylist(_ id: UUID) -> UserPlaylist? { userPlaylists.first { $0.id == id } }
@@ -776,6 +825,7 @@ public final class Library {
         var androidPlaysImportedThrough: Date?
         var pins: [Pin] = []
         var savedDates: [String: Date] = [:]
+        var ownedPlaylists: Set<String> = []
 
         init() {}
 
@@ -800,6 +850,7 @@ public final class Library {
             // A pin of a kind a later version adds is dropped, not the whole file.
             pins = (try? c.decodeIfPresent([Lossy<Pin>].self, forKey: .pins))?.compactMap(\.value) ?? []
             savedDates = try c.decodeIfPresent([String: Date].self, forKey: .savedDates) ?? [:]
+            ownedPlaylists = try c.decodeIfPresent(Set<String>.self, forKey: .ownedPlaylists) ?? []
         }
     }
 
@@ -840,6 +891,7 @@ public final class Library {
         androidPlaysImportedThrough = snapshot.androidPlaysImportedThrough
         pins = snapshot.pins
         savedDates = snapshot.savedDates
+        ownedPlaylists = snapshot.ownedPlaylists
     }
 
     /// Write the library a moment later, off the main thread, and only its newest state: with
@@ -892,6 +944,7 @@ public final class Library {
         snapshot.androidPlaysImportedThrough = androidPlaysImportedThrough
         snapshot.pins = pins
         snapshot.savedDates = savedDates
+        snapshot.ownedPlaylists = ownedPlaylists
         return snapshot
     }
 

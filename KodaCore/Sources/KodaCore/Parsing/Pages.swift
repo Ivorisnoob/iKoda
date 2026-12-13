@@ -243,20 +243,32 @@ enum Pages {
         let title = header["title"].text
         guard !title.isEmpty else { return nil }
         let strapline = Rows.plainText(header["straplineTextOne"].runs)
-        let songs = playlistSongs(root)
+        let rows = playlistRows(root)
         return PlaylistPage(
             playlist: PlaylistSummary(id: id, title: title, subtitle: strapline.nonEmptyString, artwork: header["thumbnail"].bestThumbnail),
             author: strapline.nonEmptyString,
             detailLine: Rows.plainText(header["secondSubtitle"].runs).nonEmptyString,
             description: header.first("musicDescriptionShelfRenderer")["description"].text.nonEmptyString,
-            songs: songs,
-            continuation: playlistContinuation(root))
+            songs: rows.map(\.song),
+            continuation: playlistContinuation(root),
+            isEditable: root.first("musicEditablePlaylistDetailHeaderRenderer").exists,
+            setVideoIds: rows.map(\.setVideoId))
     }
 
     static func playlistSongs(_ root: JSON) -> [Song] {
+        playlistRows(root).map(\.song)
+    }
+
+    /// The tracks with each row's own id in the playlist, which a signed-in page of the
+    /// account's own playlist carries in `playlistItemData`.
+    static func playlistRows(_ root: JSON) -> [(song: Song, setVideoId: String?)] {
         let containers = root.objects("musicPlaylistShelfRenderer") + root.objects("appendContinuationItemsAction")
         return containers.flatMap { container in
-            (container["contents"].array + container["continuationItems"].array).compactMap { Rows.song(listRow: $0["musicResponsiveListItemRenderer"]) }
+            (container["contents"].array + container["continuationItems"].array).compactMap { entry -> (song: Song, setVideoId: String?)? in
+                let row = entry["musicResponsiveListItemRenderer"]
+                guard let song = Rows.song(listRow: row) else { return nil }
+                return (song, row["playlistItemData"]["playlistSetVideoId"].nonEmpty)
+            }
         }
     }
 

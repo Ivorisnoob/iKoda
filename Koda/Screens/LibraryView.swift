@@ -72,8 +72,9 @@ struct LibraryView: View {
                         grid("Recently Added", items: recentlyAdded)
                     }
                 } else {
-                    if !library.playlists.isEmpty {
-                        grid("Saved Playlists", items: sorted(library.playlists).map(MusicItem.playlist))
+                    let saved = library.savedPlaylists
+                    if !saved.isEmpty {
+                        grid("Saved Playlists", items: sorted(saved).map(MusicItem.playlist))
                     }
                     if !library.albums.isEmpty {
                         grid("Albums", items: sorted(library.albums).map(MusicItem.album))
@@ -142,6 +143,22 @@ struct LibraryView: View {
                         }
                         .buttonStyle(.plain)
                         .contextMenu { PinMenuItem(pin: .userPlaylist(playlist.id)) }
+                    }
+                    // The account's own playlists on YouTube Music are theirs as much as these.
+                    ForEach(sorted(library.accountPlaylists)) { playlist in
+                        let route = Route.playlist(playlist)
+                        NavigationLink(value: route) {
+                            VStack(alignment: .leading, spacing: 6) {
+                                ArtworkView(artwork: playlist.artwork, size: 140, cornerRadius: 10)
+                                    .zoomSource(route)
+                                Text(playlist.title).font(.scaled(.subheadline).weight(.medium)).lineLimit(1)
+                                Text("YouTube Music").font(.scaled(.footnote)).foregroundStyle(.secondary).lineLimit(1)
+                            }
+                            .frame(width: 140, alignment: .leading)
+                            .contentShape(.rect)
+                        }
+                        .buttonStyle(.plain)
+                        .contextMenu { CollectionMenuItems(item: .playlist(playlist)) } preview: { CollectionPreview(item: .playlist(playlist)) }
                     }
                 }
             }

@@ -293,6 +293,13 @@ public struct PlaylistPage: Sendable {
     public var description: String?
     public var songs: [Song]
     public var continuation: String?
+    /// Whether the signed-in account owns it: YouTube Music wraps the header of a playlist
+    /// the account can rename and delete in `musicEditablePlaylistDetailHeaderRenderer`.
+    /// Never true signed out.
+    public var isEditable: Bool = false
+    /// Each row's own id in the playlist (`playlistSetVideoId`), beside `songs`. Edits name
+    /// rows by it, since a song can be in a playlist twice; nil where YouTube gave none.
+    public var setVideoIds: [String?] = []
 }
 
 public struct SearchResults: Sendable {

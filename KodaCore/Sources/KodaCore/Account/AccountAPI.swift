@@ -130,6 +130,19 @@ extension YouTubeMusic {
         try await editPlaylist(String(playlistId.trimmingPrefix("VL")), actions: [action])
     }
 
+    /// Edit one of the account's own playlists: a new name or description, and its rows taken
+    /// from `original` to `edited` (some of them, in a new order). In batches of 50 actions, as
+    /// Koda for Android sends them, in order, since each move assumes the ones before it.
+    public func editPlaylist(playlistId: String, title: String? = nil, description: String? = nil,
+                             from original: [PlaylistRow] = [], to edited: [PlaylistRow] = []) async throws {
+        let id = String(playlistId.trimmingPrefix("VL"))
+        let actions = PlaylistEdit.details(title: title, description: description) + PlaylistEdit.rows(from: original, to: edited)
+        for start in stride(from: 0, to: actions.count, by: 50) {
+            if start > 0 { try await Task.sleep(for: .milliseconds(400)) }
+            try await editPlaylist(id, actions: Array(actions[start..<min(start + 50, actions.count)]))
+        }
+    }
+
     /// Delete one of the account's own playlists.
     public func deletePlaylist(playlistId: String) async throws {
         _ = try await api.music("playlist/delete", ["playlistId": String(playlistId.trimmingPrefix("VL"))], signing: .required)

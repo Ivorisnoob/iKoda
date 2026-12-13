@@ -229,7 +229,7 @@ struct MacRootView: View {
             path.wrappedValue.append(route)
         }
         .onOpenURL { url in
-            if !model.open(url) { model.linkError = "Koda can open links to YouTube and YouTube Music: songs, videos, albums, playlists, artists and channels." }
+            if !model.open(url) { model.linkError = "Koda can open links to YouTube and YouTube Music (songs, videos, albums, playlists, artists and channels) and Spotify (songs, albums and playlists)." }
         }
     }
 
@@ -244,6 +244,7 @@ struct MacRootView: View {
         .task(id: player.current?.artwork) { await model.nowPlayingPalette.load(player.current?.artwork) }
         .playlistPicker(whenOnTop: !showsNowPlaying)
         .songSharer(whenOnTop: !showsNowPlaying)
+        .spotifyImporter(whenOnTop: !showsNowPlaying)
         // Settings is a window of its own on the Mac; one, brought forward if it's already open.
         .onChange(of: model.isProfilePresented) { _, asked in
             guard asked else { return }
@@ -680,6 +681,11 @@ struct MacRootView: View {
         if let link = YouTubeLink(text: text) {
             search.query = ""
             model.openLink(link)
+            return
+        }
+        if let link = SpotifyLink(text: text) {
+            search.query = ""
+            model.openSpotify(link.url)
             return
         }
         guard !text.trimmingCharacters(in: .whitespaces).isEmpty else { return }

@@ -39,85 +39,44 @@ jobs:
               return json.loads(m.group(1)) if m else None
 
           tracks = {
-              "cruel-summer": "1BxfuPKGuaTgP7aM0Bbdwr",
-              "despacito": "6habFhsOp2NvshLv26DqMb",
-              "yoru": "6MCjmGYlw6mQVWRFVgBRvB",
-              "kesariya": "4UMIv5jd9gK98a39BQRD9X",
-              "never-gonna": "4uLU6hMCjMI75M1A2tKUQC",
+              "cruel-summer": ("1BxfuPKGuaTgP7aM0Bbdwr", "Cruel Summer Taylor Swift"),
+              "despacito": ("6habFhsOp2NvshLv26DqMb", "Despacito Luis Fonsi"),
+              "yoru": ("6MCjmGYlw6mQVWRFVgBRvB", "夜に駆ける YOASOBI"),
+              "kesariya": ("4UMIv5jd9gK98a39BQRD9X", "Kesariya Pritam"),
+              "never-gonna": ("4uLU6hMCjMI75M1A2tKUQC", "Never Gonna Give You Up Rick Astley"),
           }
-          albums = {}
-          for key, tid in tracks.items():
-              s, b, _ = get(f"https://open.spotify.com/embed/track/{tid}", {"User-Agent": SAFARI, "Accept": "text/html", "Accept-Language": "en"})
-              nd = nextdata(b) if s == 200 else None
-              entity = nd and nd["props"]["pageProps"]["state"]["data"]["entity"]
-              save(f"embed-track-{key}.json", json.dumps(entity, ensure_ascii=False, indent=1) if entity else b[:2000])
-              print("embed track", key, s, json.dumps(entity, ensure_ascii=False)[:1500] if entity else b[:300])
-              s, b, _ = get(f"https://open.spotify.com/track/{tid}", {"User-Agent": SAFARI, "Accept": "text/html", "Accept-Language": "en"})
-              metas = re.findall(r'<meta[^>]+>', b)
-              save(f"page-track-{key}.html", "\n".join(metas))
-              print("page track", key, s, "\n".join(m for m in metas if "music:" in m or "og:" in m)[:1500])
-              for m in metas:
-                  a = re.search(r'open\.spotify\.com/album/([A-Za-z0-9]{22})', m)
-                  if a and "music:album" in m: albums[key] = a.group(1)
-              s, b, _ = get(f"https://open.spotify.com/oembed?url={q('https://open.spotify.com/track/' + tid)}")
-              save(f"oembed-track-{key}.json", b); print("oembed", key, s, b[:500])
-              s, b, _ = get(f"https://api.song.link/v1-alpha.1/links?songIfSingle=true&url={q('https://open.spotify.com/track/' + tid)}")
-              save(f"odesli-track-{key}.json", b)
-              try:
-                  o = json.loads(b); print("odesli track", key, s, json.dumps(o.get("linksByPlatform", {}).get("youtubeMusic")), json.dumps(o.get("linksByPlatform", {}).get("youtube")))
-              except Exception: print("odesli track", key, s, b[:300])
-              time.sleep(7)
-              for attempt in range(3):
-                  s, b, _ = get(f"https://musicbrainz.org/ws/2/url?resource={q('https://open.spotify.com/track/' + tid)}&inc=recording-rels&fmt=json")
-                  time.sleep(1.5)
+          def mb(url, name):
+              for attempt in range(8):
+                  s, b, _ = get(url)
+                  time.sleep(2 + attempt * 2)
                   if s != 503: break
-              save(f"musicbrainz-url-{key}.json", b); print("mb url", key, s, b[:800])
+              save(name, b); print("mb", name, s, b[:1500])
+              return s, b
+          def ytm(query, params, name):
+              payload = {"context": {"client": {"clientName": "WEB_REMIX", "clientVersion": "1.20260901.12.00", "hl": "en", "gl": "US"}}, "query": query, "params": params}
+              s, b, _ = get("https://music.youtube.com/youtubei/v1/search?prettyPrint=false", {"Content-Type": "application/json", "Origin": "https://music.youtube.com", "User-Agent": SAFARI}, json.dumps(payload).encode(), "POST")
+              save(name, b)
+              runs = re.findall(r'"musicResponsiveListItemFlexColumnRenderer":\{"text":\{"runs":\[\{"text":"([^"]*)"', b)
+              print("ytm", name, s, len(b), runs[:10])
+          for key, (tid, query) in tracks.items():
+              ytm(query, "EgWKAQIIAWoSEAUQCRADEAoQBBAQEBUQDhAR", f"ytm-songs-{key}.json")
+          for key, query in [("lover", "Lover Taylor Swift"), ("vida", "VIDA Luis Fonsi"), ("the-book", "THE BOOK YOASOBI")]:
+              ytm(query, "EgWKAQIYAWoSEAUQCRADEAoQBBAQEBUQDhAR", f"ytm-albums-{key}.json")
+          for key, (tid, query) in tracks.items():
+              s, b = mb(f"https://musicbrainz.org/ws/2/url?resource={q('https://open.spotify.com/track/' + tid)}&inc=recording-rels&fmt=json", f"musicbrainz-url-{key}.json")
               try:
                   rels = json.loads(b).get("relations", [])
                   for rel in rels[:2]:
                       rid = rel["recording"]["id"]
-                      s, b, _ = get(f"https://musicbrainz.org/ws/2/recording/{rid}?inc=url-rels+isrcs+artist-credits&fmt=json")
-                      time.sleep(1.5)
-                      save(f"musicbrainz-recording-{key}-{rid}.json", b); print("mb recording", key, s, b[:1500])
+                      mb(f"https://musicbrainz.org/ws/2/recording/{rid}?inc=url-rels+isrcs+artist-credits&fmt=json", f"musicbrainz-recording-{key}-{rid}.json")
               except Exception as e: print("mb parse", e)
-
-          print("albums", albums)
-          for key, aid in list(albums.items())[:3]:
-              s, b, _ = get(f"https://open.spotify.com/embed/album/{aid}", {"User-Agent": SAFARI, "Accept": "text/html", "Accept-Language": "en"})
-              nd = nextdata(b) if s == 200 else None
-              entity = nd and nd["props"]["pageProps"]["state"]["data"]["entity"]
-              save(f"embed-album-{key}.json", json.dumps(entity, ensure_ascii=False, indent=1) if entity else b[:2000])
-              print("embed album", key, s, json.dumps(entity, ensure_ascii=False)[:2500] if entity else b[:300])
-              s, b, _ = get(f"https://api.song.link/v1-alpha.1/links?url={q('https://open.spotify.com/album/' + aid)}")
-              save(f"odesli-album-{key}.json", b)
+          for key, aid in [("lover", "1NAmidJlEaVgA3MpcPFYGq"), ("vida", "5C0YLr4OoRGFDaqdMQmkeH")]:
+              s, b = mb(f"https://musicbrainz.org/ws/2/url?resource={q('https://open.spotify.com/album/' + aid)}&inc=release-rels&fmt=json", f"musicbrainz-url-album-{key}.json")
               try:
-                  o = json.loads(b); yt = o.get("linksByPlatform", {}).get("youtubeMusic"); print("odesli album", key, s, json.dumps(yt))
-                  if yt:
-                      lst = urllib.parse.parse_qs(urllib.parse.urlparse(yt["url"]).query).get("list", [""])[0]
-                      body = json.dumps({"context": {"client": {"clientName": "WEB_REMIX", "clientVersion": "1.20260901.12.00", "hl": "en", "gl": "US"}}, "browseId": "VL" + lst}).encode()
-                      s, b, _ = get("https://music.youtube.com/youtubei/v1/browse?prettyPrint=false", {"Content-Type": "application/json", "Origin": "https://music.youtube.com", "User-Agent": SAFARI}, body, "POST")
-                      save(f"ytm-browse-olak-{key}.json", b)
-                      print("ytm browse olak", key, s, len(b), re.findall(r'MPREb_[A-Za-z0-9_-]+', b)[:5], re.findall(r'"urlCanonical":"[^"]*"', b)[:2])
-              except Exception as e: print("odesli album", key, s, e, b[:300])
-              time.sleep(7)
-
-          for pid in ["37i9dQZF1DXcBWIGoYBM5M", "37i9dQZEVXbMDoHDwVN2tF"]:
-              s, b, _ = get(f"https://open.spotify.com/embed/playlist/{pid}", {"User-Agent": SAFARI, "Accept": "text/html", "Accept-Language": "en"})
-              nd = nextdata(b) if s == 200 else None
-              entity = nd and nd["props"]["pageProps"]["state"]["data"]["entity"]
-              save(f"embed-playlist-{pid}.json", json.dumps(entity, ensure_ascii=False, indent=1) if entity else b[:2000])
-              print("embed playlist", pid, s, json.dumps(entity, ensure_ascii=False)[:2500] if entity else b[:300])
-
-          # YouTube Music searched by ISRC, songs filter and none.
-          for isrc in ["USUG11901472", "USUM71607007", "JPP301900716", "GBARL9300135"]:
-              for name, params in [("songs", "EgWKAQIIAWoSEAUQCRADEAoQBBAQEBUQDhAR"), ("all", None)]:
-                  payload = {"context": {"client": {"clientName": "WEB_REMIX", "clientVersion": "1.20260901.12.00", "hl": "en", "gl": "US"}}, "query": isrc}
-                  if params: payload["params"] = params
-                  s, b, _ = get("https://music.youtube.com/youtubei/v1/search?prettyPrint=false", {"Content-Type": "application/json", "Origin": "https://music.youtube.com", "User-Agent": SAFARI}, json.dumps(payload).encode(), "POST")
-                  save(f"ytm-search-{isrc}-{name}.json", b)
-                  titles = re.findall(r'"videoId":"([A-Za-z0-9_-]{11})"', b)
-                  runs = re.findall(r'"musicResponsiveListItemFlexColumnRenderer":\{"text":\{"runs":\[\{"text":"([^"]*)"', b)
-                  print("ytm isrc", isrc, name, s, len(b), titles[:6], runs[:8])
+                  for rel in json.loads(b).get("relations", [])[:1]:
+                      rid = rel["release"]["id"]
+                      mb(f"https://musicbrainz.org/ws/2/release/{rid}?inc=url-rels&fmt=json", f"musicbrainz-release-{key}.json")
+              except Exception as e: print("mb parse", e)
 
       - name: Print the answers
         run: tar -cJf - out | base64 -w 2000 | sed 's/^/B64:/'

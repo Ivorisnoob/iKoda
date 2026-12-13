@@ -165,6 +165,11 @@ struct SearchView: View {
             app.openLink(link)
             return
         }
+        if let link = SpotifyLink(text: text) {
+            model.query = ""
+            app.openSpotify(link.url)
+            return
+        }
         // The library's matches are already showing as you type.
         guard model.scope == .catalog else { return }
         if app.settings.savesSearchHistory { library.recordSearch(text) }
@@ -173,9 +178,9 @@ struct SearchView: View {
 
     private var suggestionsList: some View {
         List {
-            if let link = YouTubeLink(text: model.query) {
+            if let title = YouTubeLink(text: model.query)?.openTitle ?? SpotifyLink(text: model.query)?.openTitle {
                 Button { submit(model.query) } label: {
-                    Label(link.openTitle, systemImage: "link")
+                    Label(title, systemImage: "link")
                         .font(.scaled(.body).weight(.semibold))
                         .foregroundStyle(Color.accentColor)
                 }
@@ -513,6 +518,17 @@ private struct TopResultCard: View {
         case .album(let a): a.cardSubtitle
         case .playlist(let p): ["Playlist", p.subtitle].compactMap { $0 }.joined(separator: " · ")
         case .song(let s): ["Song", s.artistLine].joined(separator: " · ")
+        }
+    }
+}
+
+extension SpotifyLink {
+    /// The row offered when a Spotify link is pasted into search.
+    var openTitle: String {
+        switch self {
+        case .track: "Find Spotify Song"
+        case .album: "Find Spotify Album"
+        case .playlist: "Find Spotify Playlist"
         }
     }
 }

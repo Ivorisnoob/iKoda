@@ -397,8 +397,8 @@ struct MacSearchSuggestions: View {
         let songs = Array(mine.songs.prefix(5))
         MacPage(spacing: 24) {
             VStack(alignment: .leading, spacing: 2) {
-                if let link = YouTubeLink(text: query) {
-                    row(link.openTitle, systemImage: "link", prominent: true) { submit(query) }
+                if let title = YouTubeLink(text: query)?.openTitle ?? SpotifyLink(text: query)?.openTitle {
+                    row(title, systemImage: "link", prominent: true) { submit(query) }
                 } else {
                     row("Search for “\(text)”", systemImage: "magnifyingglass", prominent: true) { submit(text) }
                 }

@@ -76,6 +76,10 @@ final class AppModel {
     let songLinks = SongLinkFinder(appVersion: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0")
     /// A shared link that could not be opened, shown as an alert.
     var linkError: String?
+    /// A Spotify link being found on YouTube Music (`SpotifyImportSheet`).
+    var spotifyTarget: SpotifyTarget?
+    /// Turns Spotify links into YouTube Music songs, albums and playlists.
+    let spotify: SpotifyResolver
     /// The sheet that adds a profile, asked for from a toolbar menu, the profile page or the Mac's sidebar.
     var isAddingProfile = false
     /// The pane the Mac's Settings window should show when it next opens or is already open.
@@ -131,6 +135,11 @@ final class AppModel {
         let song: Song
     }
 
+    struct SpotifyTarget: Identifiable {
+        let id = UUID()
+        let url: URL
+    }
+
     struct PlaylistTarget: Identifiable {
         let id = UUID()
         let songs: [Song]
@@ -144,6 +153,7 @@ final class AppModel {
         let keychain = AccountKeychain(directory: directory)
         self.keychain = keychain
         music = YouTubeMusic(accounts: AccountSessions(store: keychain))
+        spotify = SpotifyResolver(music: music, appVersion: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0")
         // A song that reached the player without its album is asked about once, so it can have its cover too.
         motionArtwork = MotionArtwork(directory: URL.cachesDirectory.appending(path: "MotionArtwork")) { [music] id in
             try await music.songDetails(id)?.album
@@ -492,11 +502,16 @@ final class AppModel {
         playlistTarget = PlaylistTarget(songs: songs, onlyNew: true)
     }
 
-    /// Open a YouTube, YouTube Music or koda:// link: a song plays with its radio, anything else opens its page.
+    /// Open a YouTube, YouTube Music, Spotify or koda:// link: a song plays with its radio, anything else opens its page.
     @discardableResult
     func open(_ url: URL) -> Bool {
         // The share extension hands a link over inside one of Koda's own.
         let url = YouTubeLink.unwrapped(url)
+        // A Spotify link is found on YouTube Music first, by its link where it can be.
+        if SpotifyLink.handles(url) {
+            openSpotify(url)
+            return true
+        }
         guard let link = YouTubeLink(url) else { return false }
         // From YouTube itself, with Video Mode on, a video is one to watch and a channel a
         // channel; from YouTube Music, or with videos off, they are a song and an artist.
@@ -516,6 +531,12 @@ final class AppModel {
         }
         openLink(link)
         return true
+    }
+
+    /// The Spotify sheet for a link: a song plays and an album opens once found, a playlist
+    /// lists its songs to add.
+    func openSpotify(_ url: URL) {
+        spotifyTarget = SpotifyTarget(url: url)
     }
 
     /// The iPhone's video tabs, for a page that belongs there; the Mac has one sidebar for both.

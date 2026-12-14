@@ -126,6 +126,8 @@ final class AppSettings {
     /// Return YouTube Dislike's estimate beside the dislike button. Off by default: it sends
     /// the video's id to an outside service.
     var showsDislikes: Bool { didSet { defaults.set(showsDislikes, forKey: Keys.dislikes) } }
+    /// Downloaded videos are also added to Photos as they finish (iPhone; asks for access as it's turned on).
+    var savesVideosToPhotos: Bool { didSet { defaults.set(savesVideosToPhotos, forKey: Keys.videosToPhotos) } }
     /// How wide a Mac page grows in a wide window before it centres.
     var pageWidth: PageWidth { didSet { defaults.set(pageWidth.rawValue, forKey: Keys.pageWidth) } }
     /// A video thumbnail plays muted while the pointer rests on it (Mac), as YouTube's do.
@@ -198,6 +200,7 @@ final class AppSettings {
         static let pageWidth = "koda.mac.pageWidth"
         static let sponsorBlock = "koda.video.sponsorBlock"
         static let dislikes = "koda.video.dislikes"
+        static let videosToPhotos = "koda.video.saveToPhotos"
         static let lyricsOrder = "koda.lyrics.order"
         static let lyricsDisabled = "koda.lyrics.disabled"
         static let lyricsMotion = "koda.lyrics.motion"
@@ -236,6 +239,7 @@ final class AppSettings {
         pageWidth = d.string(forKey: Keys.pageWidth).flatMap(PageWidth.init(rawValue:)) ?? .standard
         skipsSponsors = d.bool(forKey: Keys.sponsorBlock)
         showsDislikes = d.bool(forKey: Keys.dislikes)
+        savesVideosToPhotos = d.bool(forKey: Keys.videosToPhotos)
         // Services added in a later version join at the end of a saved order.
         let saved = (d.stringArray(forKey: Keys.lyricsOrder) ?? []).compactMap(LyricsSource.init(rawValue:))
         lyricsSourceOrder = saved + LyricsSource.allCases.filter { !saved.contains($0) }

@@ -226,6 +226,8 @@ struct VideoDownloadMenuItem: View {
 struct VideoDownloadsView: View {
     @Environment(AppModel.self) private var app
     @State private var confirmsRemoveAll = false
+    @State private var savedToPhotos = 0
+    @State private var photosRefused = false
 
     var body: some View {
         let downloads = app.videoDownloads
@@ -280,6 +282,12 @@ struct VideoDownloadsView: View {
             }
         }
         .navigationTitle("Downloads")
+        .sensoryFeedback(.success, trigger: savedToPhotos)
+        .alert("Couldn't Save to Photos", isPresented: $photosRefused) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Allow Koda to add to Photos in Settings → Privacy & Security → Photos.")
+        }
         .confirmationDialog("Remove all downloaded videos?", isPresented: $confirmsRemoveAll, titleVisibility: .visible) {
             Button("Remove All Downloads", role: .destructive) { downloads.removeAll() }
         } message: {
@@ -289,10 +297,28 @@ struct VideoDownloadsView: View {
 
     @ViewBuilder
     private func menu(_ entry: DownloadedVideo) -> some View {
+        if !Platform.isMac, let file = app.videoDownloads.fileURL(for: entry.id) {
+            Button("Save to Photos", systemImage: "square.and.arrow.down") { saveToPhotos(file) }
+        }
         if case .failed = app.videoDownloads.state(of: entry.id) {
             Button("Try Again", systemImage: "arrow.clockwise") { app.videoDownloads.retry(entry.id) }
         }
         Button("Remove Download", systemImage: "trash", role: .destructive) { app.videoDownloads.remove([entry.id]) }
+    }
+
+    private func saveToPhotos(_ file: URL) {
+        Task {
+            guard await PhotosSaver.requestAccess() else {
+                photosRefused = true
+                return
+            }
+            do {
+                try await PhotosSaver.save(file)
+                savedToPhotos += 1
+            } catch {
+                photosRefused = true
+            }
+        }
     }
 
     private var subtitle: String? {

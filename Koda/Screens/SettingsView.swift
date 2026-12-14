@@ -101,6 +101,17 @@ struct SettingsView: View {
                         } label: {
                             SettingLabel("Download Quality", systemImage: "arrow.down.circle.fill", tint: .blue)
                         }
+                        // On only once Koda may add to Photos; asked as it is turned on.
+                        Toggle(isOn: Binding(get: { app.settings.savesVideosToPhotos }, set: { on in
+                            let settings = app.settings
+                            if on {
+                                Task { settings.savesVideosToPhotos = await PhotosSaver.requestAccess() }
+                            } else {
+                                settings.savesVideosToPhotos = false
+                            }
+                        })) {
+                            SettingLabel("Save Downloads to Photos", systemImage: "photo.on.rectangle.angled", tint: .orange)
+                        }
                         Toggle(isOn: $settings.autoplaysVideos) {
                             SettingLabel("Autoplay Next Video", systemImage: "play.square.stack.fill", tint: .red)
                         }
@@ -123,7 +134,7 @@ struct SettingsView: View {
                     if !settings.videoModeEnabled {
                         Text("Video Mode adds YouTube itself beside your music: a Music and Video switch on Home, with videos, subscriptions and the video player.")
                     } else {
-                        Text("Video Mode adds a Music and Video switch on Home. Each video starts at the Default Quality, or the best it has below it; Auto follows the connection. Download Quality is what the download sheet picks first; downloads go up to 1080p. The player's menu changes the quality of the video playing. Double-tap either side of a video to skip 10 seconds, and keep tapping to skip further. Hold to Speed Up plays at 2× while you hold, and sliding sideways changes the speed. Swipe up on a video for full screen and down to leave it; in full screen, Swipe for Brightness sets the screen from the left half, and pinching fills the screen. Skip Sponsors uses SponsorBlock and Show Dislikes uses Return YouTube Dislike, services run by volunteers: SponsorBlock is told only part of a fingerprint of each video's id, Return YouTube Dislike the id itself.")
+                        Text("Video Mode adds a Music and Video switch on Home. Each video starts at the Default Quality, or the best it has below it; Auto follows the connection. Download Quality is what the download sheet picks first; downloads go up to 1080p. Save Downloads to Photos also adds each downloaded video to your photo library as it finishes. The player's menu changes the quality of the video playing. Double-tap either side of a video to skip 10 seconds, and keep tapping to skip further. Hold to Speed Up plays at 2× while you hold, and sliding sideways changes the speed. Swipe up on a video for full screen and down to leave it; in full screen, Swipe for Brightness sets the screen from the left half, and pinching fills the screen. Skip Sponsors uses SponsorBlock and Show Dislikes uses Return YouTube Dislike, services run by volunteers: SponsorBlock is told only part of a fingerprint of each video's id, Return YouTube Dislike the id itself.")
                     }
                 }
 

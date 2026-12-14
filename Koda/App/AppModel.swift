@@ -193,6 +193,10 @@ final class AppModel {
         self.videoDownloads = videoDownloads
         // A downloaded video plays from its file, connection or not.
         videos.localFile = { id in videoDownloads.fileURL(for: id) }
+        videoDownloads.onFinished = { _, file in
+            guard Platform.isMac == false, settings.savesVideosToPhotos else { return }
+            Task { try? await PhotosSaver.save(file) }
+        }
         keeper = OfflineKeeper(downloads: downloads, music: music, library: library)
         cloud.keeper = keeper
         player.onSongStarted = { [videos] _ in

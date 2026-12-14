@@ -83,6 +83,9 @@ public final class VideoDownloads {
 
     public static let qualityChoices = [0, 1080, 720, 480, 360]
 
+    /// Told of each video as it finishes, with its file (the app adds it to Photos when asked to).
+    @ObservationIgnored public var onFinished: ((DownloadedVideo, URL) -> Void)?
+
     @ObservationIgnored private let directory: URL
     @ObservationIgnored private let music: YouTubeMusic
     @ObservationIgnored private let session: URLSession
@@ -248,6 +251,7 @@ public final class VideoDownloads {
                 done.bytes = Self.size(of: output)
                 update(done)
                 states[id] = .downloaded
+                onFinished?(done, output)
                 return
             } catch is CancellationError {
                 return

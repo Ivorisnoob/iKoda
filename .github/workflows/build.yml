@@ -44,18 +44,12 @@ jobs:
           CloudFFI/build-client.sh "$PWD/koda-cloud" ios
 
       - name: Build unsigned app
-        # A Spotify app's key for whole playlists; empty (and so unused) where the secrets aren't
-        # set or can't be read, such as a pull request from a fork.
-        env:
-          KODA_SPOTIFY_CLIENT_ID: ${{ secrets.SPOTIFY_CLIENT_ID }}
-          KODA_SPOTIFY_CLIENT_SECRET: ${{ secrets.SPOTIFY_CLIENT_SECRET }}
         run: |
           # Without pipefail the job passes on tail's exit status even when the build fails.
           set -o pipefail
           xcodebuild -project Koda.xcodeproj -scheme Koda -configuration Release \
             -destination 'generic/platform=iOS' -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
-            KODA_SPOTIFY_CLIENT_ID="$KODA_SPOTIFY_CLIENT_ID" KODA_SPOTIFY_CLIENT_SECRET="$KODA_SPOTIFY_CLIENT_SECRET" \
             'SWIFT_INCLUDE_PATHS="$(SRCROOT)/CloudFFI/include"' 'LIBRARY_SEARCH_PATHS="$(SRCROOT)/CloudFFI/lib/ios"' \
             build 2>&1 | tee build.log | tail -n 40 \
             || { echo "::group::Errors"; grep -E "error:" build.log | sort -u | head -100; echo "::endgroup::"; exit 1; }
@@ -126,17 +120,11 @@ jobs:
           CloudFFI/build-client.sh "$PWD/koda-cloud" mac
 
       - name: Build universal Mac app
-        # A Spotify app's key for whole playlists; empty (and so unused) where the secrets aren't
-        # set or can't be read, such as a pull request from a fork.
-        env:
-          KODA_SPOTIFY_CLIENT_ID: ${{ secrets.SPOTIFY_CLIENT_ID }}
-          KODA_SPOTIFY_CLIENT_SECRET: ${{ secrets.SPOTIFY_CLIENT_SECRET }}
         run: |
           set -o pipefail
           xcodebuild -project Koda.xcodeproj -scheme KodaMac -configuration Release \
             -destination 'generic/platform=macOS' -derivedDataPath build \
             ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO \
-            KODA_SPOTIFY_CLIENT_ID="$KODA_SPOTIFY_CLIENT_ID" KODA_SPOTIFY_CLIENT_SECRET="$KODA_SPOTIFY_CLIENT_SECRET" \
             'SWIFT_INCLUDE_PATHS="$(SRCROOT)/CloudFFI/include"' 'LIBRARY_SEARCH_PATHS="$(SRCROOT)/CloudFFI/lib/mac"' \
             build 2>&1 | tee build.log | tail -n 40 \
             || { echo "::group::Errors"; grep -E "error:" build.log | sort -u | head -100; echo "::endgroup::"; exit 1; }

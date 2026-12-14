@@ -13,10 +13,6 @@
 			</array>
 		</dict>
 	</array>
-	<key>KodaSpotifyClientID</key>
-	<string>$(KODA_SPOTIFY_CLIENT_ID)</string>
-	<key>KodaSpotifyClientSecret</key>
-	<string>$(KODA_SPOTIFY_CLIENT_SECRET)</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Koda uses the camera to scan the code another of your devices shows when you add this one to Koda Cloud.</string>
 	<key>NSMicrophoneUsageDescription</key>

@@ -153,13 +153,7 @@ final class AppModel {
         let keychain = AccountKeychain(directory: directory)
         self.keychain = keychain
         music = YouTubeMusic(accounts: AccountSessions(store: keychain))
-        // A Spotify app's key reaches a build only when it is set as KODA_SPOTIFY_CLIENT_ID and
-        // KODA_SPOTIFY_CLIENT_SECRET (CI takes them from repository secrets); without one, long
-        // playlists stop at the 100 songs Spotify's page shows.
-        let info = Bundle.main.infoDictionary
-        spotify = SpotifyResolver(music: music, appVersion: info?["CFBundleShortVersionString"] as? String ?? "1.0",
-                                  credentials: SpotifyCredentials(clientID: info?["KodaSpotifyClientID"] as? String,
-                                                                  clientSecret: info?["KodaSpotifyClientSecret"] as? String))
+        spotify = SpotifyResolver(music: music, appVersion: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0")
         // A song that reached the player without its album is asked about once, so it can have its cover too.
         motionArtwork = MotionArtwork(directory: URL.cachesDirectory.appending(path: "MotionArtwork")) { [music] id in
             try await music.songDetails(id)?.album

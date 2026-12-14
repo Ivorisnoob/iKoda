@@ -1,4 +1,7 @@
 import Foundation
+import os
+
+private let spotifyLog = Logger(subsystem: "Koda", category: "Spotify")
 
 /// What a shared Spotify link comes to in Koda.
 public enum SpotifyAnswer: Sendable, Equatable {
@@ -38,15 +41,18 @@ public enum SpotifyMatch: Sendable, Equatable {
 /// - Albums: MusicBrainz's release for the link, and its YouTube Music audio playlist, which
 ///   names the album. Otherwise an album with the same name by the same artist, else its songs.
 /// - Playlists: the embed page's songs, each found by name at once and by its own Spotify link
-///   through MusicBrainz as the listener looks them over; a link beats a name.
+///   through MusicBrainz as the listener looks them over; a link beats a name. The page shows at
+///   most 100; a build given a Spotify app's key reads the rest from Spotify's API.
 public actor SpotifyResolver {
     private let music: YouTubeMusic
     private let session: URLSession
     private let userAgent: String
+    /// Spotify's API, only in a build given a key.
+    private let api: SpotifyAPI?
     /// MusicBrainz asks for at most one request a second from an app.
     private var musicBrainzFree = ContinuousClock.now
 
-    public init(music: YouTubeMusic, appVersion: String = "1.0") {
+    public init(music: YouTubeMusic, appVersion: String = "1.0", credentials: SpotifyCredentials? = nil) {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest = 10
         configuration.timeoutIntervalForResource = 20
@@ -56,6 +62,7 @@ public actor SpotifyResolver {
         self.music = music
         session = URLSession(configuration: configuration)
         userAgent = "Koda/\(appVersion) ( https://github.com/Ivorisnoob/iKoda )"
+        api = credentials.map { SpotifyAPI(credentials: $0, session: URLSession(configuration: configuration)) }
     }
 
     // MARK: Links
@@ -79,7 +86,7 @@ public actor SpotifyResolver {
         case .album: return try await album(link)
         case .playlist:
             guard let collection = await collection(link) else { throw SpotifyError.unreadable }
-            return .collection(collection)
+            return .collection(await whole(collection))
         }
     }
 
@@ -151,6 +158,25 @@ public actor SpotifyResolver {
     }
 
     // MARK: Spotify's page
+
+    /// A playlist the embed page may have cut, with all its songs when the API gives them. Any
+    /// refusal (no key, a key Spotify won't take, an editorial playlist it won't show, no
+    /// network) leaves the page's songs as they are.
+    private func whole(_ collection: SpotifyCollection) async -> SpotifyCollection {
+        guard collection.mayBeCut, let api, case .playlist(let id) = collection.link else { return collection }
+        do {
+            let tracks = try await api.playlistTracks(id: id)
+            // Fewer than the page showed would mean the API left songs out: keep the page's.
+            guard tracks.count >= collection.tracks.count else { return collection }
+            var whole = collection
+            whole.tracks = tracks
+            whole.isWhole = true
+            return whole
+        } catch {
+            spotifyLog.notice("Spotify's API didn't give playlist \(id, privacy: .public): \(String(describing: error), privacy: .public)")
+            return collection
+        }
+    }
 
     private func collection(_ link: SpotifyLink) async -> SpotifyCollection? {
         guard let entity = await embed(link) else { return nil }

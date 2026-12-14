@@ -157,4 +157,9 @@ extension YouTubeMusic {
     public func videoStream(_ videoId: String) async throws -> VideoStream {
         try await streams.resolveVideo(videoId)
     }
+
+    /// What a video can be downloaded as: its pictures and soundtracks (`VideoDownloads`).
+    public func videoDownloadOptions(_ videoId: String) async throws -> VideoDownloadOptions {
+        try await streams.videoDownload(videoId)
+    }
 }

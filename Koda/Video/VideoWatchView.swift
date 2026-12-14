@@ -304,6 +304,9 @@ struct VideoWatchView: View {
                 .contentTransition(.symbolEffect(.replace))
                 .help(saved ? "Remove from Watch Later" : "Save to Watch Later")
             }
+            if !shown.isLive {
+                DownloadCapsule(video: shown)
+            }
             ShareLink(item: video.watchURL, subject: Text(shown.title)) {
                 Label("Share", systemImage: "square.and.arrow.up")
                     .font(.scaled(.subheadline).weight(.semibold))
@@ -577,6 +580,54 @@ private struct ActionCapsule: View {
         }
         .buttonStyle(.plain)
         .glassEffect(.regular.interactive(), in: .capsule)
+    }
+}
+
+/// Download on the watch page: opens the download sheet, then shows how far the download has
+/// come, and offers to stop it or remove it once it's here.
+private struct DownloadCapsule: View {
+    let video: Video
+    @Environment(AppModel.self) private var app
+    @State private var confirms = false
+
+    var body: some View {
+        let state = app.videoDownloads.state(of: video.id)
+        ActionCapsule(title: Self.title(state), systemImage: Self.symbol(state)) {
+            switch state {
+            case .none: app.videoDownloadTarget = video
+            case .failed: app.videoDownloads.retry(video.id)
+            default: confirms = true
+            }
+        }
+        .contentTransition(.symbolEffect(.replace))
+        .help(state == .downloaded ? "Downloaded to watch without a connection" : "Download")
+        .confirmationDialog(state == .downloaded ? "Remove this download?" : "Stop this download?",
+                            isPresented: $confirms, titleVisibility: .visible) {
+            Button(state == .downloaded ? "Remove Download" : "Stop Download", role: .destructive) {
+                app.videoDownloads.remove([video.id])
+            }
+        }
+    }
+
+    private static func title(_ state: VideoDownloads.State) -> String {
+        switch state {
+        case .none: "Download"
+        case .waiting: "Waiting"
+        case .downloading(let share): share.formatted(.percent.precision(.fractionLength(0)))
+        case .finishing: "Finishing"
+        case .downloaded: "Downloaded"
+        case .failed: "Try Again"
+        }
+    }
+
+    private static func symbol(_ state: VideoDownloads.State) -> String {
+        switch state {
+        case .none: "arrow.down.circle"
+        case .waiting: "clock"
+        case .downloading, .finishing: "arrow.down.circle.dotted"
+        case .downloaded: "checkmark.circle"
+        case .failed: "exclamationmark.circle"
+        }
     }
 }
 

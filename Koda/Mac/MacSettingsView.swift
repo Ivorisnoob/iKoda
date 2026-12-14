@@ -533,6 +533,14 @@ private struct MacPlaybackPane: View {
                     .labelsHidden()
                     .fixedSize()
                 }
+                MacSettingsRow(title: "Download quality", detail: "What the download sheet picks first; downloads go up to 1080p.") {
+                    Picker("Download quality", selection: Binding(get: { app.videoDownloads.defaultLines },
+                                                                  set: { app.videoDownloads.defaultLines = $0 })) {
+                        ForEach(VideoDownloads.qualityChoices, id: \.self) { Text(VideoQualityName.download($0)).tag($0) }
+                    }
+                    .labelsHidden()
+                    .fixedSize()
+                }
                 MacSettingsToggle(title: "Autoplay next video", detail: "When a video ends, the next in Up Next starts after a short countdown.",
                                   isOn: $settings.autoplaysVideos)
                 if Platform.isMac {

@@ -48,6 +48,7 @@ actor StreamResolver {
     private var cache: [String: Choices] = [:]
     private var inFlight: [String: Task<Choices, Error>] = [:]
     private var videoCache: [String: VideoStream] = [:]
+    private var downloadCache: [String: VideoDownloadOptions] = [:]
 
     init(session: URLSession, identity: VisitorIdentity) {
         self.session = session
@@ -103,8 +104,45 @@ actor StreamResolver {
         return stream
     }
 
+    // MARK: Video downloads
+
+    /// A video's MP4 pictures and AAC soundtracks for a download, from the same `/player` call
+    /// under the same bot check. Kept while the URLs have half an hour left, so the download
+    /// sheet's answer serves the download it starts.
+    func videoDownload(_ videoId: String) async throws -> VideoDownloadOptions {
+        if let cached = downloadCache[videoId], cached.isFresh() { return cached }
+        guard let token = await identity.current() else { throw MusicError.network }
+        var options = try await downloadAttempt(videoId, token: token)
+        if options == nil {
+            guard let fresh = await identity.replace(token), fresh != token else { throw MusicError.botCheck }
+            options = try await downloadAttempt(videoId, token: fresh)
+        }
+        guard let options else { throw MusicError.botCheck }
+        downloadCache[videoId] = options
+        if downloadCache.count > 50 { downloadCache = downloadCache.filter { $0.value.isFresh() } }
+        return options
+    }
+
+    /// Nil for the bot check's two signatures, as for the stream.
+    private func downloadAttempt(_ videoId: String, token: String) async throws -> VideoDownloadOptions? {
+        let root = try await player(videoId, token: token)
+        let status = root["playabilityStatus"]["status"].string ?? ""
+        if status == "LOGIN_REQUIRED" { return nil }
+        if !status.isEmpty, status != "OK" {
+            throw MusicError.unplayable(root["playabilityStatus"]["reason"].nonEmpty)
+        }
+        guard root["streamingData"].exists else { return nil }
+        if root["videoDetails"]["isLive"].bool == true { throw MusicError.unplayable("A live stream can't be downloaded.") }
+        let options = VideoDownloadOptions(player: root, videoId: videoId)
+        guard !options.qualities.isEmpty, !options.audioTracks.isEmpty else {
+            throw MusicError.unplayable("YouTube offers no download of this video.")
+        }
+        return options
+    }
+
     func invalidate(_ videoId: String, refusedIdentity: Bool) async {
         cache[videoId] = nil
+        downloadCache[videoId] = nil
         if refusedIdentity, let token = await identity.cached {
             _ = await identity.replace(token)
         }

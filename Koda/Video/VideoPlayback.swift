@@ -38,6 +38,10 @@ final class VideoPlayback {
     /// The video's caption languages, from its stream; empty when it has none.
     private(set) var captions: [AVMediaSelectionOption] = []
     private(set) var caption: AVMediaSelectionOption?
+    /// The video's soundtracks when it has more than one (dubs, an audio description): the
+    /// Audio menu. YouTube's HLS manifest lists each as an alternate rendition.
+    private(set) var audioTracks: [AVMediaSelectionOption] = []
+    private(set) var audioTrack: AVMediaSelectionOption?
     /// Where this video picked up from where it was left, for the "Resumed" note over it.
     private(set) var resumedFrom: TimeInterval?
     /// The video played to its end.
@@ -90,6 +94,9 @@ final class VideoPlayback {
     @ObservationIgnored private var loading: Task<Void, Never>?
     @ObservationIgnored private var countdown: Task<Void, Never>?
     @ObservationIgnored private var legible: AVMediaSelectionGroup?
+    @ObservationIgnored private var audible: AVMediaSelectionGroup?
+    /// A downloaded copy of a video, played instead of its stream.
+    @ObservationIgnored var localFile: ((String) -> URL?)?
     @ObservationIgnored private var timeObserver: Any?
     @ObservationIgnored private var endObserver: (any NSObjectProtocol)?
     @ObservationIgnored private var pictureInPicture: AVPictureInPictureController?
@@ -224,6 +231,9 @@ final class VideoPlayback {
         captions = []
         caption = nil
         legible = nil
+        audioTracks = []
+        audioTrack = nil
+        audible = nil
         storyboard = nil
         sponsorSegments = []
         sponsorSkip = nil
@@ -238,20 +248,23 @@ final class VideoPlayback {
         loading = Task {
             defer { if current?.id == video.id { isLoading = false } }
             do {
-                let stream = try await music.videoStream(video.id)
-                guard !Task.isCancelled, current?.id == video.id else { return }
-                let item = AVPlayerItem(url: stream.url)
+                // A downloaded copy plays from its file, with a connection or without one.
+                let file = localFile?(video.id)
+                let stream: VideoStream? = file == nil ? try await music.videoStream(video.id) : nil
+                guard !Task.isCancelled, current?.id == video.id, let url = file ?? stream?.url else { return }
+                let isLive = stream?.isLive ?? false
+                let item = AVPlayerItem(url: url)
                 #if os(iOS)
                 item.externalMetadata = Self.metadata(for: video)
                 #endif
                 item.preferredMaximumResolution = Self.limit(for: quality)
-                qualities = stream.qualities
-                storyboard = stream.storyboard
-                if skipsSponsors(), !stream.isLive { loadSponsorSegments(for: video.id) }
+                qualities = stream?.qualities ?? []
+                storyboard = stream?.storyboard
+                if skipsSponsors(), !isLive { loadSponsorSegments(for: video.id) }
                 player.replaceCurrentItem(with: item)
                 player.defaultRate = speed
                 // Back where it was left, as YouTube does; a live stream is always now.
-                if !stream.isLive, let position = resumePosition?(video.id) {
+                if !isLive, let position = resumePosition?(video.id) {
                     await player.seek(to: CMTime(seconds: position, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
                     guard current?.id == video.id else { return }
                     time = position
@@ -271,6 +284,7 @@ final class VideoPlayback {
                 player.play()
                 onWatch?(video)
                 await loadCaptions(of: item)
+                await loadAudioTracks(of: item)
             } catch is CancellationError {
             } catch {
                 guard current?.id == video.id else { return }
@@ -586,6 +600,42 @@ final class VideoPlayback {
         guard let item = player.currentItem, let legible else { return }
         item.select(option, in: legible)
         caption = option
+    }
+
+    /// The video in `option`'s soundtrack.
+    func setAudioTrack(_ option: AVMediaSelectionOption) {
+        guard let item = player.currentItem, let audible else { return }
+        item.select(option, in: audible)
+        audioTrack = option
+    }
+
+    private func loadAudioTracks(of item: AVPlayerItem) async {
+        guard let group = try? await item.asset.loadMediaSelectionGroup(for: .audible), player.currentItem === item else { return }
+        audible = group
+        // YouTube lists each soundtrack once per audio quality (two groups of renditions); one
+        // entry per name is the choice, and the player keeps the quality it picked.
+        var seen = Set<String>()
+        let options = group.options.filter { seen.insert($0.displayName).inserted }
+        audioTracks = options.count > 1 ? options : []
+        let selected = item.currentMediaSelection.selectedMediaOption(in: group)
+        audioTrack = selected.flatMap { selected in options.first { $0.displayName == selected.displayName } }
+    }
+
+    /// A soundtrack's name: its language as the device names it, and what YouTube's rendition
+    /// name says it is ("Español - dubbed" → "Spanish (Dubbed)").
+    static func audioName(_ option: AVMediaSelectionOption) -> String {
+        let parts = option.displayName.components(separatedBy: " - ")
+        let language = option.locale.flatMap { Locale.current.localizedString(forIdentifier: $0.identifier) }
+            ?? parts.first ?? option.displayName
+        guard parts.count > 1, let kind = parts.last?.lowercased() else { return language }
+        let note = switch kind {
+        case "original": "Original"
+        case "dubbed": "Dubbed"
+        case "dubbed-auto", "auto-dubbed": "Auto-dubbed"
+        case "descriptive": "Audio Description"
+        default: kind.capitalized
+        }
+        return "\(language) (\(note))"
     }
 
     private func loadCaptions(of item: AVPlayerItem) async {

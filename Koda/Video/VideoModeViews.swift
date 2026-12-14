@@ -89,6 +89,8 @@ struct VideoLibraryView: View {
     @State private var confirmsClear = false
 
     private var signedIn: Bool { !Platform.isMac && app.roster.active.isSignedIn && !app.roster.active.isExpired }
+    /// Downloads get a row once there is one; the Mac lists them in the sidebar.
+    private var hasDownloads: Bool { !Platform.isMac && !app.videoDownloads.videos.isEmpty }
 
     var body: some View {
         Group {
@@ -107,16 +109,23 @@ struct VideoLibraryView: View {
                 }
             } else {
                 List {
-                    if signedIn {
+                    if signedIn || hasDownloads {
                         Section {
-                            NavigationLink(value: Route.videoPlaylist(id: "WL", title: "Watch Later")) {
-                                Label("Watch Later", systemImage: "clock")
+                            if hasDownloads {
+                                NavigationLink(value: Route.videoDownloads) {
+                                    Label("Downloads", systemImage: "arrow.down.circle")
+                                }
                             }
-                            NavigationLink(value: Route.videoPlaylist(id: "LL", title: "Liked Videos")) {
-                                Label("Liked Videos", systemImage: "hand.thumbsup")
-                            }
-                            NavigationLink(value: Route.subscribedChannels) {
-                                Label("Channels", systemImage: "person.2")
+                            if signedIn {
+                                NavigationLink(value: Route.videoPlaylist(id: "WL", title: "Watch Later")) {
+                                    Label("Watch Later", systemImage: "clock")
+                                }
+                                NavigationLink(value: Route.videoPlaylist(id: "LL", title: "Liked Videos")) {
+                                    Label("Liked Videos", systemImage: "hand.thumbsup")
+                                }
+                                NavigationLink(value: Route.subscribedChannels) {
+                                    Label("Channels", systemImage: "person.2")
+                                }
                             }
                         }
                         .font(.scaled(.body).weight(.medium))
@@ -131,11 +140,11 @@ struct VideoLibraryView: View {
                             }
                     }
                     } header: {
-                        if signedIn, !library.watched.isEmpty { Text("History") }
+                        if signedIn || hasDownloads, !library.watched.isEmpty { Text("History") }
                     }
                 }
                 .listStyle(.plain)
-                .overlay { if library.watched.isEmpty, !signedIn { empty } }
+                .overlay { if library.watched.isEmpty, !signedIn, !hasDownloads { empty } }
                 .toolbar {
                     if !library.watched.isEmpty {
                         Button("Clear", role: .destructive) { confirmsClear = true }

@@ -128,6 +128,7 @@ struct RootView: View {
         .task(id: player.current?.artwork) { await model.nowPlayingPalette.load(player.current?.artwork) }
         .playlistPicker(whenOnTop: !showsNowPlaying)
         .songSharer(whenOnTop: !showsNowPlaying)
+        .videoDownloader(whenOnTop: !showsNowPlaying)
         .spotifyImporter(whenOnTop: !showsNowPlaying)
         .sheet(isPresented: $model.isProfilePresented) { ProfileView().appEnvironment(model) }
         // A new release found by the daily check; never over the welcome or Settings, which

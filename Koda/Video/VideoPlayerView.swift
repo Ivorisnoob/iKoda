@@ -230,7 +230,7 @@ struct VideoPlayerView: View {
             }
             MacVolume(playback: playback)
             if hasPicture {
-                if !playback.captions.isEmpty { MacCaptionsMenu(playback: playback) }
+                if !playback.captions.isEmpty || !playback.audioTracks.isEmpty { MacCaptionsMenu(playback: playback) }
                 MacVideoSettingsMenu(playback: playback)
                 RoutePicker()
                     .frame(width: 17, height: 17)
@@ -870,7 +870,7 @@ private struct ControlButton: View {
     }
 }
 
-/// Quality, speed and captions, as submenus that show what's chosen.
+/// Quality, speed, audio and captions, as submenus that show what's chosen.
 private struct VideoSettingsMenu: View {
     let playback: VideoPlayback
     let touched: () -> Void
@@ -902,6 +902,18 @@ private struct VideoSettingsMenu: View {
                 Text(playback.speed == 1 ? "Normal" : Self.speedName(playback.speed))
             }
             .pickerStyle(.menu)
+
+            if !playback.audioTracks.isEmpty {
+                Picker(selection: Binding(get: { playback.audioTrack }, set: { if let option = $0 { playback.setAudioTrack(option) } })) {
+                    ForEach(playback.audioTracks, id: \.self) { option in
+                        Text(VideoPlayback.audioName(option)).tag(Optional(option))
+                    }
+                } label: {
+                    Label("Audio", systemImage: "waveform")
+                    Text(playback.audioTrack.map(VideoPlayback.audioName) ?? "Original")
+                }
+                .pickerStyle(.menu)
+            }
 
             if !playback.captions.isEmpty {
                 Picker(selection: Binding(get: { playback.caption }, set: { playback.setCaption($0) })) {
@@ -1488,19 +1500,30 @@ private struct MacVolume: View {
     }
 }
 
-/// Subtitles, as their own button the way the Mac's players have it: Off or a language.
+/// Audio and subtitles, as their own button the way the Mac's players have it: the video's
+/// soundtracks (dubs) when it has several, then Off or a subtitle language.
 private struct MacCaptionsMenu: View {
     let playback: VideoPlayback
 
     var body: some View {
         Menu {
-            Picker("Subtitles", selection: Binding(get: { playback.caption }, set: { playback.setCaption($0) })) {
-                Text("Off").tag(AVMediaSelectionOption?.none)
-                ForEach(playback.captions, id: \.self) { option in
-                    Text(option.displayName).tag(Optional(option))
+            if !playback.audioTracks.isEmpty {
+                Picker("Audio", selection: Binding(get: { playback.audioTrack }, set: { if let option = $0 { playback.setAudioTrack(option) } })) {
+                    ForEach(playback.audioTracks, id: \.self) { option in
+                        Text(VideoPlayback.audioName(option)).tag(Optional(option))
+                    }
                 }
+                .pickerStyle(.inline)
             }
-            .pickerStyle(.inline)
+            if !playback.captions.isEmpty {
+                Picker("Subtitles", selection: Binding(get: { playback.caption }, set: { playback.setCaption($0) })) {
+                    Text("Off").tag(AVMediaSelectionOption?.none)
+                    ForEach(playback.captions, id: \.self) { option in
+                        Text(option.displayName).tag(Optional(option))
+                    }
+                }
+                .pickerStyle(.inline)
+            }
         } label: {
             Image(systemName: playback.caption == nil ? "captions.bubble" : "captions.bubble.fill")
                 .font(.system(size: 15, weight: .semibold))
@@ -1511,8 +1534,8 @@ private struct MacCaptionsMenu: View {
         .buttonStyle(BarButtonStyle())
         .menuIndicator(.hidden)
         .fixedSize()
-        .help("Subtitles")
-        .accessibilityLabel("Subtitles")
+        .help(playback.audioTracks.isEmpty ? "Subtitles" : "Audio and Subtitles")
+        .accessibilityLabel(playback.audioTracks.isEmpty ? "Subtitles" : "Audio and Subtitles")
     }
 }
 
@@ -1579,5 +1602,10 @@ enum VideoQualityName {
         case 720: "720p (HD)"
         default: "\(lines)p"
         }
+    }
+
+    /// A download's quality: 0 is the best the video has, up to 1080p.
+    static func download(_ lines: Int) -> String {
+        lines == 0 ? "Best Available" : long(lines)
     }
 }

@@ -28,6 +28,10 @@ final class AppModel {
     var recapStory: RecapPeriod?
     let settings = AppSettings()
     let downloads: Downloads
+    /// Videos kept to watch without a connection (`VideoDownloads`).
+    let videoDownloads: VideoDownloads
+    /// A video whose download sheet is open (Download… in its menu or on its page).
+    var videoDownloadTarget: Video?
     /// Keep offline (everywhere): saved albums, playlists and own playlists whose songs stay downloaded.
     let keeper: OfflineKeeper
     /// Something another device sent here to play, offered rather than played: a song or video
@@ -181,6 +185,14 @@ final class AppModel {
         let audio = AudioStore(directory: audioDirectory, cacheLimit: settings.cacheLimit.rawValue)
         player.audioStore = audio
         downloads = Downloads(store: audio, music: music)
+        // Videos are hundreds of megabytes each and come back from YouTube, so they stay out of backups too.
+        var videoDirectory = directory.appending(path: "Videos")
+        try? FileManager.default.createDirectory(at: videoDirectory, withIntermediateDirectories: true)
+        try? videoDirectory.setResourceValues(values)
+        let videoDownloads = VideoDownloads(directory: videoDirectory, music: music)
+        self.videoDownloads = videoDownloads
+        // A downloaded video plays from its file, connection or not.
+        videos.localFile = { id in videoDownloads.fileURL(for: id) }
         keeper = OfflineKeeper(downloads: downloads, music: music, library: library)
         cloud.keeper = keeper
         player.onSongStarted = { [videos] _ in

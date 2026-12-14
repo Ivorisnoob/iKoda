@@ -28,6 +28,8 @@ enum Route: Hashable {
     case watched
     /// A playlist of videos: Watch Later (`WL`), Liked Videos (`LL`).
     case videoPlaylist(id: String, title: String)
+    /// Videos downloaded to watch without a connection.
+    case videoDownloads
     /// A topic's shelves: Music, Live, News…
     case explore(ExploreTopic)
     /// The channels the account subscribes to.
@@ -99,6 +101,7 @@ private struct RouteDestinations: ViewModifier {
         case .channel(let id, let name): ChannelView(channelId: id, name: name)
         case .watched: VideoLibraryView()
         case .videoPlaylist(let id, let title): VideoPlaylistView(playlistId: id, title: title)
+        case .videoDownloads: VideoDownloadsView()
         case .explore(let topic): ExploreView(topic: topic)
         case .subscribedChannels: SubscribedChannelsView()
         case .songList(let title, let subtitle, let songs): SongListView(title: title, subtitle: subtitle, songs: songs)

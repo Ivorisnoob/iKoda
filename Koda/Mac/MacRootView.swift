@@ -15,11 +15,13 @@ enum MacSection: Hashable {
     case videos, subscriptions, watched, videoSearch
     /// YouTube: Watch Later or Liked Videos, a subscribed channel, a topic, every channel.
     case videoPlaylist(String), channel(String), explore(ExploreTopic), channels
+    /// Videos downloaded to watch without a connection.
+    case videoDownloads
 
     /// Video mode's places: the toolbar's search finds videos while one is open.
     var isVideo: Bool {
         switch self {
-        case .videos, .subscriptions, .watched, .videoSearch, .videoPlaylist, .channel, .explore, .channels: true
+        case .videos, .subscriptions, .watched, .videoSearch, .videoPlaylist, .channel, .explore, .channels, .videoDownloads: true
         default: false
         }
     }
@@ -251,6 +253,7 @@ struct MacRootView: View {
         .task(id: player.current?.artwork) { await model.nowPlayingPalette.load(player.current?.artwork) }
         .playlistPicker(whenOnTop: !showsNowPlaying)
         .songSharer(whenOnTop: !showsNowPlaying)
+        .videoDownloader(whenOnTop: !showsNowPlaying)
         .spotifyImporter(whenOnTop: !showsNowPlaying)
         // Settings is a window of its own on the Mac; one, brought forward if it's already open.
         .onChange(of: model.isProfilePresented) { _, asked in
@@ -385,6 +388,7 @@ struct MacRootView: View {
                 sidebarRow("Search Results", "magnifyingglass", .videoSearch)
             }
             sidebarRow("Watch History", "clock.arrow.circlepath", .watched)
+            sidebarRow("Downloads", "arrow.down.circle", .videoDownloads)
             if signedIn {
                 sidebarRow("Watch Later", "clock", .videoPlaylist("WL"))
                 sidebarRow("Liked Videos", "hand.thumbsup", .videoPlaylist("LL"))
@@ -646,6 +650,7 @@ struct MacRootView: View {
         case .videos: VideoHomeView(feed: model.videoFeed(.home)).id(model.roster.activeID)
         case .subscriptions: VideoHomeView(feed: model.videoFeed(.subscriptions)).id(model.roster.activeID)
         case .watched: VideoLibraryView()
+        case .videoDownloads: VideoDownloadsView()
         case .videoPlaylist(let id): VideoPlaylistView(playlistId: id, title: id == "WL" ? "Watch Later" : "Liked Videos").id(id)
         case .channel(let id):
             ChannelView(channelId: id, name: model.subscribedChannels?.first { $0.id == id }?.name ?? "").id(id)

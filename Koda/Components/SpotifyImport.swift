@@ -221,7 +221,12 @@ struct SpotifyImportSheet: View {
             Section {
                 spotifyHeader(title: collection.name, subtitle: collection.byline, artwork: collection.artwork)
             } footer: {
-                Text(footer(collection))
+                Text(footer)
+            }
+            if collection.mayBeCut {
+                Section {
+                    CutPlaylistNotice()
+                }
             }
             Section {
                 ForEach($model.rows) { $row in
@@ -232,15 +237,12 @@ struct SpotifyImportSheet: View {
         .animation(reduceMotion ? nil : .smooth, value: model.foundCount)
     }
 
-    private func footer(_ collection: SpotifyCollection) -> String {
+    private var footer: String {
         var lines: [String] = []
         if model.isMatching {
             lines.append("Finding \(model.rows.count) songs on YouTube Music: each by its Spotify link where MusicBrainz knows it, otherwise by title, artist and length.")
         } else {
             lines.append("Found \(model.foundCount) of \(model.rows.count) songs on YouTube Music.")
-        }
-        if collection.mayBeCut {
-            lines.append("Spotify shows Koda only the first \(SpotifyCollection.embedTrackLimit) songs of a playlist.")
         }
         lines.append("Add makes a playlist of your own with the songs that are ticked.")
         return lines.joined(separator: " ")
@@ -269,6 +271,28 @@ struct SpotifyImportSheet: View {
         let playlist = app.library.createPlaylist(named: name, songs: model.found)
         dismiss()
         app.open(.userPlaylist(playlist.id))
+    }
+}
+
+/// Said above the songs of a playlist the embed page may have cut, so nobody adds a long
+/// playlist thinking it came whole: Spotify's page lists no more than 100 songs and has no next
+/// page, and its API is closed to Koda (it needs a developer account with Premium).
+private struct CutPlaylistNotice: View {
+    var body: some View {
+        Label {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Only the First \(SpotifyCollection.embedTrackLimit) Songs")
+                    .font(.scaled(.headline))
+                Text("Spotify shows Koda no more than \(SpotifyCollection.embedTrackLimit) songs of a playlist, so any after that won't be added.")
+                    .font(.scaled(.subheadline))
+                    .foregroundStyle(.secondary)
+            }
+        } icon: {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .symbolRenderingMode(.multicolor)
+                .font(.scaled(.title3))
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 

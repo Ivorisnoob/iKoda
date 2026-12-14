@@ -156,7 +156,7 @@ public final class VideoDownloads {
             running[id]?.cancel()
             running[id] = nil
             states[id] = nil
-            for url in [file(for: id), part(id, "video"), part(id, "audio")] {
+            for url in [file(for: id), part(id, "video"), part(id, "audio"), directory.appending(path: "\(id).partial.mp4")] {
                 try? FileManager.default.removeItem(at: url)
             }
         }
@@ -228,8 +228,16 @@ public final class VideoDownloads {
                 try Task.checkCancellation()
                 states[id] = .finishing
                 let output = file(for: id)
-                try await Self.combine(video: videoPart, audio: audioPart, into: output, language: track.language,
-                                       title: entry.video.title, channel: entry.video.channel?.name)
+                do {
+                    try await Self.combine(video: videoPart, audio: audioPart, into: output, language: track.language,
+                                           title: entry.video.title, channel: entry.video.channel?.name)
+                } catch is CancellationError {
+                    throw CancellationError()
+                } catch {
+                    // A file AVFoundation won't read won't read on the next try either: it fails
+                    // (Try Again starts over) rather than waiting forever.
+                    throw VideoDownloadError.export(String(describing: error))
+                }
                 try? FileManager.default.removeItem(at: videoPart)
                 try? FileManager.default.removeItem(at: audioPart)
                 guard !Task.isCancelled, states[id] != nil, var done = self.entry(id) else {
@@ -355,7 +363,17 @@ public final class VideoDownloads {
 
     private func file(for id: String) -> URL { directory.appending(path: "\(id).mp4") }
 
-    private func part(_ id: String, _ kind: String) -> URL { directory.appending(path: "\(id).\(kind).part") }
+    /// AVFoundation tells a file's format by its extension (a `.part` file "cannot be opened"),
+    /// so the parts end in what they are.
+    private func part(_ id: String, _ kind: String) -> URL {
+        let url = directory.appending(path: "\(id).\(kind).part.\(kind == "video" ? "mp4" : "m4a")")
+        // The first build named them `<id>.<kind>.part`: what was fetched under that name is kept.
+        let old = directory.appending(path: "\(id).\(kind).part")
+        if FileManager.default.fileExists(atPath: old.path), !FileManager.default.fileExists(atPath: url.path) {
+            try? FileManager.default.moveItem(at: old, to: url)
+        }
+        return url
+    }
 
     private func save() {
         guard let data = try? JSONEncoder().encode(videos) else { return }

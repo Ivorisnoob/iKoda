@@ -69,7 +69,7 @@ final class FullScreenWindow {
 }
 
 /// Hands over the NSWindow a view lands in.
-private struct WindowReader: NSViewRepresentable {
+struct WindowReader: NSViewRepresentable {
     let found: (NSWindow) -> Void
 
     func makeNSView(context: Context) -> Probe { Probe(found: found) }

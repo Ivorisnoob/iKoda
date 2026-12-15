@@ -65,6 +65,8 @@ struct MacRootView: View {
     var body: some View {
         dialogs(nowPlayingLayer(routing(searching(splitView))))
             #if os(macOS)
+            // Space plays and pauses here, as in Music (issue #26); a video's page keeps it.
+            .playsOnSpaceBar(yieldsToVideoPage: true)
             // A daily check that finds a release opens Software Update, as Sparkle's apps do.
             .onChange(of: model.updates.offered) { _, release in
                 if release != nil { openWindow(id: SoftwareUpdateView.windowID) }

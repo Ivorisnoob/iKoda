@@ -7,10 +7,13 @@ import ObjectiveC
 ///
 /// The asset gets a `koda-cache:` URL, which AVFoundation can't load by itself, so it asks
 /// this loader for each byte range it wants. Bytes already on disk are answered from the
-/// file. For the rest one ranged request runs at a time, from the first byte any waiting
-/// request needs to the next byte already held; what arrives is written to the file and
-/// answered from there. When nobody is waiting it fills the song's remaining gaps, so a
-/// song that was skipped through still ends up whole. Everything runs on one serial queue.
+/// file. For the rest a ranged request reads on from the first byte a waiting request needs
+/// to the next byte already held; what arrives is written to the file and answered from
+/// there. A read AVFoundation makes far from where that request has got to gets a short
+/// request of its own beside it, rather than waiting for the whole song to stream past
+/// (issue #30: songs taking 8 to 10 seconds to start). When nobody is waiting it fills the
+/// song's remaining gaps, so a song that was skipped through still ends up whole.
+/// Everything runs on one serial queue.
 final class CachingLoader: NSObject, AVAssetResourceLoaderDelegate, @unchecked Sendable {
     private let stream: ResolvedStream
     private let length: Int64
@@ -18,16 +21,18 @@ final class CachingLoader: NSObject, AVAssetResourceLoaderDelegate, @unchecked S
     private let queue = DispatchQueue(label: "koda.cachingloader", qos: .userInitiated)
     private var session: URLSession!
     private var requests: [AVAssetResourceLoadingRequest] = []
-    private var task: URLSessionDataTask?
-    /// Where the running request's next byte belongs, and where it stops.
-    private var taskOffset: Int64 = 0
-    private var taskEnd: Int64 = 0
-    private var taskAccepted = false
+    /// The ranged requests running, at most `maxFetches` of them.
+    private var fetches: [Fetch] = []
     private var failure: Error?
 
-    /// A waiting request this close ahead of the running one is left to it rather than
+    /// A waiting request this close ahead of a running one is left to it rather than
     /// starting a request of its own.
     private static let reachAhead: Int64 = 512 * 1024
+    /// The request reading the song in order, and one beside it for a read far from there.
+    private static let maxFetches = 2
+    /// A request started beside a running one answers a read; it is kept short so it
+    /// doesn't stream the song a second time.
+    private static let sideFetch: Int64 = 1024 * 1024
     /// The most handed to AVFoundation in one go.
     private static let slice: Int64 = 512 * 1024
 
@@ -115,40 +120,71 @@ final class CachingLoader: NSObject, AVAssetResourceLoaderDelegate, @unchecked S
 
     // MARK: Fetching
 
+    /// One ranged request: where its next byte belongs in the file, and where it stops.
+    private final class Fetch {
+        let task: URLSessionDataTask
+        var offset: Int64
+        var end: Int64
+        var accepted = false
+
+        init(task: URLSessionDataTask, range: Range<Int64>) {
+            self.task = task
+            offset = range.lowerBound
+            end = range.upperBound
+        }
+
+        /// Whether a read waiting at `byte` will be reached by this request soon.
+        func reaches(_ byte: Int64) -> Bool {
+            byte >= offset && byte < min(end, offset + CachingLoader.reachAhead)
+        }
+    }
+
     private func fetchIfNeeded() {
         guard failure == nil else { return }
-        guard let needed = requests.compactMap({ $0.dataRequest?.currentOffset }).min() else {
+        let waiting = requests.compactMap { $0.dataRequest?.currentOffset }
+        guard !waiting.isEmpty else {
             // Nobody waiting: fill the song's gaps while there is no request running.
-            if task == nil, let gap = store.firstGap(stream.videoId) { start(gap) }
+            if fetches.isEmpty, let gap = store.firstGap(stream.videoId) { start(gap) }
             return
         }
-        if task != nil, needed >= taskOffset, needed < min(taskEnd, taskOffset + Self.reachAhead) { return }
-        guard let gap = store.firstGap(stream.videoId, from: needed) else { return }
-        task?.cancel()
-        start(gap)
+        // The gap each waiting read is stuck at, nearest the start first.
+        var gaps: [Range<Int64>] = []
+        for offset in Set(waiting).sorted() {
+            guard let gap = store.firstGap(stream.videoId, from: offset), !gaps.contains(gap) else { continue }
+            gaps.append(gap)
+        }
+        // A request no waiting read relies on was for a read AVFoundation gave up, as after a
+        // seek; it makes way, so the request for where playback is now reads the song in order.
+        for fetch in fetches where !gaps.contains(where: { fetch.reaches($0.lowerBound) }) {
+            fetch.task.cancel()
+            fetches.removeAll { $0 === fetch }
+        }
+        for gap in gaps {
+            guard !fetches.contains(where: { $0.reaches(gap.lowerBound) }), fetches.count < Self.maxFetches else { continue }
+            // The first request reads on to the next held byte; one beside it only answers this read.
+            let end = fetches.isEmpty ? gap.upperBound : min(gap.upperBound, gap.lowerBound + Self.sideFetch)
+            start(gap.lowerBound..<end)
+        }
     }
 
     private func start(_ range: Range<Int64>) {
         var request = URLRequest(url: stream.url)
         request.setValue("bytes=\(range.lowerBound)-\(range.upperBound - 1)", forHTTPHeaderField: "Range")
         request.setValue(stream.userAgent, forHTTPHeaderField: "User-Agent")
-        taskOffset = range.lowerBound
-        taskEnd = range.upperBound
-        taskAccepted = false
         let task = session.dataTask(with: request)
-        self.task = task
+        fetches.append(Fetch(task: task, range: range))
         task.resume()
     }
 
     /// Whether the response is audio for the range asked; checked once, on its first bytes.
-    private func accepts(_ response: URLResponse?) -> Bool {
+    private func accepts(_ response: URLResponse?, for fetch: Fetch) -> Bool {
         switch (response as? HTTPURLResponse)?.statusCode {
         case 206:
             return true
         case 200:
             // The range was ignored and the whole file is coming.
-            taskOffset = 0
-            taskEnd = length
+            fetch.offset = 0
+            fetch.end = length
             return true
         default:
             return false
@@ -156,35 +192,35 @@ final class CachingLoader: NSObject, AVAssetResourceLoaderDelegate, @unchecked S
     }
 
     fileprivate func received(_ data: Data, from task: URLSessionTask) {
-        guard task === self.task else { return }
-        if !taskAccepted {
-            guard accepts(task.response) else {
+        guard let fetch = fetches.first(where: { $0.task === task }) else { return }
+        if !fetch.accepted {
+            guard accepts(task.response, for: fetch) else {
                 // googlevideo refused the URL; AVFoundation fails the item and the player reloads it.
                 fail(URLError(.badServerResponse))
                 return
             }
-            taskAccepted = true
+            fetch.accepted = true
         }
         do {
-            try store.write(data, at: taskOffset, for: stream.videoId)
+            try store.write(data, at: fetch.offset, for: stream.videoId)
         } catch {
             fail(error)
             return
         }
-        taskOffset += Int64(data.count)
+        fetch.offset += Int64(data.count)
         serve()
     }
 
     fileprivate func completed(_ task: URLSessionTask, error: Error?) {
-        guard task === self.task else { return }
-        self.task = nil
+        guard let fetch = fetches.first(where: { $0.task === task }) else { return }
+        fetches.removeAll { $0 === fetch }
         if let error, (error as? URLError)?.code != .cancelled {
             fail(error)
             return
         }
         // A refusal can come with no body, and so without any bytes to check it on; retrying
         // it would loop.
-        if error == nil, !taskAccepted, !accepts(task.response) {
+        if error == nil, !fetch.accepted, !accepts(task.response, for: fetch) {
             fail(URLError(.badServerResponse))
             return
         }
@@ -193,8 +229,8 @@ final class CachingLoader: NSObject, AVAssetResourceLoaderDelegate, @unchecked S
 
     private func fail(_ error: Error) {
         failure = error
-        task?.cancel()
-        task = nil
+        for fetch in fetches { fetch.task.cancel() }
+        fetches = []
         serve()
     }
 }

@@ -254,6 +254,8 @@ public final class Player {
     private var retried: Set<UUID> = []
     private var extendingWithRadio = false
     private var startedReported: UUID?
+    /// When the current song was asked for, to log how long it took to be heard.
+    private var loadBegan: (id: UUID, at: Date)?
     private var observations: [NSKeyValueObservation] = []
     private var timeObserver: Any?
     private var nowPlayingArtworkFor: URL?
@@ -620,11 +622,14 @@ public final class Player {
         updateNowPlaying()
         persistQueue()
         if wantsToPlay { activateAudioSession() }
+        let began = Date()
+        loadBegan = wantsToPlay ? (item.id, began) : nil
 
         Task {
             do {
                 let stream = try await audio(for: item.song)
                 guard token == generation, queue.current?.id == item.id else { return }
+                AutoMixLog.note("\(stream.url.isFileURL ? "file" : "stream") for \(item.song.title) in \(Date().timeIntervalSince(began).s1) s")
                 let playerItem = makeItem(stream, song: item.song)
                 if usesChannels {
                     // Its channel goes on before it plays; adding one to a playing item can glitch.
@@ -1511,6 +1516,10 @@ public final class Player {
     private func reportStart() {
         guard let item = queue.current, startedReported != item.id else { return }
         startedReported = item.id
+        if let loadBegan, loadBegan.id == item.id {
+            AutoMixLog.note("\(item.song.title) heard \(Date().timeIntervalSince(loadBegan.at).s1) s after it was asked for")
+        }
+        loadBegan = nil
         sampleLedger()
         onSongStarted?(item.song)
         onItemStarted?(item)
@@ -1537,19 +1546,49 @@ public final class Player {
         }
     }
 
-    /// Waiting on the network for too long while the listener wants sound: reload the song where it was.
+    /// Waiting on the network for too long while the listener wants sound, with nothing more
+    /// arriving: reload the song where it was. A song whose audio is still coming in is on a
+    /// slow network, not broken, so it is waited for. Reloading it would throw away the
+    /// identity and then skip the song, which is how a slow start became a skipped song
+    /// (issue #30).
     private func armStallWatchdog(_ status: AVPlayer.TimeControlStatus) {
         stallWatchdog?.cancel()
-        guard status == .waitingToPlayAtSpecifiedRate, wantsToPlay, phase == .ready, let id = queue.current?.id else { return }
+        guard status == .waitingToPlayAtSpecifiedRate, wantsToPlay, phase == .ready, let current = queue.current else { return }
+        let id = current.id, videoId = current.song.id
         // A song that never got going is broken sooner than one that stalled mid-way on a slow network.
         let timeout = avPlayer.currentItem?.status == .readyToPlay ? stallTimeout : stallTimeout * 0.5
+        let waitingSince = Date()
+        let startProgress = loadProgress(of: videoId)
         stallWatchdog = Task { [weak self] in
-            try? await Task.sleep(for: timeout)
-            guard !Task.isCancelled, let self, self.wantsToPlay, self.queue.current?.id == id,
-                  self.avPlayer.timeControlStatus == .waitingToPlayAtSpecifiedRate else { return }
-            trace("stalled, reloading")
-            self.recover(id, at: self.position())
+            var progress = startProgress
+            while true {
+                try? await Task.sleep(for: timeout)
+                guard !Task.isCancelled, let self, self.wantsToPlay, self.queue.current?.id == id,
+                      self.avPlayer.timeControlStatus == .waitingToPlayAtSpecifiedRate else { return }
+                let now = self.loadProgress(of: videoId)
+                if now.bytes > progress.bytes || now.seconds > progress.seconds + 0.5 {
+                    AutoMixLog.note("still waiting to play after \(Date().timeIntervalSince(waitingSince).s1) s, audio still arriving "
+                        + "(\(now.bytes / 1024) KB held, \(now.seconds.s1) s buffered): waiting on")
+                    progress = now
+                    continue
+                }
+                trace("stalled, reloading")
+                AutoMixLog.note("stalled for \(Date().timeIntervalSince(waitingSince).s1) s with nothing arriving: reloading")
+                self.recover(id, at: self.position())
+                return
+            }
         }
+    }
+
+    /// How far the current song has loaded: bytes in its file, which grow from the first byte,
+    /// and seconds AVFoundation holds ahead, which grow only once it has read the song's header.
+    private func loadProgress(of videoId: String) -> (bytes: Int64, seconds: Double) {
+        let bytes = audioStore?.entry(videoId)?.ranges.count ?? 0
+        let seconds = (avPlayer.currentItem?.loadedTimeRanges ?? []).reduce(0.0) { total, value in
+            let duration = value.timeRangeValue.duration.seconds
+            return total + (duration.isFinite ? duration : 0)
+        }
+        return (bytes, seconds)
     }
 
     /// Whether `item` stopped short of its end rather than finishing.

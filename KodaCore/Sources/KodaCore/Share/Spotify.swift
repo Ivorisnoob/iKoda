@@ -119,32 +119,42 @@ public struct SpotifyCollection: Hashable, Sendable {
     public var byline: String?
     public var artwork: Artwork?
     public var tracks: [SpotifyTrack]
+    /// How many songs the playlist holds, when Spotify's web player said (`SpotifyWebList`).
+    public var total: Int?
 
     /// The embed page lists no more than this many songs of a playlist and has no next page; the
-    /// rest are only on Spotify's API, which needs a key. [verified December 2026: 100, as Koda for
+    /// rest come from `SpotifyWebList`. [verified December 2026: 100, as Koda for
     /// Android found in October]
     public static let embedTrackLimit = 100
 
-    /// A playlist this long may have more songs than the page shows.
+    /// Songs are missing from `tracks`, or may be: without a total, a playlist as long as the
+    /// page's limit may have more.
     public var mayBeCut: Bool {
-        if case .playlist = link { return tracks.count >= Self.embedTrackLimit }
-        return false
+        guard case .playlist = link else { return false }
+        if let total { return tracks.count < total }
+        return tracks.count >= Self.embedTrackLimit
     }
 }
 
 /// Reading Spotify's public embed pages and MusicBrainz's answers about Spotify links. Nothing
 /// here uses a Spotify account or key, or anything Spotify keeps behind one.
 public enum SpotifyPages {
-    /// The embed page's state, in its `__NEXT_DATA__` script: `props.pageProps.state.data.entity`.
+    /// The embed page's state, in its `__NEXT_DATA__` script: `props.pageProps.state`.
     /// [verified December 2026, anonymous]
-    static func entity(html: String) -> JSON? {
+    static func state(html: String) -> JSON? {
         let pattern = #"<script id="__NEXT_DATA__" type="application/json">(.*?)</script>"#
         guard let regex = try? NSRegularExpression(pattern: pattern, options: [.dotMatchesLineSeparators]),
               let match = regex.firstMatch(in: html, range: NSRange(html.startIndex..., in: html)),
               let range = Range(match.range(at: 1), in: html),
               let json = try? JSON(data: Data(html[range].utf8)) else { return nil }
-        let entity = json["props"]["pageProps"]["state"]["data"]["entity"]
-        return entity.isObject ? entity : nil
+        let state = json["props"]["pageProps"]["state"]
+        return state.isObject ? state : nil
+    }
+
+    /// What the page is about: the state's `data.entity`.
+    static func entity(html: String) -> JSON? {
+        guard let entity = state(html: html)?["data"]["entity"], entity.isObject else { return nil }
+        return entity
     }
 
     /// A song's embed page: `title`, `artists` as `{name, uri}`, `duration` in milliseconds.

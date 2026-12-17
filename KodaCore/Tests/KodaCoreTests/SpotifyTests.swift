@@ -97,6 +97,50 @@ import Testing
         #expect(SpotifyPages.artists(inSubtitle: "Tyler, The Creator,\u{00A0}Kali Uchis") == ["Tyler, The Creator", "Kali Uchis"])
     }
 
+    // MARK: The whole playlist, from Spotify's web player
+
+    @Test func readsAPlaylistsSongsWhole() throws {
+        let web = try fixture("spotify-web")
+        // The last entry is a file on the owner's computer.
+        #expect(SpotifyWebList.trackIDs(web["playlist"])?.count == 3)
+        #expect(SpotifyWebList.trackIDs(try JSON(data: Data(#"{"length":5,"contents":{"truncated":true,"items":[]}}"#.utf8))) == nil)
+        #expect(SpotifyWebList.accessToken(state: try JSON(data: Data(#"{"settings":{"session":{"accessToken":"abc"}}}"#.utf8))) == "abc")
+
+        // The request that was really sent, and Spotify's answer to one of four songs.
+        let ids = ["1BxfuPKGuaTgP7aM0Bbdwr", "4UMIv5jd9gK98a39BQRD9X"]
+        #expect(SpotifyWebList.detailsRequest(ids: ids).base64EncodedString() == web["request"].string)
+        let answer = try #require(web["tracks"].string.flatMap { Data(base64Encoded: $0) })
+        let tracks = SpotifyWebList.details(answer)
+        #expect(tracks.count == 3, "one id was no song")
+        #expect(tracks[ids[0]] == SpotifyTrack(id: ids[0], title: "Cruel Summer", artists: ["Taylor Swift"], duration: 178.426))
+        #expect(tracks[ids[1]]?.artists == ["Pritam", "Arijit Singh", "Amitabh Bhattacharya"])
+        #expect(tracks["5hVghJ4KaYES3BFUATCYn0"]?.artists == ["Tyler, The Creator"])
+        // Cut short, or not protocol buffers at all: nothing, and no crash.
+        for length in stride(from: 0, to: answer.count, by: 97) { _ = SpotifyWebList.details(answer.prefix(length)) }
+        #expect(SpotifyWebList.details(Data("<html>Busy</html>".utf8)).isEmpty)
+    }
+
+    @Test func aKnownTotalSaysWhetherAPlaylistIsCut() {
+        let song = SpotifyTrack(id: nil, title: "Song", artists: ["Artist"], duration: 180)
+        var list = SpotifyCollection(link: .playlist(id: "37i9dQZF1DXcBWIGoYBM5M"), name: "Long", byline: nil, artwork: nil,
+                                     tracks: Array(repeating: song, count: 98), total: 9918)
+        // The page leaves local files out of its 100, so a long playlist can show fewer.
+        #expect(list.mayBeCut)
+        list.tracks = Array(repeating: song, count: 150)
+        list.total = 150
+        #expect(!list.mayBeCut)
+    }
+
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["KODA_LIVE"] != nil))
+    func liveLongSpotifyPlaylist() async throws {
+        let resolver = SpotifyResolver(music: YouTubeMusic())
+        let url = try #require(URL(string: "https://open.spotify.com/playlist/5Rrf7mqN8uus2AaQQQNdc1"))
+        guard case .collection(let list) = try await resolver.resolve(url) else { Issue.record("no playlist"); return }
+        #expect(list.tracks.count > 400)
+        #expect(!list.mayBeCut)
+        #expect(list.tracks.allSatisfy { !$0.title.isEmpty && !$0.artists.isEmpty && $0.duration != nil })
+    }
+
     // MARK: MusicBrainz
 
     @Test func findsTheYouTubeMusicSongALinkPlays() throws {

@@ -30,6 +30,8 @@ final class SpotifyImportModel {
 
     let url: URL
     private(set) var phase: Phase = .finding
+    /// The next song to search for by name.
+    @ObservationIgnored private var nextByName = 0
     var rows: [Row] = []
 
     init(url: URL) {
@@ -73,28 +75,59 @@ final class SpotifyImportModel {
         }
     }
 
+    /// Three searches at a time, so a playlist of hundreds doesn't take many minutes.
     private func matchByName(app: AppModel) async {
-        for index in rows.indices {
+        nextByName = 0
+        await withTaskGroup(of: Void.self) { group in
+            for _ in 0..<3 {
+                group.addTask { await self.searchNames(app: app) }
+            }
+        }
+    }
+
+    private func searchNames(app: AppModel) async {
+        while nextByName < rows.count {
+            let index = nextByName
+            nextByName += 1
+            if rows[index].song == nil {
+                guard await searchName(index, app: app) else {
+                    // YouTube keeps asking Koda to slow down: what's left is for the links to find.
+                    nextByName = rows.count
+                    guard !Task.isCancelled else { return }
+                    for rest in rows.indices { rows[rest].triedName = true }
+                    return
+                }
+                // A little apart, as Koda for Android does.
+                try? await Task.sleep(for: .milliseconds(250))
+            }
             guard !Task.isCancelled else { return }
-            guard rows[index].song == nil else { rows[index].triedName = true; continue }
+            rows[index].triedName = true
+        }
+    }
+
+    /// Searches for one song. Told to slow down, it waits and asks again; false when that didn't
+    /// help, or the sheet closed.
+    private func searchName(_ index: Int, app: AppModel) async -> Bool {
+        for wait in [15, 45, 0] {
             do {
                 if let song = try await app.spotify.songByName(rows[index].track), rows[index].match != .link {
                     rows[index].song = song
                     rows[index].match = .name
                 }
+                return true
             } catch MusicError.rateLimited {
-                // YouTube asked Koda to slow down: what's left is for the links to find.
-                for rest in index..<rows.count { rows[rest].triedName = true }
-                return
-            } catch {}
-            rows[index].triedName = true
-            // One search at a time, a little apart, as Koda for Android does.
-            try? await Task.sleep(for: .milliseconds(250))
+                guard wait > 0 else { return false }
+                try? await Task.sleep(for: .seconds(wait))
+            } catch {
+                return !Task.isCancelled
+            }
+            guard !Task.isCancelled else { return false }
         }
+        return false
     }
 
     private func matchByLink(app: AppModel) async {
-        for index in rows.indices where rows[index].track.id != nil {
+        while let index = nextByLink {
             guard !Task.isCancelled else { return }
             if let videoId = await app.spotify.songByLink(rows[index].track),
                let song = try? await app.music.songs([videoId]).first {
@@ -103,6 +136,12 @@ final class SpotifyImportModel {
             }
             rows[index].triedLink = true
         }
+    }
+
+    /// The next song to ask about by its link: those no search found come first, since a long
+    /// playlist's links take many minutes.
+    private var nextByLink: Int? {
+        rows.firstIndex { !$0.triedLink && $0.triedName && $0.song == nil } ?? rows.firstIndex { !$0.triedLink }
     }
 }
 
@@ -225,7 +264,7 @@ struct SpotifyImportSheet: View {
             }
             if collection.mayBeCut {
                 Section {
-                    CutPlaylistNotice()
+                    CutPlaylistNotice(shown: collection.tracks.count, total: collection.total)
                 }
             }
             Section {
@@ -240,11 +279,13 @@ struct SpotifyImportSheet: View {
     private var footer: String {
         var lines: [String] = []
         if model.isMatching {
-            lines.append("Finding \(model.rows.count) songs on YouTube Music: each by its Spotify link where MusicBrainz knows it, otherwise by title, artist and length.")
+            lines.append("Found \(model.foundCount) of \(model.rows.count) songs on YouTube Music so far: each by its Spotify link where MusicBrainz knows it, otherwise by title, artist and length.")
         } else {
             lines.append("Found \(model.foundCount) of \(model.rows.count) songs on YouTube Music.")
         }
-        lines.append("Add makes a playlist of your own with the songs that are ticked.")
+        lines.append(model.isMatching
+                     ? "Add makes a playlist of your own with the ticked songs found by then."
+                     : "Add makes a playlist of your own with the songs that are ticked.")
         return lines.joined(separator: " ")
     }
 
@@ -274,16 +315,18 @@ struct SpotifyImportSheet: View {
     }
 }
 
-/// Said above the songs of a playlist the embed page may have cut, so nobody adds a long
-/// playlist thinking it came whole: Spotify's page lists no more than 100 songs and has no next
-/// page, and its API is closed to Koda (it needs a developer account with Premium).
+/// Said above the songs of a playlist that didn't come whole, so nobody adds it thinking it did:
+/// Spotify's web player didn't give the rest, which leaves the embed page's 100 songs at most.
 private struct CutPlaylistNotice: View {
+    let shown: Int
+    let total: Int?
+
     var body: some View {
         Label {
             VStack(alignment: .leading, spacing: 2) {
-                Text("Only the First \(SpotifyCollection.embedTrackLimit) Songs")
+                Text(total.map { "Only \(shown) of \($0) Songs" } ?? "Only the First \(shown) Songs")
                     .font(.scaled(.headline))
-                Text("Spotify shows Koda no more than \(SpotifyCollection.embedTrackLimit) songs of a playlist, so any after that won't be added.")
+                Text("Spotify didn't give Koda the rest of this playlist, so those songs won't be added. Opening the link again later may help.")
                     .font(.scaled(.subheadline))
                     .foregroundStyle(.secondary)
             }

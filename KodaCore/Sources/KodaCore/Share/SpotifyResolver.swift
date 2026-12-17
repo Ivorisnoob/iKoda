@@ -37,7 +37,8 @@ public enum SpotifyMatch: Sendable, Equatable {
 ///   results to choose from.
 /// - Albums: MusicBrainz's release for the link, and its YouTube Music audio playlist, which
 ///   names the album. Otherwise an album with the same name by the same artist, else its songs.
-/// - Playlists: the embed page's songs, each found by name at once and by its own Spotify link
+/// - Playlists: every song, read as Spotify's own web pages do (`SpotifyWebList`), or the embed
+///   page's first 100 when that fails; each found by name at once and by its own Spotify link
 ///   through MusicBrainz as the listener looks them over; a link beats a name.
 public actor SpotifyResolver {
     private let music: YouTubeMusic
@@ -78,7 +79,7 @@ public actor SpotifyResolver {
         case .track: return try await track(link)
         case .album: return try await album(link)
         case .playlist:
-            guard let collection = await collection(link) else { throw SpotifyError.unreadable }
+            guard let collection = await playlist(link) else { throw SpotifyError.unreadable }
             return .collection(collection)
         }
     }
@@ -150,6 +151,80 @@ public actor SpotifyResolver {
         return nil
     }
 
+    // MARK: A playlist
+
+    /// The embed page's playlist, with all its songs where Spotify's web player gives them.
+    private func playlist(_ link: SpotifyLink) async -> SpotifyCollection? {
+        guard let state = await embedState(link), var collection = SpotifyPages.collection(state["data"]["entity"], link: link) else { return nil }
+        // Asked for a short list too: the page leaves entries out of its 100, so its own count
+        // doesn't tell whether there are more.
+        guard let token = SpotifyWebList.accessToken(state: state), let ids = await trackIDs(link, token: token) else { return collection }
+        collection.total = ids.count
+        guard ids.count > collection.tracks.count else { return collection }
+        let (tracks, isWhole) = await details(ids, token: token)
+        if isWhole {
+            collection.tracks = tracks
+            // Songs Spotify took down have no details, and aren't missing.
+            collection.total = tracks.count
+        } else if tracks.count > collection.tracks.count {
+            collection.tracks = tracks
+        }
+        return collection
+    }
+
+    private func trackIDs(_ link: SpotifyLink, token: String) async -> [String]? {
+        guard let url = SpotifyWebList.playlistURL(id: link.id),
+              let data = await webPlayer(URLRequest(url: url), accept: "application/json", token: token),
+              let json = try? JSON(data: data) else { return nil }
+        return SpotifyWebList.trackIDs(json)
+    }
+
+    /// The songs' titles, artists and lengths in the playlist's order, three batches at a time.
+    /// When a batch fails, the songs before it are kept.
+    private func details(_ ids: [String], token: String) async -> (tracks: [SpotifyTrack], isWhole: Bool) {
+        let batches = stride(from: 0, to: ids.count, by: SpotifyWebList.batchSize).map {
+            Array(ids[$0..<min($0 + SpotifyWebList.batchSize, ids.count)])
+        }
+        var tracks: [SpotifyTrack] = []
+        for start in stride(from: 0, to: batches.count, by: 3) {
+            let group = Array(batches[start..<min(start + 3, batches.count)])
+            let answers = await withTaskGroup(of: (Int, [String: SpotifyTrack]?).self) { tasks in
+                for (index, batch) in group.enumerated() {
+                    tasks.addTask { (index, await self.details(batch: batch, token: token)) }
+                }
+                var answers: [Int: [String: SpotifyTrack]] = [:]
+                for await (index, answer) in tasks { answers[index] = answer }
+                return answers
+            }
+            for (index, batch) in group.enumerated() {
+                guard let answer = answers[index] else { return (tracks, false) }
+                tracks += batch.compactMap { answer[$0] }
+            }
+        }
+        return (tracks, true)
+    }
+
+    private func details(batch ids: [String], token: String) async -> [String: SpotifyTrack]? {
+        var request = URLRequest(url: SpotifyWebList.detailsURL)
+        request.httpMethod = "POST"
+        request.httpBody = SpotifyWebList.detailsRequest(ids: ids)
+        request.setValue("application/x-protobuf", forHTTPHeaderField: "Content-Type")
+        guard let data = await webPlayer(request, accept: "application/x-protobuf", token: token) else { return nil }
+        let tracks = SpotifyWebList.details(data)
+        // An answer with none of them is one Koda can't read, not a batch of removed songs.
+        return tracks.isEmpty ? nil : tracks
+    }
+
+    private func webPlayer(_ request: URLRequest, accept: String, token: String) async -> Data? {
+        var request = request
+        request.setValue(Self.browser, forHTTPHeaderField: "User-Agent")
+        request.setValue(accept, forHTTPHeaderField: "Accept")
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        guard let (data, response) = try? await session.data(for: request),
+              (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        return data
+    }
+
     // MARK: Spotify's page
 
     private func collection(_ link: SpotifyLink) async -> SpotifyCollection? {
@@ -157,15 +232,20 @@ public actor SpotifyResolver {
         return SpotifyPages.collection(entity, link: link)
     }
 
-    /// The public embed page's state, as a browser asks for it.
     private func embed(_ link: SpotifyLink) async -> JSON? {
+        guard let entity = await embedState(link)?["data"]["entity"], entity.isObject else { return nil }
+        return entity
+    }
+
+    /// The public embed page's state, as a browser asks for it.
+    private func embedState(_ link: SpotifyLink) async -> JSON? {
         var request = URLRequest(url: link.embedURL)
         request.setValue(Self.browser, forHTTPHeaderField: "User-Agent")
         request.setValue("en", forHTTPHeaderField: "Accept-Language")
         guard let (data, response) = try? await session.data(for: request),
               (response as? HTTPURLResponse)?.statusCode == 200,
               let html = String(data: data, encoding: .utf8) else { return nil }
-        return SpotifyPages.entity(html: html)
+        return SpotifyPages.state(html: html)
     }
 
     /// The embed page is the same for every browser; Safari's name is the one Koda's devices have.

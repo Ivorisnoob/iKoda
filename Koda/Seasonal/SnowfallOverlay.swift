@@ -18,6 +18,7 @@ struct SnowfallOverlay: View {
     var isPaused = false
 
     @Environment(AppModel.self) private var model
+    @Environment(Player.self) private var player
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
@@ -30,9 +31,16 @@ struct SnowfallOverlay: View {
     /// the battery it takes; the Mac at 60.
     private static let frameInterval: TimeInterval = Platform.isMac ? 1.0 / 60 : 1.0 / 30
 
-    private var isOut: Bool {
+    private var snows: Bool {
         model.settings.festiveSnow && isWanted && inSeason && !reduceMotion && !isStrained
     }
+
+    /// The lights along the player bar stay with Reduce Motion, resting rather than twinkling.
+    private var isLit: Bool {
+        model.settings.festiveLights && isWanted && inSeason && !isStrained
+    }
+
+    private var isOut: Bool { snows || isLit }
 
     private var isMoving: Bool {
         isOut && !isPaused && scenePhase == .active && !isCovered
@@ -44,9 +52,19 @@ struct SnowfallOverlay: View {
                 SnowAnchor(engine: engine)
                 TimelineView(.animation(minimumInterval: Self.frameInterval, paused: !isMoving)) { timeline in
                     Canvas { context, size in
-                        engine.advance(to: timeline.date, size: size)
-                        guard let field = engine.field else { return }
-                        SnowPainter(isDark: colorScheme == .dark).draw(field, in: &context)
+                        engine.advance(to: timeline.date, size: size, snows: snows)
+                        if let field = engine.field {
+                            SnowPainter(isDark: colorScheme == .dark).draw(field, in: &context)
+                        }
+                        guard isLit else { return }
+                        let lights = FestiveLights.shared
+                        let painter = LightsPainter(isDark: colorScheme == .dark,
+                                                    time: reduceMotion ? 0 : timeline.date.timeIntervalSinceReferenceDate,
+                                                    pattern: lights.pattern(at: timeline.date, reduceMotion: reduceMotion),
+                                                    colors: lights.colors)
+                        for (index, ledge) in engine.litLedges.enumerated() {
+                            painter.drawRoofline(along: ledge.frame, inset: ledge.inset, firstBulb: index * 32, in: &context)
+                        }
                     }
                 }
                 .transition(.opacity)
@@ -60,12 +78,19 @@ struct SnowfallOverlay: View {
             Snowfall.shared.setOn(out)
             if !out { engine.reset() }
         }
-        .onChange(of: isMoving, initial: true) { _, moving in engine.setMoving(moving) }
+        // Tilt is read only for falling snow; the lights alone don't need it.
+        .onChange(of: isMoving && snows, initial: true) { _, moving in engine.setMoving(moving) }
+        .onChange(of: snows) { _, snows in if !snows { engine.reset() } }
+        // The lights follow the playing song's colours and beat.
+        .task(id: isLit ? player.current?.id ?? "" : nil) {
+            guard isLit else { return }
+            await FestiveLights.shared.follow(player)
+        }
         // A cover presented over the whole window can take this view out of it and put it back,
         // which the changes above don't see.
         .onAppear {
             Snowfall.shared.setOn(isOut)
-            engine.setMoving(isMoving)
+            engine.setMoving(isMoving && snows)
         }
         .onDisappear {
             engine.setMoving(false)
@@ -92,6 +117,8 @@ struct SnowfallOverlay: View {
 @MainActor
 final class SnowEngine {
     private(set) var field: SnowField?
+    /// The ledges with lights along them, as of the last frame.
+    private(set) var litLedges: [SnowField.Ledge] = []
     weak var anchor: SnowPlatformView?
     private var lastDate: Date?
     private var isMoving = false
@@ -126,14 +153,20 @@ final class SnowEngine {
         #endif
     }
 
-    func advance(to date: Date, size: CGSize) {
+    func advance(to date: Date, size: CGSize, snows: Bool) {
         guard size.width > 0, size.height > 0 else { return }
+        let ledges = anchor.map { Snowfall.shared.ledges(in: $0) } ?? []
+        litLedges = Snowfall.shared.litLedges
+        guard snows else {
+            field = nil
+            lastDate = nil
+            return
+        }
         if field == nil { field = SnowField(bounds: size) } else { field?.resize(to: size) }
         let elapsed = lastDate.map { date.timeIntervalSince($0) } ?? 0
         lastDate = date
         guard elapsed > 0, var field else { return }
         let interval = min(elapsed, 0.2)
-        let ledges = anchor.map { Snowfall.shared.ledges(in: $0) } ?? []
         let weather = weather(after: interval)
         // The field takes at most a twentieth of a second at a time; a slow frame takes two.
         let steps = Int((interval / (1.0 / 20)).rounded(.up))
@@ -224,96 +257,3 @@ extension SnowAnchor: NSViewRepresentable {
     func updateNSView(_ view: NSView, context: Context) { engine.anchor = view }
 }
 #endif
-
-/// How snow looks: soft near flakes with a glow, faint far ones, drifts that are white on top
-/// and a little blue in their shade. On a light page each piece gets a faint grey edge, or
-/// white on white would vanish.
-private struct SnowPainter {
-    var isDark: Bool
-
-    private static let shade = Color(red: 0.86, green: 0.9, blue: 0.97)
-    private static let edge = Color(white: 0.55, opacity: 0.22)
-
-    func draw(_ field: SnowField, in context: inout GraphicsContext) {
-        drawDrifts(field.drifts, in: &context)
-        for flake in field.flakes where flake.depth < SnowField.settlingDepth && !flake.isClump {
-            drawFar(flake, in: &context)
-        }
-        for flake in field.flakes where flake.depth >= SnowField.settlingDepth || flake.isClump {
-            drawNear(flake, in: &context)
-        }
-    }
-
-    private func circle(_ center: CGPoint, _ radius: CGFloat) -> Path {
-        Path(ellipseIn: CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2))
-    }
-
-    private func drawFar(_ flake: SnowField.Flake, in context: inout GraphicsContext) {
-        let opacity = 0.35 + 0.55 * Double(flake.depth)
-        if !isDark { context.fill(circle(flake.position, flake.radius + 0.6), with: .color(Self.edge.opacity(opacity))) }
-        context.fill(circle(flake.position, flake.radius), with: .color(.white.opacity(opacity)))
-    }
-
-    private func drawNear(_ flake: SnowField.Flake, in context: inout GraphicsContext) {
-        let r = flake.radius
-        if !isDark { context.fill(circle(flake.position, r + 0.8), with: .color(Self.edge)) }
-        if !flake.isClump {
-            let glow = Gradient(colors: [.white.opacity(isDark ? 0.45 : 0.3), .white.opacity(0)])
-            context.fill(circle(flake.position, r * 1.8),
-                         with: .radialGradient(glow, center: flake.position, startRadius: r * 0.5, endRadius: r * 1.8))
-        }
-        context.fill(circle(flake.position, flake.isClump ? r : r * 0.75), with: .color(.white.opacity(0.95)))
-    }
-
-    private func drawDrifts(_ drifts: [SnowField.Drift], in context: inout GraphicsContext) {
-        let shapes = drifts.compactMap { drift -> (Path, CGRect, CGFloat)? in
-            guard let path = Self.path(for: drift) else { return nil }
-            return (path, path.boundingRect, drift.presence)
-        }
-        guard !shapes.isEmpty else { return }
-        context.drawLayer { layer in
-            if !isDark {
-                layer.addFilter(.shadow(color: .black.opacity(0.25 * 0.2), radius: 1.2, x: 0, y: 0.4))
-            }
-            for (path, rect, presence) in shapes {
-                var copy = layer
-                copy.opacity = Double(presence)
-                copy.fill(path, with: .linearGradient(Gradient(colors: [.white, Self.shade]),
-                                                      startPoint: CGPoint(x: rect.midX, y: rect.minY),
-                                                      endPoint: CGPoint(x: rect.midX, y: rect.maxY)))
-                if !isDark { copy.stroke(path, with: .color(Color(white: 0.6, opacity: 0.35)), lineWidth: 0.5) }
-            }
-        }
-    }
-
-    /// The snow on one ledge: only where it has built up, so a bare ledge draws no line, with
-    /// the top smoothed through the midpoints between its points.
-    static func path(for drift: SnowField.Drift) -> Path? {
-        let points = drift.surface
-        guard points.count > 2 else { return nil }
-        let base = drift.frame.minY + 0.4
-        let raised = points.map { drift.frame.minY - $0.y > 0.12 }
-        var path = Path()
-        var index = 0
-        while index < points.count {
-            guard raised[index] else { index += 1; continue }
-            // A run of raised points, with the ledge-level neighbour on each side.
-            let first = max(index - 1, 0)
-            var last = index
-            while last + 1 < points.count, raised[last + 1] { last += 1 }
-            last = min(last + 1, points.count - 1)
-            let run = Array(points[first...last])
-            path.move(to: CGPoint(x: run[0].x, y: base))
-            path.addLine(to: run[0])
-            for i in 1..<run.count {
-                let mid = CGPoint(x: (run[i - 1].x + run[i].x) / 2, y: (run[i - 1].y + run[i].y) / 2)
-                path.addQuadCurve(to: mid, control: run[i - 1])
-            }
-            path.addLine(to: run[run.count - 1])
-            path.addLine(to: CGPoint(x: run[run.count - 1].x, y: base))
-            path.closeSubpath()
-            index = last + 1
-        }
-        return path.isEmpty ? nil : path
-    }
-}

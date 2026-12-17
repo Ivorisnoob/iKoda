@@ -976,6 +976,18 @@ public final class Player {
 
     // MARK: - AutoMix
 
+    /// The playing song's beats as AutoMix measures them, for something drawn in time with the
+    /// music (the holidays' lights). Only when that costs no download: measurements already
+    /// taken, or the song's audio held whole on the device, which is decoded once and kept.
+    public func measuredBeats() async -> TrackAnalysis? {
+        guard let song = current, let stream = currentStream, stream.videoId == song.id else { return nil }
+        let analyzer = autoMixAnalyzer()
+        if let known = await analyzer.known(song.id) { return known }
+        let whole = stream.url.isFileURL || audioStore?.entry(song.id)?.isComplete == true
+        guard whole else { return nil }
+        return await analyzer.analysis(for: stream, title: song.title)
+    }
+
     private func autoMixAnalyzer() -> AutoMixAnalyzer {
         if let analyzer { return analyzer }
         let made = AutoMixAnalyzer(store: audioStore, directory: storage)

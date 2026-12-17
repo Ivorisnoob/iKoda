@@ -59,7 +59,7 @@ struct MacPlayerBar: View {
         .padding(.trailing, 14)
         .frame(height: CGFloat(64).scaled)
         .glassEffect(.regular, in: .capsule)
-        .snowLedge(capsule: true)
+        .snowLedge(capsule: true, lights: true)
         // The whole bar takes its clicks: through the glass between its buttons they reached the
         // page scrolling underneath, and a click beside the speaker played a song in the list.
         .contentShape(.capsule)

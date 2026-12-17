@@ -19,6 +19,16 @@ public struct SnowField: Sendable {
         public var depth: CGFloat
         /// Snow knocked off a ledge: it falls once and isn't sent round again.
         public var isClump: Bool
+        /// A large, near flake drawn as a six-armed crystal: the ones that make it read as snow
+        /// rather than dots. It turns as it falls and tumbles, so its arms foreshorten.
+        public var isCrystal = false
+        /// The crystal's turn (radians) and tumble (0 face-on, π/2 edge-on).
+        public var spin: CGFloat = 0
+        public var tumble: CGFloat = 0
+        /// Which of a few crystal shapes it is: branches long or short, a plate at the centre.
+        public var variant: Int = 0
+        var spinRate: CGFloat = 0
+        var tumbleRate: CGFloat = 0
         var phase: CGFloat
         var swayRate: CGFloat
         var swayReach: CGFloat
@@ -114,9 +124,11 @@ public struct SnowField: Sendable {
 
     /// Numbers chosen by eye for snow that reads as light and calm on a phone.
     enum Tuning {
-        /// One flake for this much screen, between the limits: about 75 on an iPhone.
-        static let areaPerFlake: CGFloat = 4_500
-        static let fewest = 24, most = 160
+        /// One flake for this much screen, between the limits: about 125 on an iPhone.
+        static let areaPerFlake: CGFloat = 2_800
+        static let fewest = 30, most = 240
+        /// Share of the near flakes drawn as crystals.
+        static let crystalShare: CGFloat = 0.3
         /// Flakes deeper than this are close enough to settle.
         static let settlingDepth: CGFloat = 0.5
         /// Falling speed, far to near, in points a second: snow drifts down rather than drops.
@@ -125,25 +137,34 @@ public struct SnowField: Sendable {
         static let airGrip: CGFloat = 1.6
         /// Sideways speed added at full tilt, near flakes, in points a second.
         static let tiltPull: CGFloat = 80
-        static let binWidth: CGFloat = 3
-        /// Snow a flake adds to a drift, per point of its radius squared (points²).
-        static let fluff: CGFloat = 2.2
+        static let binWidth: CGFloat = 2
+        /// Snow a flake adds to a drift, per point of its radius squared (points²); a crystal
+        /// counts as a flake of `depositRadius` at most, or one would bury a card.
+        static let fluff: CGFloat = 3
+        static let depositRadius: CGFloat = 3.2
         /// Drifts melt by half in this many seconds, plus a little all the time, so they never pile up.
-        static let halfLife: TimeInterval = 50
-        static let melt: CGFloat = 0.01
+        static let halfLife: TimeInterval = 150
+        static let melt: CGFloat = 0.004
         /// Tallest a drift gets, and at most this share of its ledge's width.
-        static let tallest: CGFloat = 8
-        static let tallestShare: CGFloat = 0.08
+        static let tallest: CGFloat = 16
+        static let tallestShare: CGFloat = 0.12
         /// Steepest step between neighbouring bins before snow slumps sideways.
-        static let steepest: CGFloat = 0.9
+        static let steepest: CGFloat = 0.8
+        /// How fast a drift's surface evens out, as a diffusion rate (points² a second): fresh
+        /// snow rounds into a soft mound instead of standing as a heap of separate flakes.
+        static let smoothing: CGFloat = 6
+        /// Snow at each end of a ledge rounds off at about this slope (rise per point in from
+        /// the end), from a lip this high: nothing holds snow past a card's corner.
+        static let endSlope: CGFloat = 0.8
+        static let endLip: CGFloat = 0.6
         /// A ledge that moved more than this in a frame sheds its snow.
         static let jolt: CGFloat = 0.6
         /// Snow settles only on a ledge still for this long.
         static let settleAfter: TimeInterval = 0.25
         /// Snow in one clump that falls when a drift is shed (points²).
         static let clumpVolume: CGFloat = 10
-        static let clumpsPerShed = 36
-        static let mostClumps = 160
+        static let clumpsPerShed = 48
+        static let mostClumps = 200
         /// Tilt below this leaves drifts where they are: phones are never held quite level.
         static let tiltDeadZone: CGFloat = 0.12
         /// How fast a tilt slides drifts along, in bins a second at full tilt (15 points a second).
@@ -226,15 +247,33 @@ public struct SnowField: Sendable {
         // A little more than half far away: depth comes from the small ones.
         let near = random.next(in: 0...1) < 0.48
         let depth = near ? random.next(in: Tuning.settlingDepth...1) : random.next(in: 0...0.45)
-        let radius = near ? 1.7 + 1.9 * depth * random.next(in: 0.7...1) : 0.8 + 0.9 * depth / 0.45
-        let fall = fallSpeed(depth)
-        return Flake(position: CGPoint(x: random.next(in: -60...bounds.width + 60), y: -radius - random.next(in: 0...40)),
-                     velocity: CGVector(dx: 0, dy: fall * 0.7),
-                     radius: radius, depth: depth, isClump: false,
-                     phase: random.next(in: 0...(2 * .pi)),
-                     swayRate: random.next(in: 0.6...1.4),
-                     swayReach: (4 + 10 * depth) * random.next(in: 0.6...1),
-                     settlesIn: 0)
+        let crystal = near && depth > 0.62 && random.next(in: 0...1) < Tuning.crystalShare / 0.76
+        let radius: CGFloat
+        if crystal {
+            radius = 4.5 + 4 * (depth - 0.62) / 0.38 * random.next(in: 0.75...1)
+        } else if near {
+            radius = 2 + 2.2 * depth * random.next(in: 0.7...1)
+        } else {
+            radius = 0.9 + 1 * depth / 0.45
+        }
+        // Big crystals catch the air: they fall slower and swing wider.
+        let fall = fallSpeed(depth) * (crystal ? 0.72 : 1)
+        var flake = Flake(position: CGPoint(x: random.next(in: -60...bounds.width + 60), y: -radius - random.next(in: 0...40)),
+                          velocity: CGVector(dx: 0, dy: fall * 0.7),
+                          radius: radius, depth: depth, isClump: false,
+                          phase: random.next(in: 0...(2 * .pi)),
+                          swayRate: random.next(in: 0.6...1.4),
+                          swayReach: (4 + 10 * depth) * random.next(in: 0.6...1) * (crystal ? 1.4 : 1),
+                          settlesIn: 0)
+        if crystal {
+            flake.isCrystal = true
+            flake.spin = random.next(in: 0...(.pi / 3))
+            flake.spinRate = random.next(in: 0.25...0.9) * (random.next(in: 0...1) < 0.5 ? -1 : 1)
+            flake.tumble = random.next(in: 0...(2 * .pi))
+            flake.tumbleRate = random.next(in: 0.3...1.1)
+            flake.variant = Int(random.next(in: 0...2.999))
+        }
+        return flake
     }
 
     private func fallSpeed(_ depth: CGFloat) -> CGFloat {
@@ -253,7 +292,7 @@ public struct SnowField: Sendable {
             // Nearer flakes feel the air and the tilt more: parallax as much as physics.
             let reach = 0.4 + 0.6 * flake.depth
             let target = CGVector(dx: (wind + weather.tilt * Tuning.tiltPull) * reach,
-                                  dy: fallSpeed(flake.depth) * (flake.isClump ? 2.2 : 1))
+                                  dy: fallSpeed(flake.depth) * (flake.isClump ? 2.2 : flake.isCrystal ? 0.72 : 1))
             flake.velocity.dx += (target.dx - flake.velocity.dx) * grip
             flake.velocity.dy += (target.dy - flake.velocity.dy) * grip
             if let pointer = weather.pointer, pointerSpeed > 20 {
@@ -270,6 +309,10 @@ public struct SnowField: Sendable {
             flake.position.x += (flake.velocity.dx + sway) * step
             flake.position.y += flake.velocity.dy * step
             flake.settlesIn = max(0, flake.settlesIn - dt)
+            if flake.isCrystal {
+                flake.spin += flake.spinRate * step
+                flake.tumble += flake.tumbleRate * step
+            }
 
             if flake.depth >= Tuning.settlingDepth, flake.settlesIn == 0, settle(flake, from: before) {
                 if flake.isClump { flakes.remove(at: index); continue }
@@ -296,7 +339,8 @@ public struct SnowField: Sendable {
                   let bin = drift.bin(at: x) else { continue }
             let top = drift.frame.minY - drift.heights[bin]
             guard before.y <= top, flake.position.y >= top else { continue }
-            deposit(flake.radius * flake.radius * Tuning.fluff, at: x, spread: max(flake.radius * 1.6, 4), on: index)
+            let size = min(flake.radius, Tuning.depositRadius)
+            deposit(size * size * Tuning.fluff, at: x, spread: max(size * 2.2, 5), on: index)
             return true
         }
         return false
@@ -386,7 +430,7 @@ public struct SnowField: Sendable {
             guard gathered >= Tuning.clumpVolume, made < min(Tuning.clumpsPerShed, room) else { continue }
             gathered -= Tuning.clumpVolume
             made += 1
-            let radius = random.next(in: 1.4...2.4)
+            let radius = random.next(in: 1.6...2.8)
             flakes.append(Flake(position: CGPoint(x: x + random.next(in: -1.5...1.5), y: drift.frame.minY - height / 2),
                                 velocity: CGVector(dx: carried.dx + random.next(in: -18...18), dy: carried.dy + random.next(in: -30...6)),
                                 radius: radius, depth: random.next(in: 0.6...1), isClump: true,
@@ -412,6 +456,17 @@ public struct SnowField: Sendable {
             // Melting: faster the deeper it is, so drifts level off instead of growing for ever.
             for bin in 0..<count {
                 heights[bin] = max(0, heights[bin] - (heights[bin] * decay + Tuning.melt) * step)
+            }
+            // Settling: fresh snow evens out into a soft, rounded surface. Diffusion moves snow
+            // from bumps into hollows and keeps every bit of it.
+            if count > 2 {
+                let rate = min(0.24, Tuning.smoothing * step / (Tuning.binWidth * Tuning.binWidth))
+                var previous = heights[0]
+                for bin in 1..<(count - 1) {
+                    let here = heights[bin]
+                    heights[bin] = here + rate * (previous - 2 * here + heights[bin + 1])
+                    previous = here
+                }
             }
             // Slumping: a step steeper than snow holds slides half of what's over to its neighbour.
             for bin in 0..<(count - 1) {
@@ -440,16 +495,19 @@ public struct SnowField: Sendable {
                     }
                 }
             }
-            // The ends round off: nothing holds there. What runs over the lower end of a tilted
-            // ledge falls; the rest is too little to see.
-            let rim = Tuning.steepest * 0.5
-            if heights[0] > rim {
-                if lean < 0 { spill.left += (heights[0] - rim) * Tuning.binWidth }
-                heights[0] = rim
-            }
-            if heights[count - 1] > rim {
-                if lean > 0 { spill.right += (heights[count - 1] - rim) * Tuning.binWidth }
-                heights[count - 1] = rim
+            // The ends round off at snow's own slope: nothing holds past a card's corner. What
+            // runs over the lower end of a tilted ledge falls; the rest is too little to see.
+            for offset in 0..<min(count, Int(Tuning.tallest / (Tuning.endSlope * Tuning.binWidth)) + 1) {
+                let limit = Tuning.endLip + (CGFloat(offset) + 0.5) * Tuning.binWidth * Tuning.endSlope
+                let left = offset, right = count - 1 - offset
+                if heights[left] > limit {
+                    if lean < 0 { spill.left += (heights[left] - limit) * Tuning.binWidth }
+                    heights[left] = limit
+                }
+                if heights[right] > limit {
+                    if lean > 0 { spill.right += (heights[right] - limit) * Tuning.binWidth }
+                    heights[right] = limit
+                }
             }
             drifts[index].heights = heights
             let frame = drifts[index].frame

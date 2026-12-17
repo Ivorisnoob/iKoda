@@ -685,10 +685,18 @@ private struct MacAppearancePane: View {
                 .labelsHidden()
                 .fixedSize()
             }
-            if FestiveSeason.isSnowing(on: .now) {
-                MacSettingsToggle(title: "Festive snow",
+        }
+        if FestiveSeason.isSnowing(on: .now) {
+            MacSettingsGroup(title: "Christmas") {
+                MacSettingsToggle(title: "Snow",
                                   detail: "Snow falls until 6 January and settles on Home's covers and the player bar; a quick sweep of the pointer stirs it and brushes it off. It rests with Reduce Motion or Low Power Mode on, and never falls over a video.",
                                   isOn: $settings.festiveSnow)
+                MacSettingsToggle(title: "Fairy lights",
+                                  detail: "A garland across Home and a row of lights along the player bar, in the playing song's colours, flashing on its beat once Koda has the whole song.",
+                                  isOn: $settings.festiveLights)
+                MacSettingsToggle(title: "Christmas on Home",
+                                  detail: "YouTube Music's holiday playlists, your artists' Christmas songs, a Christmas station on Radio, and a present that opens on Christmas Eve.",
+                                  isOn: $settings.festiveMusic)
             }
         }
         MacSettingsGroup(title: "Home") {

@@ -123,6 +123,14 @@ final class AppSettings {
     /// Snow over the app from 1 December to 6 January, settling on cards and the player.
     /// On by default; outside the season it does nothing and Settings doesn't show it.
     var festiveSnow: Bool { didSet { defaults.set(festiveSnow, forKey: Keys.festiveSnow) } }
+    /// Holiday lights in season: a garland across the top of Home and a row along the player
+    /// bar, in the playing song's colours, flashing on its beat. On by default.
+    var festiveLights: Bool { didSet { defaults.set(festiveLights, forKey: Keys.festiveLights) } }
+    /// Christmas on Home and Radio in season: YouTube Music's holiday playlists, the listener's
+    /// artists' Christmas songs, a Christmas station and the present. On by default.
+    var festiveMusic: Bool { didSet { defaults.set(festiveMusic, forKey: Keys.festiveMusic) } }
+    /// The year whose present has been opened (0: none), so it stays open once it is.
+    var presentOpenedYear: Int { didSet { defaults.set(presentOpenedYear, forKey: Keys.presentOpened) } }
     /// SponsorBlock: skip sponsor, self-promotion and subscribe-reminder parts of videos. Off by
     /// default: it asks an outside service (with only a hash prefix of the video's id).
     var skipsSponsors: Bool { didSet { defaults.set(skipsSponsors, forKey: Keys.sponsorBlock) } }
@@ -195,6 +203,9 @@ final class AppSettings {
         static let animatedBackground = "koda.player.animatedBackground"
         static let animatedArt = "koda.player.animatedArt"
         static let festiveSnow = "koda.festive.snow"
+        static let festiveLights = "koda.festive.lights"
+        static let festiveMusic = "koda.festive.music"
+        static let presentOpened = "koda.festive.presentOpened"
         static let homeCharts = "koda.home.charts"
         static let homeMix = "koda.home.mix"
         static let homeRecap = "koda.home.recap"
@@ -235,6 +246,9 @@ final class AppSettings {
         // Wi-Fi only to begin with: a new album's loop is a few megabytes, about a song's worth.
         animatedArt = d.string(forKey: Keys.animatedArt).flatMap(AnimatedArt.init(rawValue:)) ?? .wifiOnly
         festiveSnow = d.object(forKey: Keys.festiveSnow) as? Bool ?? true
+        festiveLights = d.object(forKey: Keys.festiveLights) as? Bool ?? true
+        festiveMusic = d.object(forKey: Keys.festiveMusic) as? Bool ?? true
+        presentOpenedYear = d.integer(forKey: Keys.presentOpened)
         showsChartsOnHome = d.object(forKey: Keys.homeCharts) as? Bool ?? true
         showsMixOnHome = d.object(forKey: Keys.homeMix) as? Bool ?? true
         showsRecapOnHome = d.object(forKey: Keys.homeRecap) as? Bool ?? true

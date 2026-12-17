@@ -62,7 +62,7 @@ struct MiniPlayer: View {
         .padding(.trailing, 8)
         // The tab bar draws its glass a little outside the player's own content, so the snow
         // settles on that, the container it sits in.
-        .snowLedge(capsule: true, fillsContainer: true)
+        .snowLedge(capsule: true, fillsContainer: true, lights: true)
         .contentShape(.rect)
         .onTapGesture {
             guard player.current != nil else { return }

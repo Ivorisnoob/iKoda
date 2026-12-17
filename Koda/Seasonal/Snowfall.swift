@@ -17,11 +17,13 @@ typealias SnowPlatformView = NSView
 final class Snowfall {
     static let shared = Snowfall()
 
-    /// Snow is out (the season, the setting, nothing ruling it out), paused or not: the surfaces
-    /// it settles on mark themselves only then, so the rest of the year they cost nothing.
+    /// Snow or lights are out (the season, the settings, nothing ruling them out), paused or
+    /// not: the surfaces they use mark themselves only then, so the rest of the year they cost nothing.
     private(set) var isOn = false
 
     @ObservationIgnored private var ledges: [Int: WeakLedge] = [:]
+    /// Of the ledges found last, the ones with a row of lights along them (the player bar).
+    @ObservationIgnored private(set) var litLedges: [SnowField.Ledge] = []
     @ObservationIgnored private var nextID = 0
     /// Where each list holding a ledge was last frame, in the anchor's coordinates.
     @ObservationIgnored private var listOrigins: [ObjectIdentifier: CGPoint] = [:]
@@ -55,8 +57,12 @@ final class Snowfall {
         guard let window = anchor.window else { return [] }
         let bounds = anchor.bounds
         var found: [SnowField.Ledge] = []
+        var lit: [SnowField.Ledge] = []
         var origins: [ObjectIdentifier: CGPoint] = [:]
-        defer { listOrigins = origins }
+        defer {
+            listOrigins = origins
+            litLedges = lit
+        }
         for (id, ledge) in ledges {
             guard let view = ledge.view, view.window === window, Self.isShown(view) else { continue }
             let surface = view.surfaceView
@@ -82,7 +88,9 @@ final class Snowfall {
             guard frame.width >= 24, frame.minY > anchor.safeAreaInsets.top, frame.minY < bounds.height,
                   frame.maxX > 0, frame.minX < bounds.width else { continue }
             let inset = view.isCapsule ? frame.height / 2 : view.cornerRadius * 0.8 + 2
-            found.append(SnowField.Ledge(id: id, frame: frame, inset: min(inset, frame.width / 2)))
+            let ledge = SnowField.Ledge(id: id, frame: frame, inset: min(inset, frame.width / 2))
+            found.append(ledge)
+            if view.hasLights { lit.append(ledge) }
         }
         return found
     }
@@ -170,6 +178,8 @@ final class SnowLedgeView: SnowPlatformView {
     /// Settle on the container it sits in when that is only a little larger: the tab bar's
     /// accessory draws its glass a few points outside the mini player's own content.
     var fillsContainer = false
+    /// A row of holiday lights stands along this edge.
+    var hasLights = false
 
     init() {
         super.init(frame: .zero)
@@ -212,11 +222,13 @@ private struct SnowLedgeMarker {
     var cornerRadius: CGFloat
     var isCapsule: Bool
     var fillsContainer: Bool
+    var hasLights: Bool
 
     func update(_ view: SnowLedgeView) {
         view.cornerRadius = cornerRadius
         view.isCapsule = isCapsule
         view.fillsContainer = fillsContainer
+        view.hasLights = hasLights
     }
 }
 
@@ -246,6 +258,7 @@ private struct SnowLedge: ViewModifier {
     var cornerRadius: CGFloat
     var isCapsule: Bool
     var fillsContainer: Bool
+    var hasLights: Bool
     var isActive: Bool
 
     func body(content: Content) -> some View {
@@ -253,7 +266,7 @@ private struct SnowLedge: ViewModifier {
         // the view's own identity.
         content.background {
             if isActive, Snowfall.shared.isOn {
-                SnowLedgeMarker(cornerRadius: cornerRadius, isCapsule: isCapsule, fillsContainer: fillsContainer)
+                SnowLedgeMarker(cornerRadius: cornerRadius, isCapsule: isCapsule, fillsContainer: fillsContainer, hasLights: hasLights)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
             }
@@ -262,9 +275,11 @@ private struct SnowLedge: ViewModifier {
 }
 
 extension View {
-    /// Snow settles on this view's top edge in season, inside its rounded corners.
-    func snowLedge(cornerRadius: CGFloat = 0, capsule: Bool = false, fillsContainer: Bool = false, when isActive: Bool = true) -> some View {
-        modifier(SnowLedge(cornerRadius: cornerRadius, isCapsule: capsule, fillsContainer: fillsContainer, isActive: isActive))
+    /// Snow settles on this view's top edge in season, inside its rounded corners; with
+    /// `lights`, a row of holiday lights stands along it too.
+    func snowLedge(cornerRadius: CGFloat = 0, capsule: Bool = false, fillsContainer: Bool = false, lights: Bool = false,
+                   when isActive: Bool = true) -> some View {
+        modifier(SnowLedge(cornerRadius: cornerRadius, isCapsule: capsule, fillsContainer: fillsContainer, hasLights: lights, isActive: isActive))
     }
 }
 

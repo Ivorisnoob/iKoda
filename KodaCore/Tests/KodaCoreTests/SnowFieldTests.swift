@@ -39,9 +39,9 @@ import Testing
     }
 
     @Test func flakeCountFollowsTheArea() {
-        #expect(SnowField.flakeCount(for: CGSize(width: 10, height: 10)) == 24)
-        #expect(SnowField.flakeCount(for: CGSize(width: 402, height: 874)) == 78)
-        #expect(SnowField.flakeCount(for: CGSize(width: 3000, height: 2000)) == 160)
+        #expect(SnowField.flakeCount(for: CGSize(width: 10, height: 10)) == 30)
+        #expect(SnowField.flakeCount(for: CGSize(width: 402, height: 874)) == 125)
+        #expect(SnowField.flakeCount(for: CGSize(width: 3000, height: 2000)) == 240)
         let field = SnowField(bounds: size, seed: 1)
         #expect(field.flakes.count == SnowField.flakeCount(for: size))
     }
@@ -59,7 +59,7 @@ import Testing
         run(&field, seconds: 20, ledges: [ledge()])
         let drift = try #require(field.drifts.first)
         #expect(drift.deepest > 0.3)
-        #expect(drift.deepest <= 8)
+        #expect(drift.deepest <= 16)
         // The surface starts and ends on the ledge itself, inside its rounded corners.
         #expect(drift.surface.first == CGPoint(x: 30, y: 400))
         #expect(drift.surface.last!.y == 400)
@@ -99,10 +99,10 @@ import Testing
         let hidden = ledge(y: size.height + 20)
         field.step(frame, ledges: [hidden])
         field.drifts[0].heights = Array(repeating: 5, count: field.drifts[0].heights.count)
-        run(&field, seconds: 60, ledges: [hidden])
+        run(&field, seconds: 150, ledges: [hidden])
         let halfway = field.drifts[0].heights.max()!
         #expect(halfway < 3 && halfway > 0)
-        run(&field, seconds: 240, ledges: [hidden])
+        run(&field, seconds: 600, ledges: [hidden])
         #expect(field.drifts[0].deepest == 0)
     }
 
@@ -130,6 +130,46 @@ import Testing
         #expect(field.flakes.filter(\.isClump).count <= clumps)
         run(&field, seconds: 0.5, ledges: [])
         #expect(field.drifts.isEmpty)
+    }
+
+    @Test func someNearFlakesAreTurningCrystals() {
+        var field = SnowField(bounds: CGSize(width: 402, height: 874), seed: 21)
+        let crystals = field.flakes.filter(\.isCrystal)
+        #expect(!crystals.isEmpty)
+        #expect(crystals.allSatisfy { $0.depth >= SnowField.settlingDepth && $0.radius >= 4.5 })
+        let before = crystals.map(\.spin)
+        field.step(1.0 / 20, ledges: [])
+        let after = field.flakes.filter(\.isCrystal).map(\.spin)
+        #expect(after.count == before.count && after != before)
+    }
+
+    @Test func freshSnowSmoothsIntoAMound() throws {
+        var field = SnowField(bounds: size, seed: 4)
+        let hidden = ledge(y: size.height + 20)
+        field.step(frame, ledges: [hidden])
+        let count = field.drifts[0].heights.count
+        var heights = Array(repeating: CGFloat(0), count: count)
+        heights[count / 2] = 6
+        field.drifts[0].heights = heights
+        let volume = heights.reduce(0, +)
+        run(&field, seconds: 1, ledges: [hidden])
+        let after = field.drifts[0].heights
+        // Spread to its neighbours, not standing as a spike, and hardly any lost.
+        #expect(after[count / 2] < 4)
+        #expect(after[count / 2 + 3] > 0.2 && after[count / 2 - 3] > 0.2)
+        #expect(after.reduce(0, +) > volume * 0.9)
+    }
+
+    @Test func endsRoundOffAtTheCorners() throws {
+        var field = SnowField(bounds: size, seed: 6)
+        let hidden = ledge(y: size.height + 20)
+        field.step(frame, ledges: [hidden])
+        field.drifts[0].heights = Array(repeating: 10, count: field.drifts[0].heights.count)
+        field.step(frame, ledges: [hidden])
+        let heights = field.drifts[0].heights
+        #expect(heights[0] < 2)
+        #expect(heights[1] > heights[0] && heights[2] > heights[1])
+        #expect(heights[heights.count - 1] < 2)
     }
 
     @Test func resizingKeepsTheDensity() {

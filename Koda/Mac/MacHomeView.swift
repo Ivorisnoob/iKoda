@@ -16,6 +16,9 @@ struct MacHomeView: View {
     var body: some View {
         MacPage {
             header
+            // In season, a garland of lights across the page under the greeting.
+            FairyLightString()
+                .padding(.horizontal, MacMetrics.gutter)
             switch model.state {
             case .loading:
                 sections(.placeholder)
@@ -75,6 +78,33 @@ struct MacHomeView: View {
     @ViewBuilder
     private func sections(_ content: HomeModel.Content) -> some View {
         top(content)
+
+        if showsHoliday, FestiveSeason.showsPresent(on: .now) {
+            HolidayPresentCard()
+                .snowLedge(cornerRadius: HolidayPresentCard.cornerRadius)
+                .frame(maxWidth: 720, alignment: .leading)
+                .padding(.horizontal, MacMetrics.gutter)
+        }
+        if showsHoliday, let holiday = model.holiday {
+            let songs = holiday.fromYourArtists
+            if songs.count >= 3 {
+                MacShelf(title: "Christmas from your artists", subtitle: "Their holiday songs") {
+                    ForEach(Array(songs.enumerated()), id: \.element.id) { index, song in
+                        Button { player.play(songs, startAt: index) } label: {
+                            MacCoverCard(artwork: song.artwork, title: song.title, subtitle: song.artistLine,
+                                         onPlay: { player.play(songs, startAt: index) })
+                        }
+                        .buttonStyle(.plain)
+                        .contextMenu { SongMenuItems(song: song) }
+                    }
+                }
+            }
+            if !holiday.playlists.isEmpty {
+                MacShelf(title: "Christmas", subtitle: "Holiday playlists from YouTube Music") {
+                    ForEach(holiday.playlists) { MacItemCard(item: .playlist($0)) }
+                }
+            }
+        }
 
         let jump = JumpBackIn.items(in: library)
         if jump.count >= 2 {
@@ -184,6 +214,11 @@ struct MacHomeView: View {
 
     private func load() async {
         await app.loadHome(model)
+    }
+
+    /// Christmas on Home: in season, unless turned off in Settings.
+    private var showsHoliday: Bool {
+        app.settings.festiveMusic && FestiveSeason.isSnowing(on: .now)
     }
 
     private var greeting: String {

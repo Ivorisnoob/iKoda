@@ -22,6 +22,8 @@ final class Snowfall {
 
     @ObservationIgnored private var ledges: [Int: WeakLedge] = [:]
     @ObservationIgnored private var nextID = 0
+    /// Where each list holding a ledge was last frame, in the anchor's coordinates.
+    @ObservationIgnored private var listOrigins: [ObjectIdentifier: CGPoint] = [:]
     #if os(iOS)
     private let motion = CMMotionManager()
     @ObservationIgnored private var tiltUsers = 0
@@ -52,6 +54,8 @@ final class Snowfall {
         guard let window = anchor.window else { return [] }
         let bounds = anchor.bounds
         var found: [SnowField.Ledge] = []
+        var origins: [ObjectIdentifier: CGPoint] = [:]
+        defer { listOrigins = origins }
         for (id, ledge) in ledges {
             guard let view = ledge.view, view.window === window, Self.isShown(view) else { continue }
             let surface = view.surfaceView
@@ -59,9 +63,19 @@ final class Snowfall {
             // Only what the lists around it show: a card under the bars (or behind them, when
             // they are see-through), or scrolled sideways under a sidebar, would otherwise hold
             // snow over them.
-            if let visible = Self.visibleArea(of: view, in: anchor) {
+            let (visible, list) = Self.visibleArea(of: view, in: anchor)
+            if let visible {
                 guard frame.minY >= visible.minY, frame.minY <= visible.maxY,
                       frame.minX >= visible.minX - 1, frame.maxX <= visible.maxX + 1 else { continue }
+            }
+            // A page's list that moves as a whole is the page coming or going (a push, a zoom):
+            // its snow fades with it rather than falling across the page that comes. Scrolling
+            // moves the content, not the list, and still sheds.
+            if let list {
+                let key = ObjectIdentifier(list)
+                let origin = list.convert(CGPoint.zero, to: anchor)
+                origins[key] = origin
+                if let last = listOrigins[key], hypot(origin.x - last.x, origin.y - last.y) > 0.5 { continue }
             }
             // Never up under the status bar or the Mac's toolbar.
             guard frame.width >= 24, frame.minY > anchor.safeAreaInsets.top, frame.minY < bounds.height,
@@ -86,8 +100,11 @@ final class Snowfall {
     }
 
     /// What the scroll views around a view show of their content, past their bars.
-    private static func visibleArea(of view: SnowPlatformView, in anchor: SnowPlatformView) -> CGRect? {
+    /// Also the outermost of those scroll views, the page's own: a shelf's sideways list moves
+    /// whenever the page scrolls, the page's only when the page itself comes or goes.
+    private static func visibleArea(of view: SnowPlatformView, in anchor: SnowPlatformView) -> (CGRect?, SnowPlatformView?) {
         var area: CGRect?
+        var outermost: SnowPlatformView?
         var next = view.superview
         while let current = next {
             #if os(iOS)
@@ -95,6 +112,7 @@ final class Snowfall {
                 let shown = scroll.bounds.inset(by: scroll.adjustedContentInset)
                 let rect = scroll.convert(shown, to: anchor).standardized
                 area = area.map { $0.intersection(rect) } ?? rect
+                outermost = scroll
             }
             #else
             if let scroll = current as? NSScrollView {
@@ -105,11 +123,12 @@ final class Snowfall {
                 rect.size.height -= insets.top + insets.bottom
                 rect.size.width -= insets.left + insets.right
                 area = area.map { $0.intersection(rect) } ?? rect
+                outermost = scroll
             }
             #endif
             next = current.superview
         }
-        return area
+        return (area, outermost)
     }
 
     // MARK: Tilt

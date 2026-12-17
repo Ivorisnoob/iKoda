@@ -12,6 +12,9 @@ import AppKit
 struct SnowfallOverlay: View {
     /// Whether the window is showing something snow belongs over (music, not video or Now Playing).
     var isWanted: Bool
+    /// Something the caller knows covers the window (Now Playing, a Recap story): the snow
+    /// holds still under it and keeps its drifts.
+    var isPaused = false
 
     @Environment(AppModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase
@@ -31,7 +34,7 @@ struct SnowfallOverlay: View {
     }
 
     private var isMoving: Bool {
-        isOut && scenePhase == .active && !isCovered
+        isOut && !isPaused && scenePhase == .active && !isCovered
     }
 
     var body: some View {
@@ -57,6 +60,12 @@ struct SnowfallOverlay: View {
             if !out { engine.reset() }
         }
         .onChange(of: isMoving, initial: true) { _, moving in engine.setMoving(moving) }
+        // A cover presented over the whole window can take this view out of it and put it back,
+        // which the changes above don't see.
+        .onAppear {
+            Snowfall.shared.setOn(isOut)
+            engine.setMoving(isMoving)
+        }
         .onDisappear {
             engine.setMoving(false)
             Snowfall.shared.setOn(false)
@@ -165,7 +174,10 @@ final class SnowEngine {
     /// so there is nothing to draw snow for.
     var isCovered: Bool {
         #if os(iOS)
-        var presented = anchor?.window?.rootViewController?.presentedViewController
+        guard let anchor else { return false }
+        // A plain full-screen presentation takes the window's own content out of it.
+        guard let window = anchor.window else { return true }
+        var presented = window.rootViewController?.presentedViewController
         while let controller = presented {
             let style = controller.modalPresentationStyle
             if (style == .fullScreen || style == .overFullScreen), !controller.isBeingDismissed { return true }

@@ -113,8 +113,10 @@ struct MacCoverCard<Cover: View>: View {
                         .help("Play")
                     }
                 }
+                // Lifted under the pointer, the cover leaves its snow behind (it fades); it
+                // settles again once the pointer moves on.
+                .snowLedge(cornerRadius: 10, when: snowSettles && !circle && !hovering)
                 .scaleEffect(hovering ? 1.02 : 1)
-                .snowLedge(cornerRadius: 10, when: snowSettles && !circle)
             VStack(alignment: circle ? .center : .leading, spacing: 1) {
                 Text(title)
                     .font(.scaled(.callout).weight(.medium))

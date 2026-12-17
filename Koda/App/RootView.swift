@@ -124,7 +124,7 @@ struct RootView: View {
         })
         // In season, snow over the music side, settling on Home's cards and the mini player.
         // Never over a video; a full-screen cover such as Now Playing pauses it.
-        .overlay { SnowfallOverlay(isWanted: showsSnow) }
+        .overlay { SnowfallOverlay(isWanted: showsSnow, isPaused: showsNowPlaying || recapStory != nil || model.onboarding != nil) }
         .sheet(item: $remoteSheet) { sheet in
             RemotePlayerSheet(peerID: sheet.id).appEnvironment(model)
         }

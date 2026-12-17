@@ -35,13 +35,17 @@ struct RootView: View {
     }
 
     /// The splash due now, if nothing else is in front: in music mode (Recap is the music's),
-    /// never over the welcome, a profile, an update notice, Now Playing, a story or another
-    /// device's controls.
+    /// never over the welcome, a profile, an update notice, Now Playing, a story, another
+    /// device's controls, or any sheet or alert the root shows. A second sheet asked for while one
+    /// is up is never shown, so it would wait unanswered and hold the update notice back.
     private var dueRecapSplash: RecapPreview? {
         guard !Platform.isMac, model.settings.mode == .music, model.onboarding == nil, !model.isProfilePresented,
-              model.updates.offered == nil, !showsNowPlaying, recapStory == nil, model.recapStory == nil, remoteSheet == nil
+              model.updates.offered == nil, !showsNowPlaying, recapStory == nil, model.recapStory == nil, remoteSheet == nil,
+              model.playlistTarget == nil, model.shareTarget == nil, model.videoDownloadTarget == nil,
+              model.spotifyTarget == nil, !model.isAddingProfile, model.linkError == nil, model.sentOffer == nil
         else { return nil }
-        return RecapSplash.due(on: .now, shownYear: model.settings.recapSplashYear, years: model.recap.previews[.year] ?? [])
+        return RecapSplash.due(on: .now, shownYear: model.settings.recapSplashYear(for: model.roster.activeID),
+                               years: model.recap.previews[.year] ?? [])
     }
 
     /// Either answer, a swipe down included, is the answer for this season. See My Recap opens
@@ -49,7 +53,7 @@ struct RootView: View {
     private func answeredRecapSplash() {
         defer { opensSplashRecap = false }
         guard let year = RecapSplash.year(on: .now) else { return }
-        model.settings.recapSplashYear = year
+        model.settings.setRecapSplashYear(year, for: model.roster.activeID)
         guard opensSplashRecap, let period = model.recap.previews[.year]?.first(where: {
             Calendar.current.component(.year, from: $0.period.start) == year
         })?.period else { return }
@@ -178,7 +182,7 @@ struct RootView: View {
         // The splash needs this season's year read from the plays, which Home reads only with
         // its own Recap card on; asked again on coming back, as the season may have begun since.
         .task(id: RecapSplashCheck(phase: scenePhase, profile: model.roster.activeID)) {
-            guard scenePhase == .active, let year = RecapSplash.year(on: .now), model.settings.recapSplashYear != year else { return }
+            guard scenePhase == .active, let year = RecapSplash.year(on: .now), model.settings.recapSplashYear(for: model.roster.activeID) != year else { return }
             // A moment after launch, so it doesn't greet the listener before the app does.
             try? await Task.sleep(for: .seconds(1.5))
             await model.recap.refresh()

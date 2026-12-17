@@ -302,7 +302,7 @@ final class AppModel {
             if library.liked.isEmpty, library.recent.isEmpty, roster.profiles.count == 1, !roster.active.isSignedIn {
                 onboarding = .welcome
                 // Nothing to look back on yet: this season's "Recap is here" isn't for them.
-                settings.recapSplashYear = RecapSplash.year(on: .now)
+                settings.setRecapSplashYear(RecapSplash.year(on: .now), for: roster.activeID)
             } else {
                 settings.hasSeenOnboarding = true
             }

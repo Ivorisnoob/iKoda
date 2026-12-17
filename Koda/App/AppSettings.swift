@@ -142,9 +142,12 @@ final class AppSettings {
     var recapSound: Bool { didSet { defaults.set(recapSound, forKey: Keys.recapSound) } }
     /// A notification on the first of the month that the month's Recap is ready. Off until asked for.
     var notifiesRecap: Bool { didSet { defaults.set(notifiesRecap, forKey: Keys.recapNotify) } }
-    /// The year whose "Recap is here" splash was answered (or skipped, on a new install), so it
-    /// comes once a season (`RecapSplash`).
-    var recapSplashYear: Int? { didSet { defaults.set(recapSplashYear, forKey: Keys.recapSplash) } }
+    /// For each profile (UUID string), the year whose "Recap is here" splash was answered (or
+    /// skipped, on a new install), so it comes once a season (`RecapSplash`). Per profile, as
+    /// each profile's plays make its own year.
+    private var recapSplashYears: [String: Int] { didSet { defaults.set(recapSplashYears, forKey: Keys.recapSplash) } }
+    func recapSplashYear(for profile: UUID) -> Int? { recapSplashYears[profile.uuidString] }
+    func setRecapSplashYear(_ year: Int?, for profile: UUID) { recapSplashYears[profile.uuidString] = year }
     /// Every lyrics service, best first; the order decides which answer wins.
     var lyricsSourceOrder: [LyricsSource] { didSet { defaults.set(lyricsSourceOrder.map(\.rawValue), forKey: Keys.lyricsOrder) } }
     var disabledLyricsSources: Set<LyricsSource> { didSet { defaults.set(disabledLyricsSources.map(\.rawValue), forKey: Keys.lyricsDisabled) } }
@@ -199,7 +202,7 @@ final class AppSettings {
         static let homeRecap = "koda.home.recap"
         static let recapSound = "koda.recap.sound"
         static let recapNotify = "koda.recap.notify"
-        static let recapSplash = "koda.recap.splashYear"
+        static let recapSplash = "koda.recap.splashYears"
         static let videoHoverPreview = "koda.video.hoverPreview"
         static let pageWidth = "koda.mac.pageWidth"
         static let sponsorBlock = "koda.video.sponsorBlock"
@@ -239,7 +242,7 @@ final class AppSettings {
         showsRecapOnHome = d.object(forKey: Keys.homeRecap) as? Bool ?? true
         recapSound = d.object(forKey: Keys.recapSound) as? Bool ?? true
         notifiesRecap = d.bool(forKey: Keys.recapNotify)
-        recapSplashYear = d.object(forKey: Keys.recapSplash) as? Int
+        recapSplashYears = d.dictionary(forKey: Keys.recapSplash) as? [String: Int] ?? [:]
         previewsVideosOnHover = d.object(forKey: Keys.videoHoverPreview) as? Bool ?? true
         pageWidth = d.string(forKey: Keys.pageWidth).flatMap(PageWidth.init(rawValue:)) ?? .standard
         skipsSponsors = d.bool(forKey: Keys.sponsorBlock)

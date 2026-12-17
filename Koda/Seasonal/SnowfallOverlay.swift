@@ -1,3 +1,4 @@
+import CoreGraphics
 import KodaCore
 import SwiftUI
 #if os(iOS)

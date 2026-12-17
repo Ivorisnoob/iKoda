@@ -1,3 +1,6 @@
+#if canImport(CoreGraphics)
+import CoreGraphics
+#endif
 import Foundation
 
 /// The holidays' snow: flakes that fall with a little weight through a slow, changing wind and

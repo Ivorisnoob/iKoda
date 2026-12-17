@@ -22,12 +22,12 @@ public struct SongQuery: Sendable, Equatable {
         // The artists YouTube linked are names, each whole ("She & Him" is one); a byline with no
         // links is read as a list of names.
         let line = song.artists.isEmpty ? SongMatching.names(inByline: song.artistLine) : [SongMatching.artist(song.artistLine)]
-        let names = (song.artists.map { SongMatching.artist($0.name) } + line).filter { !$0.isEmpty }
+        let names = (song.artists.flatMap { SongMatching.credits($0.name) } + line).filter { !$0.isEmpty }
         var seen = Set<String>()
         artists = names.filter { seen.insert($0).inserted }
         let parts = SongMatching.parts(of: song.title, artists: artists)
         core = SongMatching.comparable(parts.name)
-        version = parts.version.map(SongMatching.normalized).filter { !$0.isEmpty }
+        version = parts.version.map(SongMatching.version).filter { !$0.isEmpty }
         searchTitle = SongMatching.searchable(([parts.name] + parts.version).joined(separator: " "))
         let first = song.artists.first?.name ?? song.artistLine
         let artist = SongMatching.searchable(first)
@@ -97,17 +97,19 @@ public enum SongMatching {
         guard !theirCore.isEmpty else { return nil }
         let exactTitle = theirCore == query.core
         guard exactTitle || nearlyEqual(theirCore, query.core) else { return nil }
-        let theirVersion = parts.version.map(normalized).filter { !$0.isEmpty }
-        guard let exactVersion = sameVersion(query.version, theirVersion) else { return nil }
-
         let difference: TimeInterval? = {
             guard let ours = query.duration, let theirs = candidate.duration, theirs > 0 else { return nil }
             return abs(ours - theirs)
         }()
+        let closeLength = difference.map { $0 <= 2 } ?? false
+        let theirVersion = parts.version.map(version).filter { !$0.isEmpty }
+        // "Radio Edit" and "Extended" only say how long a song is: at the same length, one
+        // service naming it and the other not is the same recording.
+        guard let exactVersion = sameVersion(query.version, theirVersion)
+                ?? (closeLength && Set(withoutLength(query.version)) == Set(withoutLength(theirVersion)) ? false : nil) else { return nil }
         // With no artist, nothing tells the song from a cover with the same name and length.
         guard sharesAnArtist(query.artists, candidate.artist) else { return nil }
         if let difference, difference > (query.isVideo ? videoLengthTolerance : lengthTolerance) { return nil }
-        let closeLength = difference.map { $0 <= 2 } ?? false
         return [exactTitle ? 0 : 1, exactVersion ? 0 : 1, closeLength ? 0 : 1]
     }
 
@@ -175,20 +177,52 @@ public enum SongMatching {
             #"^(feat|ft|featuring|with|prod|prod by|produced by)\b"#,
             #"^(lyric|lyrics|visuali[sz]er|mv|m v|hd|hq|4k|explicit|clean|color coded|eng sub)\b.*$"#,
             #"^(official )?((music|lyric|lyrics|audio|performance|hd|4k|animated) )*(video|audio|visuali[sz]er)$"#,
-            #"\bremaster(ed)?\b"#,
-            #"^(\d{4} )?(digital )?remaster(ed)?( \d{4})?( version)?$"#,
-            #"^(single|album|original|radio)? ?(version|mix)$"#,
-            #"^\d{4}$"#,
             #"^from (the )?(motion picture|film|movie|series|original|soundtrack|ost)\b"#,
-            #"\b(original motion picture soundtrack|soundtrack|ost)$"#,
+            #"\b(original motion picture soundtrack|soundtrack|ost)( version)?$"#,
         ]
         if patterns.contains(where: { words.range(of: $0, options: .regularExpression) != nil }) {
             return true
         }
+        let each = words.split(separator: " ").map(String.init)
+        // "Single Version", "Mono", "Album Version / Stereo", "2011": which pressing it's from.
+        if each.allSatisfy({ pressingWords.contains($0) || isYear($0) }) { return true }
+        // A remaster is the same recording whatever else is said of it, unless that is that it's
+        // another take: "Live / Remastered 2009".
+        if each.contains(where: { $0.hasPrefix("remaster") }), takeWords.isDisjoint(with: each) { return true }
         // From "Brahmastra": a film's song says which film, with the film's name quoted.
         let trimmed = group.trimmingCharacters(in: .whitespaces)
         if trimmed.lowercased().hasPrefix("from "), trimmed.contains(where: { "\"“”'‘’「」『』«»".contains($0) }) { return true }
         return false
+    }
+
+    /// Words for the record a recording was put out on, not for another recording. The length
+    /// still has to agree, so a single cut shorter than the album's isn't taken for it.
+    private static let pressingWords: Set<String> = [
+        "single", "album", "lp", "original", "radio", "mono", "stereo", "version", "mix", "digital", "digitally",
+        "remaster", "remastered", "remastering", "us", "uk", "u", "s", "k",
+    ]
+
+    /// Words that make a remaster a remaster of something else.
+    private static let takeWords: Set<String> = [
+        "live", "remix", "rmx", "acoustic", "instrumental", "karaoke", "demo", "unplugged", "rerecorded", "recorded",
+        "recording", "reprise", "cover", "orchestral", "acapella", "session", "sessions", "alternate",
+    ]
+
+    private static let lengthWords: Set<String> = ["edit", "edited", "extended", "short", "long", "full", "length", "12", "7", "inch"]
+
+    private static func isYear(_ word: String) -> Bool {
+        word.count == 4 && word.allSatisfy(\.isNumber)
+    }
+
+    /// A version folded for comparing, without the words of its pressing: "Live Version" and
+    /// "Live" are the same one.
+    static func version(_ group: String) -> String {
+        let words = normalized(group).split(separator: " ").map(String.init)
+        return words.filter { !pressingWords.contains($0) }.joined(separator: " ")
+    }
+
+    private static func withoutLength(_ versions: [String]) -> [String] {
+        versions.map { $0.split(separator: " ").filter { !lengthWords.contains(String($0)) }.joined(separator: " ") }.filter { !$0.isEmpty }
     }
 
     /// The same version: none on either side, or the same words, or one naming the other in
@@ -238,8 +272,17 @@ public enum SongMatching {
     /// Daddy Yankee", "Pritam" in "Pritam, Arijit Singh & Amitabh Bhattacharya". Whole names
     /// only, so "Ed" isn't "Ed Sheeran", and "She & Him" is still "She & Him".
     static func sharesAnArtist(_ ours: [String], _ byline: String) -> Bool {
-        let theirs = Set(names(inByline: byline).map(nameKey))
-        return ours.contains { !$0.isEmpty && theirs.contains(nameKey($0)) }
+        let theirs = Set(names(inByline: byline).map(nameKey)).subtracting([""])
+        return ours.contains { theirs.contains(nameKey($0)) }
+    }
+
+    /// The names one credit may go by elsewhere: "Bob Marley & The Wailers" is also listed as Bob
+    /// Marley or The Wailers, and "Yusuf / Cat Stevens" as Cat Stevens. An "&" with no "The" after
+    /// it says nothing of the kind: "She & Him" is only that.
+    static func credits(_ name: String) -> [String] {
+        let whole = artist(name)
+        let aliases = clean(name).components(separatedBy: " / ").map(artist)
+        return [whole] + (aliases.count > 1 ? aliases : []) + (whole.contains(" and the ") ? whole.components(separatedBy: " and the ") : [])
     }
 
     /// The names a byline lists, folded: each between commas, "&", "and", "x", "feat." and the
@@ -257,9 +300,14 @@ public enum SongMatching {
         return names
     }
 
-    /// A name without its "and"s, so "Earth, Wind & Fire" and "Earth Wind and Fire" agree.
+    /// A name without its "and"s, "the"s and spaces, so "Earth, Wind & Fire" and "Earth Wind and
+    /// Fire" agree, "Huey Lewis & The News" and "Huey Lewis and News", "Run-D.M.C." and "RUN DMC".
+    /// A person's band is the person's: "The Jimi Hendrix Experience", "Patti Smith Group".
     private static func nameKey(_ name: String) -> String {
-        name.split(separator: " ").filter { $0 != "and" }.joined(separator: " ")
+        var words = name.split(separator: " ").filter { $0 != "and" && $0 != "the" }
+        if words.count >= 3, let last = words.last, ["experience", "group", "band", "trio", "quartet", "quintet"].contains(last) { words.removeLast() }
+        // "The The" is a band.
+        return words.isEmpty ? name : words.joined()
     }
 
     static func isImitation(_ artist: String) -> Bool {

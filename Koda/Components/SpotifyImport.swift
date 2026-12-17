@@ -106,9 +106,10 @@ final class SpotifyImportModel {
     }
 
     /// Searches for one song. Told to slow down, it waits and asks again; false when that didn't
-    /// help, or the sheet closed.
+    /// help, or the sheet closed. A search that fails otherwise (a dropped connection) is asked
+    /// twice more, or the song would be missing for no reason of its own.
     private func searchName(_ index: Int, app: AppModel) async -> Bool {
-        for wait in [15, 45, 0] {
+        for (wait, pause) in [(15, 2), (45, 5), (0, 0)] {
             do {
                 if let song = try await app.spotify.songByName(rows[index].track), rows[index].match != .link {
                     rows[index].song = song
@@ -119,7 +120,8 @@ final class SpotifyImportModel {
                 guard wait > 0 else { return false }
                 try? await Task.sleep(for: .seconds(wait))
             } catch {
-                return !Task.isCancelled
+                guard pause > 0 else { return !Task.isCancelled }
+                try? await Task.sleep(for: .seconds(pause))
             }
             guard !Task.isCancelled else { return false }
         }

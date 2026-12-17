@@ -203,6 +203,51 @@ import Testing
         #expect(SpotifyPages.bestSong(results, for: long) == nil)
     }
 
+    /// Spotify's wording and YouTube Music's for the same recordings, from matching a real
+    /// playlist of 500 (December 2026).
+    @Test(arguments: [
+        ("Get Up, Stand Up", "Bob Marley & The Wailers", 197.0, "Get Up, Stand Up", "Bob Marley & The Wailers", 198.0),
+        ("Redemption Song", "Bob Marley & The Wailers", 227, "Redemption Song", "Bob Marley", 234),
+        ("Green Onions", "Booker T. & the M.G.'s", 176, "Green Onions", "Booker T. & The MG's", 177),
+        ("The Killing Moon", "Echo & the Bunnymen", 346, "The Killing Moon", "Echo And The Bunnymen", 349),
+        ("Purple Haze", "Jimi Hendrix", 172, "Purple Haze", "The Jimi Hendrix Experience", 171),
+        ("Dancing Barefoot - Digitally Remastered 1996", "Patti Smith", 256, "Dancing Barefoot", "Patti Smith Group", 257),
+        ("Walk This Way", "Run–D.M.C.", 311, "Walk This Way (feat. Aerosmith)", "RUN DMC", 311),
+        ("Wild World", "Yusuf / Cat Stevens", 200, "Wild World", "Cat Stevens", 201),
+        ("The Tracks Of My Tears - Album Version (Stereo)", "Smokey Robinson & The Miracles", 175, "The Tracks Of My Tears", "The Miracles", 175),
+        ("(I Can't Get No) Satisfaction - Mono Version / Remastered 2002", "The Rolling Stones", 222, "(I Can't Get No) Satisfaction (Mono)", "The Rolling Stones", 223),
+        ("California Dreamin'", "The Mamas & The Papas", 157, "California Dreamin' (Single Version)", "The Mamas & The Papas", 163),
+        ("Gimme Some Lovin' - Single Mix / U.S Version", "The Spencer Davis Group", 174, "Gimme Some Lovin' (Single Mix)", "The Spencer Davis Group", 179),
+        ("Lola - Mono Single Version", "The Kinks", 246, "Lola", "The Kinks", 243),
+        ("The Message", "Grandmaster Flash & The Furious Five", 431, "The Message (Extended Version)", "Grandmaster Flash & The Furious Five", 431),
+    ])
+    func matchesTheSameRecordingWordedDifferently(_ pair: (String, String, Double, String, String, Double)) {
+        #expect(matches(pair), "\(pair)")
+    }
+
+    /// Other recordings of the same songs, which a looser match must not take.
+    @Test(arguments: [
+        ("Come Go With Me - Alternate Version", "The Del-Vikings", 162.0, "Come Go With Me", "The Del-Vikings", 163.0),
+        ("Come Go With Me", "The Del-Vikings", 162, "Come Go With Me (Re-Recorded / Remastered)", "The Del Vikings", 156),
+        ("Sweet Little Sixteen - Original Demo", "Chuck Berry", 180, "Sweet Little Sixteen", "Chuck Berry", 182),
+        ("Wild Thing - Rerecorded", "The Troggs", 162, "Wild Thing (1993 Remastered)", "The Troggs", 161),
+        ("Superstition - Single Version", "Stevie Wonder", 244, "Superstition", "Stevie Wonder", 267),
+        ("Family Affair", "Sly & The Family Stone", 183, "It's a Family Affair (Sly & The Family Stone Cover)", "The Brothers Johnson", 182),
+        ("Baby Love", "The Supremes", 156, "Baby Love (Live / Remastered 2009)", "The Supremes", 157),
+        ("Gloria", "Them", 159, "Gloria (Club Mix)", "Them", 159),
+        ("Shape of You", "Ed", 233, "Shape of You", "Ed Sheeran", 233),
+        ("Song", "She & Him", 200, "Song", "Him", 200),
+    ])
+    func turnsDownOtherRecordings(_ pair: (String, String, Double, String, String, Double)) {
+        #expect(!matches(pair), "\(pair)")
+    }
+
+    private func matches(_ pair: (String, String, Double, String, String, Double)) -> Bool {
+        let track = SpotifyTrack(id: nil, title: pair.0, artists: [pair.1], duration: pair.2)
+        let song = Song(id: "x", title: pair.3, artistLine: pair.4, artists: [], duration: pair.5)
+        return SpotifyPages.bestSong([song], for: track) != nil
+    }
+
     @Test func matchesAnAlbumByNameAndArtist() throws {
         let albums = Pages.search(try fixture("spotify-ytm-albums-lover")).albums
         #expect(SpotifyPages.bestAlbum(albums, named: "Lover", by: "Taylor Swift")?.id == "MPREb_6oiqzmwuS9F")

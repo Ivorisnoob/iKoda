@@ -191,6 +191,7 @@ import Testing
         #expect(SongMatching.sharesAnArtist(["she and him"], "She & Him"))
         #expect(SongMatching.sharesAnArtist(["earth wind and fire"], "Earth, Wind & Fire"))
         #expect(SongMatching.sharesAnArtist(["weeknd"], "The Weeknd x Someone"))
+        #expect(SongMatching.sharesAnArtist([SongMatching.artist("The The")], "The The"))
         #expect(!SongMatching.sharesAnArtist(["ed"], "Ed Sheeran"))
         #expect(!SongMatching.sharesAnArtist(["taylor swift"], "Swift Keys"))
         #expect(!SongMatching.sharesAnArtist([], "anyone"))

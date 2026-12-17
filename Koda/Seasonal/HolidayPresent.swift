@@ -22,6 +22,7 @@ struct HolidayPresentCard: View {
     @State private var hops = 0
     @State private var peeked = false
     @State private var asksToOpenEarly = false
+    @State private var width: CGFloat = 360
     @ScaledMetric(relativeTo: .title) private var height: CGFloat = 212
 
     private enum Stage { case wrapped, opening, open }
@@ -60,6 +61,7 @@ struct HolidayPresentCard: View {
         }
         .frame(height: height)
         .clipShape(shape)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .overlay(shape.strokeBorder(.white.opacity(0.08), lineWidth: 0.5))
         .overlay {
             if let burst {
@@ -103,7 +105,14 @@ struct HolidayPresentCard: View {
         }
         .sensoryFeedback(.impact(weight: .light), trigger: shakes)
         .sensoryFeedback(.success, trigger: stage == .opening)
-        .contextMenu { menu }
+        .contentShape(.contextMenuPreview, shape)
+        .contextMenu { menu } preview: {
+            PresentPreview(songs: songs, year: year, isOpen: stage == .open,
+                           title: opens ? "Your present is here" : "A present for you", caption: caption,
+                           tagTo: "For (app.roster.active.name)")
+                .frame(width: width, height: height)
+                .clipShape(shape)
+        }
         .confirmationDialog("Open your present early?", isPresented: $asksToOpenEarly, titleVisibility: .visible) {
             Button("Open It") { unwrap() }
             Button("Wait for Christmas Eve", role: .cancel) {}
@@ -172,43 +181,10 @@ private struct OpenedPresent: View {
     let year: Int
     @Environment(Player.self) private var player
     @State private var taps = 0
-    @ScaledMetric(relativeTo: .title) private var coverSize: CGFloat = 92
-
-    private var covers: [Artwork] {
-        var seen = Set<URL?>()
-        return songs.compactMap(\.artwork).filter { seen.insert($0.url(pixels: 120)).inserted }.prefix(3).map { $0 }
-    }
-
-    private var subtitle: String {
-        "\(songs.count) songs from your \(String(year)): December's favourites, old friends and the best of the year"
-    }
 
     var body: some View {
-        NavigationLink(value: Route.songList(title: "Christmas Mix", subtitle: subtitle, songs: songs)) {
-            ZStack(alignment: .bottomLeading) {
-                WrappingPaper(colors: PresentDrawing.pine)
-                fan
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-                    .padding(.top, 22)
-                    .padding(.trailing, 26)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Your present")
-                        .font(.scaled(.caption).weight(.semibold))
-                        .textCase(.uppercase)
-                        .foregroundStyle(PresentDrawing.gold)
-                    Text("Christmas Mix")
-                        .font(.scaled(.largeTitle).bold())
-                        .foregroundStyle(.white)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                    Text(subtitle)
-                        .font(.scaled(.subheadline))
-                        .foregroundStyle(.white.opacity(0.8))
-                        .lineLimit(2)
-                        .padding(.trailing, 70)
-                }
-                .padding(20)
-            }
+        NavigationLink(value: Route.christmasMix(songs)) {
+            OpenedPresentArt(songs: songs, year: year)
         }
         .buttonStyle(.plain)
         .overlay(alignment: .bottomTrailing) {
@@ -216,17 +192,78 @@ private struct OpenedPresent: View {
                 taps += 1
                 player.play(songs)
             } label: {
-                Image(systemName: "play.fill")
-                    .font(.scaled(.title3).weight(.semibold))
-                    .frame(width: 52, height: 52)
+                PlayDisc(glass: true)
             }
-            .buttonStyle(.glass)
-            .buttonBorderShape(.circle)
+            .buttonStyle(.plain)
             .padding(16)
             .accessibilityLabel("Play Christmas Mix")
             .sensoryFeedback(.impact(weight: .medium), trigger: taps)
         }
         .environment(\.colorScheme, .dark)
+    }
+}
+
+/// The play button's face. The glass is given its circle itself, so it never shows square
+/// (the glass button style drew a square for a moment as a long press took over).
+private struct PlayDisc: View {
+    var glass: Bool
+    @ScaledMetric(relativeTo: .title3) private var side: CGFloat = 52
+
+    var body: some View {
+        let icon = Image(systemName: "play.fill")
+            .font(.scaled(.title3).weight(.semibold))
+            .foregroundStyle(.white)
+            .frame(width: side, height: side)
+            .contentShape(.circle)
+        if glass {
+            icon.glassEffect(.regular.interactive(), in: .circle)
+        } else {
+            icon.background(.white.opacity(0.2), in: .circle)
+        }
+    }
+}
+
+/// The opened present's face, without its link or buttons: drawn in the card and in the
+/// long press's preview.
+private struct OpenedPresentArt: View {
+    let songs: [Song]
+    let year: Int
+    @ScaledMetric(relativeTo: .title) private var coverSize: CGFloat = 92
+
+    private var covers: [Artwork] {
+        var seen = Set<URL?>()
+        return Array(songs.compactMap(\.artwork).filter { seen.insert($0.url(pixels: 120)).inserted }.prefix(3))
+    }
+
+    private var subtitle: String {
+        "\(songs.count) songs from your \(String(year)): December's favourites, old friends and the best of the year"
+    }
+
+    var body: some View {
+        ZStack(alignment: .bottomLeading) {
+            WrappingPaper(colors: PresentDrawing.pine)
+            fan
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                .padding(.top, 22)
+                .padding(.trailing, 26)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Your present")
+                    .font(.scaled(.caption).weight(.semibold))
+                    .textCase(.uppercase)
+                    .foregroundStyle(PresentDrawing.gold)
+                Text(ChristmasMixView.title)
+                    .font(.scaled(.largeTitle).bold())
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                Text(subtitle)
+                    .font(.scaled(.subheadline))
+                    .foregroundStyle(.white.opacity(0.8))
+                    .lineLimit(2)
+                    .padding(.trailing, 70)
+            }
+            .padding(20)
+        }
     }
 
     private var fan: some View {
@@ -243,5 +280,28 @@ private struct OpenedPresent: View {
             }
         }
         .accessibilityHidden(true)
+    }
+}
+
+/// What a long press lifts: the card as it looks, drawn without its link and glass, which the
+/// system's lift otherwise hid (the paper vanished, leaving the play button).
+private struct PresentPreview: View {
+    let songs: [Song]
+    let year: Int
+    let isOpen: Bool
+    let title: String
+    let caption: String
+    let tagTo: String
+
+    var body: some View {
+        Group {
+            if isOpen {
+                OpenedPresentArt(songs: songs, year: year)
+                    .overlay(alignment: .bottomTrailing) { PlayDisc(glass: false).padding(16) }
+            } else {
+                PresentFace(title: title, caption: caption, tagTo: tagTo)
+            }
+        }
+        .environment(\.colorScheme, .dark)
     }
 }

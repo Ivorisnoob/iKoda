@@ -35,10 +35,14 @@ struct SnowfallOverlay: View {
         model.settings.festiveSnow && isWanted && inSeason && !reduceMotion && !isStrained
     }
 
-    /// The lights along the player bar stay with Reduce Motion, resting rather than twinkling.
+    /// The lights along the player bar stay with Reduce Motion, resting rather than twinkling,
+    /// and on a hot phone or in Low Power Mode, resting and drawn a few times a second: only
+    /// the snow steps aside then.
     private var isLit: Bool {
-        model.settings.festiveLights && isWanted && inSeason && !isStrained
+        model.settings.festiveLights && isWanted && inSeason
     }
+
+    private var lightsRest: Bool { reduceMotion || isStrained }
 
     private var isOut: Bool { snows || isLit }
 
@@ -50,7 +54,7 @@ struct SnowfallOverlay: View {
         ZStack {
             if isOut {
                 SnowAnchor(engine: engine)
-                TimelineView(.animation(minimumInterval: Self.frameInterval, paused: !isMoving)) { timeline in
+                TimelineView(.animation(minimumInterval: snows ? Self.frameInterval : (lightsRest ? 0.1 : Self.frameInterval), paused: !isMoving)) { timeline in
                     Canvas { context, size in
                         engine.advance(to: timeline.date, size: size, snows: snows)
                         if let field = engine.field {
@@ -59,8 +63,8 @@ struct SnowfallOverlay: View {
                         guard isLit else { return }
                         let lights = FestiveLights.shared
                         let painter = LightsPainter(isDark: colorScheme == .dark,
-                                                    time: reduceMotion ? 0 : timeline.date.timeIntervalSinceReferenceDate,
-                                                    pattern: lights.pattern(at: timeline.date, reduceMotion: reduceMotion),
+                                                    time: lightsRest ? 0 : timeline.date.timeIntervalSinceReferenceDate,
+                                                    pattern: lights.pattern(at: timeline.date, reduceMotion: lightsRest),
                                                     colors: lights.colors)
                         for (index, ledge) in engine.litLedges.enumerated() {
                             painter.drawRoofline(along: ledge.frame, inset: ledge.inset, firstBulb: index * 32, in: &context)

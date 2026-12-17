@@ -65,6 +65,20 @@ final class HomeModel {
     private(set) var spotlight: Spotlight?
     /// In season, YouTube Music's Christmas playlists and the top artists' Christmas songs.
     private(set) var holiday: HolidayMusic.Picks?
+    /// The present's Christmas Mix, from the listener's plays this year; empty until read, or
+    /// when there aren't enough plays to make one.
+    private(set) var christmasMix: [Song] = []
+
+    /// Reads every play off the main thread and makes the present's mix.
+    func loadChristmasMix(library: Library) async {
+        let plays = await library.allPlays()
+        let hidden = library.notInterested
+        let year = FestiveSeason.christmasYear(of: .now)
+        let songs = await Task.detached(priority: .utility) {
+            HolidayGift.songs(from: plays, year: year, hidden: hidden)
+        }.value
+        withAnimation(.smooth) { christmasMix = songs }
+    }
     /// When Home last loaded, so a window coming back to it after a long while can refresh it.
     private(set) var loadedAt: Date?
     /// What's shown came from the last launch's snapshot and hasn't been refreshed yet.
@@ -401,6 +415,9 @@ struct HomeView: View {
         .task {
             if app.settings.showsRecapOnHome, !Platform.isMac { await app.recap.refresh() }
         }
+        .task(id: christmasMixKey) {
+            if christmasMixKey.map({ $0 >= 0 }) == true { await model.loadChristmasMix(library: library) }
+        }
         .recapStories($recapStory)
     }
 
@@ -420,8 +437,8 @@ struct HomeView: View {
             }
         }
 
-        if showsHoliday, FestiveSeason.showsPresent(on: .now) {
-            HolidayPresentCard()
+        if showsPresent, !model.christmasMix.isEmpty {
+            HolidayPresentCard(songs: model.christmasMix)
                 .snowLedge(cornerRadius: HolidayPresentCard.cornerRadius)
                 .padding(.horizontal, 20)
         }
@@ -514,6 +531,14 @@ struct HomeView: View {
     /// Christmas on Home: in season, on the music side, unless turned off in Settings.
     private var showsHoliday: Bool {
         app.settings.festiveMusic && FestiveSeason.isSnowing(on: .now)
+    }
+
+    private var showsPresent: Bool { showsHoliday && FestiveSeason.showsPresent(on: .now) }
+
+    /// Read again as plays arrive until there are enough for a mix; once there is one it stays.
+    private var christmasMixKey: Int? {
+        guard showsPresent else { return nil }
+        return model.christmasMix.isEmpty ? library.playsVersion : -1
     }
 
     @ViewBuilder

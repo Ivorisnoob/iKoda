@@ -12,7 +12,7 @@ struct HolidayPresentCard: View {
     @Environment(Library.self) private var library
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    @State private var songs: [Song] = []
+    let songs: [Song]
     @State private var stage = Stage.wrapped
     @State private var bowGone = false
     @State private var ribbonsGone = false
@@ -31,22 +31,11 @@ struct HolidayPresentCard: View {
     private var opens: Bool { FestiveSeason.presentOpens(on: .now) }
 
     var body: some View {
-        Group {
-            if !songs.isEmpty {
-                card
-                    .transition(.scale(scale: 0.96).combined(with: .opacity))
+        card
+            .transition(.scale(scale: 0.96).combined(with: .opacity))
+            .onAppear {
+                if app.settings.presentOpenedYear == year { stage = .open }
             }
-        }
-        .task {
-            if app.settings.presentOpenedYear == year { stage = .open }
-            let plays = await library.allPlays()
-            let hidden = library.notInterested
-            let year = year
-            let found = await Task.detached(priority: .utility) {
-                HolidayGift.songs(from: plays, year: year, hidden: hidden)
-            }.value
-            withAnimation(.smooth) { songs = found }
-        }
     }
 
     private var card: some View {

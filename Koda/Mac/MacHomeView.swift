@@ -48,6 +48,9 @@ struct MacHomeView: View {
             // old, refreshes quietly in place.
             if model.needsRefresh { await load() }
         }
+        .task(id: christmasMixKey) {
+            if christmasMixKey.map({ $0 >= 0 }) == true { await model.loadChristmasMix(library: library) }
+        }
         // Turned back on: made now, since a Home without it never asked for it.
         .onChange(of: app.settings.showsMixOnHome) { _, shows in
             if shows, model.mix == nil { Task { await load() } }
@@ -79,8 +82,8 @@ struct MacHomeView: View {
     private func sections(_ content: HomeModel.Content) -> some View {
         top(content)
 
-        if showsHoliday, FestiveSeason.showsPresent(on: .now) {
-            HolidayPresentCard()
+        if showsPresent, !model.christmasMix.isEmpty {
+            HolidayPresentCard(songs: model.christmasMix)
                 .snowLedge(cornerRadius: HolidayPresentCard.cornerRadius)
                 .frame(maxWidth: 720, alignment: .leading)
                 .padding(.horizontal, MacMetrics.gutter)
@@ -219,6 +222,14 @@ struct MacHomeView: View {
     /// Christmas on Home: in season, unless turned off in Settings.
     private var showsHoliday: Bool {
         app.settings.festiveMusic && FestiveSeason.isSnowing(on: .now)
+    }
+
+    private var showsPresent: Bool { showsHoliday && FestiveSeason.showsPresent(on: .now) }
+
+    /// Read again as plays arrive until there are enough for a mix; once there is one it stays.
+    private var christmasMixKey: Int? {
+        guard showsPresent else { return nil }
+        return model.christmasMix.isEmpty ? library.playsVersion : -1
     }
 
     private var greeting: String {

@@ -27,7 +27,8 @@ final class FestiveLights {
         colors = await Self.colors(for: song.artwork)
         for attempt in 0..<10 {
             if Task.isCancelled || player.current?.id != song.id { return }
-            if let found = await player.measuredBeats(), player.current?.id == song.id {
+            // Decoding a song for its beat is real work; a hot phone or Low Power Mode waits.
+            if !SnowEngine.isStrained, let found = await player.measuredBeats(), player.current?.id == song.id {
                 beats = (song.id, found)
                 return
             }
@@ -93,21 +94,33 @@ struct FairyLightString: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var onScreen = true
     @State private var inSeason = FestiveSeason.isSnowing(on: .now)
+    @State private var isStrained = SnowEngine.isStrained
+
+    /// Resting, as with Reduce Motion, on a hot phone or in Low Power Mode, the same as the
+    /// player's lights.
+    private var rests: Bool { reduceMotion || isStrained }
 
     var body: some View {
         if model.settings.festiveLights, inSeason {
-            TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !onScreen || scenePhase != .active || reduceMotion)) { timeline in
+            TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !onScreen || scenePhase != .active || rests)) { timeline in
                 Canvas { context, size in
                     let lights = FestiveLights.shared
                     LightsPainter(isDark: colorScheme == .dark,
-                                  time: reduceMotion ? 0 : timeline.date.timeIntervalSinceReferenceDate,
-                                  pattern: lights.pattern(at: timeline.date, reduceMotion: reduceMotion),
+                                  time: rests ? 0 : timeline.date.timeIntervalSinceReferenceDate,
+                                  pattern: lights.pattern(at: timeline.date, reduceMotion: rests),
                                   colors: lights.colors, scale: 1.12)
                         .drawGarland(in: size, context: &context)
                 }
             }
             .frame(height: 44)
             .onScrollVisibilityChange(threshold: 0.05) { onScreen = $0 }
+            .task {
+                while !Task.isCancelled {
+                    let strained = SnowEngine.isStrained
+                    if strained != isStrained { isStrained = strained }
+                    try? await Task.sleep(for: .seconds(2))
+                }
+            }
             .allowsHitTesting(false)
             .accessibilityHidden(true)
             .transition(.opacity)

@@ -242,6 +242,18 @@ import Testing
         #expect(!matches(pair), "\(pair)")
     }
 
+    @Test func anotherArtistOnTheBylineComesLast() {
+        func song(_ id: String, _ artist: String, _ duration: Double) -> Song {
+            Song(id: id, title: "Redemption Song", artistLine: artist, artists: [], duration: duration)
+        }
+        let track = SpotifyTrack(id: nil, title: "Redemption Song", artists: ["Bob Marley & The Wailers"], duration: 227)
+        let orchestra = song("orchestra", "Bob Marley & The Wailers & Chineke! Orchestra", 229)
+        #expect(SpotifyPages.bestSong([orchestra, song("original", "Bob Marley", 234)], for: track)?.id == "original")
+        // Two artists Spotify lists apart are the same two in one byline.
+        let duet = SpotifyTrack(id: nil, title: "Redemption Song", artists: ["Rufus", "Chaka Khan"], duration: 229)
+        #expect(SpotifyPages.bestSong([song("more", "Rufus, Chaka Khan & Someone", 229), song("same", "Rufus & Chaka Khan", 233)], for: duet)?.id == "same")
+    }
+
     private func matches(_ pair: (String, String, Double, String, String, Double)) -> Bool {
         let track = SpotifyTrack(id: nil, title: pair.0, artists: [pair.1], duration: pair.2)
         let song = Song(id: "x", title: pair.3, artistLine: pair.4, artists: [], duration: pair.5)

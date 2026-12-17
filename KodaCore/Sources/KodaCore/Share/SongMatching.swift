@@ -110,7 +110,7 @@ public enum SongMatching {
         // With no artist, nothing tells the song from a cover with the same name and length.
         guard sharesAnArtist(query.artists, candidate.artist) else { return nil }
         if let difference, difference > (query.isVideo ? videoLengthTolerance : lengthTolerance) { return nil }
-        return [exactTitle ? 0 : 1, exactVersion ? 0 : 1, closeLength ? 0 : 1]
+        return [exactTitle ? 0 : 1, exactVersion ? 0 : 1, namesOnly(query.artists, candidate.artist) ? 0 : 1, closeLength ? 0 : 1]
     }
 
     // MARK: Titles
@@ -274,6 +274,13 @@ public enum SongMatching {
     static func sharesAnArtist(_ ours: [String], _ byline: String) -> Bool {
         let theirs = Set(names(inByline: byline).map(nameKey)).subtracting([""])
         return ours.contains { theirs.contains(nameKey($0)) }
+    }
+
+    /// The byline names the song's artists and nobody else. One with someone more on it may be a
+    /// new recording: "Bob Marley & The Wailers & Chineke! Orchestra".
+    private static func namesOnly(_ ours: [String], _ byline: String) -> Bool {
+        let theirs = nameKey(artist(byline))
+        return ours.contains { nameKey($0) == theirs }
     }
 
     /// The names one credit may go by elsewhere: "Bob Marley & The Wailers" is also listed as Bob

@@ -179,7 +179,7 @@ struct GiftTag: View {
 }
 
 /// A luggage-tag shape: square on the right, its left corners cut.
-struct TagShape: Shape {
+nonisolated struct TagShape: Shape {
     func path(in rect: CGRect) -> Path {
         let cut = min(rect.height * 0.32, 10)
         var path = Path()
@@ -197,7 +197,7 @@ struct TagShape: Shape {
 }
 
 /// One half of the paper as it tears open: a jagged edge down the middle.
-struct TornHalf: Shape {
+nonisolated struct TornHalf: Shape {
     var isLeft: Bool
     /// Where the tear runs, as a share of the width.
     var at: CGFloat = 0.5

@@ -36,6 +36,8 @@ enum Route: Hashable {
     case subscribedChannels
     /// Songs the app put together, such as Your Mix.
     case songList(title: String, subtitle: String?, songs: [Song])
+    /// The Christmas present's mix.
+    case christmasMix([Song])
     /// The player, as a page of its own on the Mac, zooming out of the player bar's cover.
     case nowPlaying
 
@@ -105,6 +107,7 @@ private struct RouteDestinations: ViewModifier {
         case .explore(let topic): ExploreView(topic: topic)
         case .subscribedChannels: SubscribedChannelsView()
         case .songList(let title, let subtitle, let songs): SongListView(title: title, subtitle: subtitle, songs: songs)
+        case .christmasMix(let songs): ChristmasMixView(songs: songs)
         case .nowPlaying: NowPlayingPage()
         }
     }

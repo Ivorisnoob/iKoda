@@ -22,6 +22,14 @@ actor AutoMixAnalyzer {
         if let folder = self.directory { try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
     }
 
+    /// The song's measurements if they were taken before, without measuring anything.
+    func known(_ id: String) -> TrackAnalysis? {
+        if let known = memory[id] { return known }
+        guard let saved = load(id) else { return nil }
+        memory[id] = saved
+        return saved
+    }
+
     /// The song's measurements, or nil when its audio can't be had.
     func analysis(for stream: ResolvedStream, title: String) async -> TrackAnalysis? {
         let id = stream.videoId

@@ -203,6 +203,7 @@ extension AppModel {
         await accountWork?.value
         await model.load(music: music, library: library, signedIn: roster.profile(model.profile)?.isSignedIn == true,
                          includesMix: settings.showsMixOnHome,
+                         festive: settings.festiveMusic && FestiveSeason.isSnowing(on: .now),
                          // The Spotlight card is the iPhone's; the Mac's Home has none to fill.
                          motion: Platform.isMac || settings.animatedArt == .off ? nil : motionArtwork)
     }

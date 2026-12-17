@@ -92,6 +92,7 @@ struct MacCoverCard<Cover: View>: View {
     var onPlay: (() -> Void)?
     @ViewBuilder var cover: () -> Cover
     @State private var hovering = false
+    @Environment(\.snowSettles) private var snowSettles
 
     var body: some View {
         VStack(alignment: circle ? .center : .leading, spacing: 8) {
@@ -112,6 +113,9 @@ struct MacCoverCard<Cover: View>: View {
                         .help("Play")
                     }
                 }
+                // Lifted under the pointer, the cover leaves its snow behind (it fades); it
+                // settles again once the pointer moves on.
+                .snowLedge(cornerRadius: 10, when: snowSettles && !circle && !hovering)
                 .scaleEffect(hovering ? 1.02 : 1)
             VStack(alignment: circle ? .center : .leading, spacing: 1) {
                 Text(title)

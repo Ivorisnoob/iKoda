@@ -64,6 +64,9 @@ struct MacRootView: View {
 
     var body: some View {
         dialogs(nowPlayingLayer(routing(searching(splitView))))
+            // In season, snow over the music side, settling on Home's covers and the player bar.
+            // Never over a video, and not behind Now Playing's lyrics.
+            .overlay { SnowfallOverlay(isWanted: showsSnow) }
             #if os(macOS)
             // Space plays and pauses here, as in Music (issue #26); a video's page keeps it.
             .playsOnSpaceBar(yieldsToVideoPage: true)
@@ -147,6 +150,12 @@ struct MacRootView: View {
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
+    }
+
+    private var showsSnow: Bool {
+        let videos = model.videos
+        let videoShows = videos.current != nil && (videos.isPlaying || videos.isOnItsPage)
+        return !(section ?? .home).isVideo && !showsNowPlaying && !showsVideoBar && !videoShows
     }
 
     private var showsVideoBar: Bool {

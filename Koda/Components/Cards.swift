@@ -9,6 +9,7 @@ struct CoverCard<Cover: View>: View {
     /// The page the card opens, which zooms out of its cover.
     var zoom: Route?
     let cover: Cover
+    @Environment(\.snowSettles) private var snowSettles
 
     /// A card with a cover drawn by the caller, such as a playlist's mosaic, at `width` square.
     init(title: String, subtitle: String?, width: CGFloat = 156, zoom: Route? = nil, @ViewBuilder cover: () -> Cover) {
@@ -22,6 +23,7 @@ struct CoverCard<Cover: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             cover
+                .snowLedge(cornerRadius: 10, when: snowSettles)
                 .zoomSource(zoom)
             VStack(alignment: .leading, spacing: 1) {
                 Text(title)

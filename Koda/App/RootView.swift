@@ -24,6 +24,14 @@ struct RootView: View {
     /// same reason as Now Playing's, and mirrored from `AppModel.recapStory`.
     @State private var recapStory: RecapPeriod?
 
+    private var showsSnow: Bool {
+        let videos = model.videos
+        let videoShows = videos.current != nil && (videos.isPlaying || videos.isOnItsPage)
+        // Now Playing covers the window, which only pauses the snow, so the drifts are still
+        // there when it closes.
+        return model.settings.mode == .music && !showsVideoBar && !videoShows
+    }
+
     private var showsVideoBar: Bool {
         let videos = model.videos
         return videos.current != nil && !videos.isOnItsPage && (model.settings.mode == .video || videos.isPlaying)
@@ -114,6 +122,9 @@ struct RootView: View {
                     .matchedTransitionSource(id: "player", in: playerTransition)
             }
         })
+        // In season, snow over the music side, settling on Home's cards and the mini player.
+        // Never over a video; a full-screen cover such as Now Playing pauses it.
+        .overlay { SnowfallOverlay(isWanted: showsSnow, isPaused: showsNowPlaying || recapStory != nil || model.onboarding != nil) }
         .sheet(item: $remoteSheet) { sheet in
             RemotePlayerSheet(peerID: sheet.id).appEnvironment(model)
         }

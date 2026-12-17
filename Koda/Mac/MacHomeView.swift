@@ -16,6 +16,9 @@ struct MacHomeView: View {
     var body: some View {
         MacPage {
             header
+            // In season, a garland of lights across the page under the greeting.
+            FairyLightString()
+                .padding(.horizontal, MacMetrics.gutter)
             switch model.state {
             case .loading:
                 sections(.placeholder)
@@ -35,6 +38,8 @@ struct MacHomeView: View {
                     .transition(.opacity)
             }
         }
+        // Home's covers hold the season's snow.
+        .environment(\.snowSettles, true)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .animation(.smooth, value: model.state.value == nil)
         .navigationTitle("Home")
@@ -42,6 +47,9 @@ struct MacHomeView: View {
             // Loaded already: shown as it was. Last launch's snapshot, or a Home half an hour
             // old, refreshes quietly in place.
             if model.needsRefresh { await load() }
+        }
+        .task(id: christmasMixKey) {
+            if christmasMixKey.map({ $0 >= 0 }) == true { await model.loadChristmasMix(library: library) }
         }
         // Turned back on: made now, since a Home without it never asked for it.
         .onChange(of: app.settings.showsMixOnHome) { _, shows in
@@ -73,6 +81,33 @@ struct MacHomeView: View {
     @ViewBuilder
     private func sections(_ content: HomeModel.Content) -> some View {
         top(content)
+
+        if showsPresent, !model.christmasMix.isEmpty {
+            HolidayPresentCard(songs: model.christmasMix)
+                .snowLedge(cornerRadius: HolidayPresentCard.cornerRadius)
+                .frame(maxWidth: 720, alignment: .leading)
+                .padding(.horizontal, MacMetrics.gutter)
+        }
+        if showsHoliday, let holiday = model.holiday {
+            let songs = holiday.fromYourArtists
+            if songs.count >= 3 {
+                MacShelf(title: "Christmas from your artists", subtitle: "Their holiday songs") {
+                    ForEach(Array(songs.enumerated()), id: \.element.id) { index, song in
+                        Button { player.play(songs, startAt: index) } label: {
+                            MacCoverCard(artwork: song.artwork, title: song.title, subtitle: song.artistLine,
+                                         onPlay: { player.play(songs, startAt: index) })
+                        }
+                        .buttonStyle(.plain)
+                        .contextMenu { SongMenuItems(song: song) }
+                    }
+                }
+            }
+            if !holiday.playlists.isEmpty {
+                MacShelf(title: "Christmas", subtitle: "Holiday playlists from YouTube Music") {
+                    ForEach(holiday.playlists) { MacItemCard(item: .playlist($0)) }
+                }
+            }
+        }
 
         let jump = JumpBackIn.items(in: library)
         if jump.count >= 2 {
@@ -171,6 +206,7 @@ struct MacHomeView: View {
     private var mix: some View {
         if let mix = model.mix {
             MixHero(mix: mix)
+                .snowLedge(cornerRadius: 26)
                 .contextMenu { HideMixButton() }
                 .transition(.scale(scale: 0.96).combined(with: .opacity))
         } else if model.mixPending {
@@ -181,6 +217,19 @@ struct MacHomeView: View {
 
     private func load() async {
         await app.loadHome(model)
+    }
+
+    /// Christmas on Home: in season, unless turned off in Settings.
+    private var showsHoliday: Bool {
+        app.settings.festiveMusic && FestiveSeason.isSnowing(on: .now)
+    }
+
+    private var showsPresent: Bool { showsHoliday && FestiveSeason.showsPresent(on: .now) }
+
+    /// Read again as plays arrive until there are enough for a mix; once there is one it stays.
+    private var christmasMixKey: Int? {
+        guard showsPresent else { return nil }
+        return model.christmasMix.isEmpty ? library.playsVersion : -1
     }
 
     private var greeting: String {

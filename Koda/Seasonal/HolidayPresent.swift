@@ -105,11 +105,11 @@ struct HolidayPresentCard: View {
         }
         .sensoryFeedback(.impact(weight: .light), trigger: shakes)
         .sensoryFeedback(.success, trigger: stage == .opening)
-        .contentShape(.contextMenuPreview, shape)
+        .contextMenuPreviewShape(shape)
         .contextMenu { menu } preview: {
             PresentPreview(songs: songs, year: year, isOpen: stage == .open,
                            title: opens ? "Your present is here" : "A present for you", caption: caption,
-                           tagTo: "For (app.roster.active.name)")
+                           tagTo: "For \(app.roster.active.name)")
                 .frame(width: width, height: height)
                 .clipShape(shape)
         }
@@ -303,5 +303,16 @@ private struct PresentPreview: View {
             }
         }
         .environment(\.colorScheme, .dark)
+    }
+}
+
+private extension View {
+    /// The long-press preview's outline. The Mac draws no lifted preview, so it has no such shape kind.
+    @ViewBuilder func contextMenuPreviewShape(_ shape: some Shape) -> some View {
+        #if os(iOS)
+        contentShape(.contextMenuPreview, shape)
+        #else
+        self
+        #endif
     }
 }

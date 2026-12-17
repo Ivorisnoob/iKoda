@@ -35,6 +35,8 @@ struct MacHomeView: View {
                     .transition(.opacity)
             }
         }
+        // Home's covers hold the season's snow.
+        .environment(\.snowSettles, true)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .animation(.smooth, value: model.state.value == nil)
         .navigationTitle("Home")
@@ -171,6 +173,7 @@ struct MacHomeView: View {
     private var mix: some View {
         if let mix = model.mix {
             MixHero(mix: mix)
+                .snowLedge(cornerRadius: 26)
                 .contextMenu { HideMixButton() }
                 .transition(.scale(scale: 0.96).combined(with: .opacity))
         } else if model.mixPending {

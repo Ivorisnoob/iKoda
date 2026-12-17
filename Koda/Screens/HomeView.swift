@@ -349,6 +349,8 @@ struct HomeView: View {
                 }
             }
             .animation(.smooth, value: model.state.value == nil)
+            // Home's covers hold the season's snow.
+            .environment(\.snowSettles, true)
         }
         .navigationTitle(greeting)
         #if os(iOS)
@@ -384,6 +386,7 @@ struct HomeView: View {
         if app.settings.showsMixOnHome {
             if let mix = model.mix {
                 MixHero(mix: mix)
+                    .snowLedge(cornerRadius: 26)
                     .padding(.horizontal, 20)
                     .contextMenu { HideMixButton() }
                     .transition(.scale(scale: 0.96).combined(with: .opacity))
@@ -396,6 +399,7 @@ struct HomeView: View {
 
         if app.settings.showsRecapOnHome, !Platform.isMac, let due = app.recap.homeMoment {
             RecapHomeCard(preview: due) { recapStory = due.period }
+                .snowLedge(cornerRadius: 26)
                 .padding(.horizontal, 20)
                 .transition(.scale(scale: 0.96).combined(with: .opacity))
         }
@@ -530,6 +534,7 @@ struct ArtistSpotlight: View {
                     }
                 }
                 .clipShape(.rect(cornerRadius: 22, style: .continuous))
+                .snowLedge(cornerRadius: 22)
                 .zoomSource(.artist(artist), shape: RoundedRectangle(cornerRadius: 22, style: .continuous))
                 .contentShape(.rect)
         }

@@ -8,6 +8,16 @@ struct SettingsView: View {
     @Environment(Library.self) private var library
     @Environment(\.dismiss) private var dismiss
     @State private var tuningTaste = false
+    /// The snow's switch shows only while it can snow, from 1 December to 6 January.
+    private let isFestive = FestiveSeason.isSnowing(on: .now)
+
+    private var lookAndFeelFooter: String {
+        var text = "The colours of the playing song's cover drift behind Now Playing. Turned off, they hold still. They always hold still with Reduce Motion on.\n\nAnimated Art plays album covers that move, in Now Playing and on the Lock Screen. Koda finds them by looking up the playing song's title and artist in Apple Music's catalogue. Covers already downloaded play on any network."
+        if isFestive {
+            text += "\n\nFestive Snow falls until 6 January and settles on Home's covers and the player, drifting the way you tilt your phone. It rests with Reduce Motion or Low Power Mode on, and never falls over a video."
+        }
+        return text
+    }
 
     var body: some View {
         @Bindable var player = player
@@ -157,10 +167,15 @@ struct SettingsView: View {
                     } label: {
                         SettingLabel("Animated Art", systemImage: "sparkles.rectangle.stack.fill", tint: .pink)
                     }
+                    if isFestive {
+                        Toggle(isOn: $settings.festiveSnow) {
+                            SettingLabel("Festive Snow", systemImage: "snowflake", tint: .cyan)
+                        }
+                    }
                 } header: {
                     Text("Look and Feel")
                 } footer: {
-                    Text("The colours of the playing song's cover drift behind Now Playing. Turned off, they hold still. They always hold still with Reduce Motion on.\n\nAnimated Art plays album covers that move, in Now Playing and on the Lock Screen. Koda finds them by looking up the playing song's title and artist in Apple Music's catalogue. Covers already downloaded play on any network.")
+                    Text(lookAndFeelFooter)
                 }
 
                 Section {

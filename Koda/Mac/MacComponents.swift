@@ -92,6 +92,7 @@ struct MacCoverCard<Cover: View>: View {
     var onPlay: (() -> Void)?
     @ViewBuilder var cover: () -> Cover
     @State private var hovering = false
+    @Environment(\.snowSettles) private var snowSettles
 
     var body: some View {
         VStack(alignment: circle ? .center : .leading, spacing: 8) {
@@ -113,6 +114,7 @@ struct MacCoverCard<Cover: View>: View {
                     }
                 }
                 .scaleEffect(hovering ? 1.02 : 1)
+                .snowLedge(cornerRadius: 10, when: snowSettles && !circle)
             VStack(alignment: circle ? .center : .leading, spacing: 1) {
                 Text(title)
                     .font(.scaled(.callout).weight(.medium))

@@ -685,6 +685,11 @@ private struct MacAppearancePane: View {
                 .labelsHidden()
                 .fixedSize()
             }
+            if FestiveSeason.isSnowing(on: .now) {
+                MacSettingsToggle(title: "Festive snow",
+                                  detail: "Snow falls until 6 January and settles on Home's covers and the player bar; a quick sweep of the pointer stirs it and brushes it off. It rests with Reduce Motion or Low Power Mode on, and never falls over a video.",
+                                  isOn: $settings.festiveSnow)
+            }
         }
         MacSettingsGroup(title: "Home") {
             MacSettingsToggle(title: "Your Mix",

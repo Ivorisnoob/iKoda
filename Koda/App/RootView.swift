@@ -280,12 +280,13 @@ private struct MiniPlayerAccessory<Accessory: View>: ViewModifier {
 }
 #endif
 
-/// When to read the plays for the Recap splash again: coming back to the app, or another profile.
+/// When to look at the Christmas icon again: coming back to the app, or the welcome closing.
 private struct FestiveIconCheck: Equatable {
     var phase: ScenePhase
     var onboarding: Bool
 }
 
+/// When to read the plays for the Recap splash again: coming back to the app, or another profile.
 private struct RecapSplashCheck: Equatable {
     var phase: ScenePhase
     var profile: UUID

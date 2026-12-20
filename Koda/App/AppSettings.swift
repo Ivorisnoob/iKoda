@@ -129,6 +129,12 @@ final class AppSettings {
     /// Christmas on Home and Radio in season: YouTube Music's holiday playlists, the listener's
     /// artists' Christmas songs, a Christmas station and the present. On by default.
     var festiveMusic: Bool { didSet { defaults.set(festiveMusic, forKey: Keys.festiveMusic) } }
+    /// The Christmas year whose icon question is settled (0: none): Koda put its Christmas icon on
+    /// by itself that season, or decided not to (`FestiveIconAuto`).
+    var festiveIconYear: Int { didSet { defaults.set(festiveIconYear, forKey: Keys.festiveIconYear) } }
+    /// The Christmas icon showing was put on by Koda, so Koda takes it off after the season. A
+    /// choice in the App Icon picker clears it: that icon is the listener's to keep.
+    var festiveIconAuto: Bool { didSet { defaults.set(festiveIconAuto, forKey: Keys.festiveIconAuto) } }
     /// The year whose present has been opened (0: none), so it stays open once it is.
     var presentOpenedYear: Int { didSet { defaults.set(presentOpenedYear, forKey: Keys.presentOpened) } }
     /// SponsorBlock: skip sponsor, self-promotion and subscribe-reminder parts of videos. Off by
@@ -212,6 +218,8 @@ final class AppSettings {
         static let festiveLights = "koda.festive.lights"
         static let festiveMusic = "koda.festive.music"
         static let presentOpened = "koda.festive.presentOpened"
+        static let festiveIconYear = "koda.festive.iconYear"
+        static let festiveIconAuto = "koda.festive.iconAuto"
         static let homeCharts = "koda.home.charts"
         static let homeMix = "koda.home.mix"
         static let homeRecap = "koda.home.recap"
@@ -256,6 +264,8 @@ final class AppSettings {
         festiveLights = d.object(forKey: Keys.festiveLights) as? Bool ?? true
         festiveMusic = d.object(forKey: Keys.festiveMusic) as? Bool ?? true
         presentOpenedYear = d.integer(forKey: Keys.presentOpened)
+        festiveIconYear = d.integer(forKey: Keys.festiveIconYear)
+        festiveIconAuto = d.bool(forKey: Keys.festiveIconAuto)
         showsChartsOnHome = d.object(forKey: Keys.homeCharts) as? Bool ?? true
         showsMixOnHome = d.object(forKey: Keys.homeMix) as? Bool ?? true
         showsRecapOnHome = d.object(forKey: Keys.homeRecap) as? Bool ?? true

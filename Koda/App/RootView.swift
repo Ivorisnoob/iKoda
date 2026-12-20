@@ -198,6 +198,16 @@ struct RootView: View {
             try? await Task.sleep(for: .seconds(1.5))
             await model.recap.refresh()
         }
+        #if os(iOS)
+        // The Christmas icon goes on by itself once a season (and comes off after it), a moment
+        // after the app is in front and never over the welcome, since iOS confirms it with an alert.
+        .task(id: FestiveIconCheck(phase: scenePhase, onboarding: model.onboarding != nil)) {
+            guard scenePhase == .active, model.onboarding == nil else { return }
+            try? await Task.sleep(for: .seconds(2.5))
+            guard !Task.isCancelled else { return }
+            await FestiveIconAuto.check(settings: model.settings)
+        }
+        #endif
         .fullScreenCover(item: $model.onboarding) { start in
             OnboardingView(start: start, music: model.music, library: model.library).appEnvironment(model)
         }
@@ -269,6 +279,12 @@ private struct MiniPlayerAccessory<Accessory: View>: ViewModifier {
     }
 }
 #endif
+
+/// When to look at the Christmas icon again: coming back to the app, or the welcome closing.
+private struct FestiveIconCheck: Equatable {
+    var phase: ScenePhase
+    var onboarding: Bool
+}
 
 /// When to read the plays for the Recap splash again: coming back to the app, or another profile.
 private struct RecapSplashCheck: Equatable {

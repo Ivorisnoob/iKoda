@@ -192,7 +192,7 @@ struct SettingsView: View {
                     } header: {
                         Text("Christmas")
                     } footer: {
-                        Text("Until 6 January. Snow falls and settles on Home's covers and the player, drifting the way you tilt your phone; it rests with Reduce Motion or Low Power Mode on. Fairy Lights hang across Home and along the player in the playing song's colours, and flash on its beat once Koda has the whole song. Christmas on Home adds YouTube Music's holiday playlists, your artists' Christmas songs, a Christmas station on Radio and a present that opens on Christmas Eve. None of it shows over a video.")
+                        Text("Until 6 January. Snow falls and settles on Home's covers and the player, drifting the way you tilt your phone; it rests with Reduce Motion or Low Power Mode on. Fairy Lights hang across Home and along the player in the playing song's colours, and flash on its beat once Koda has the whole song. Christmas on Home adds YouTube Music's holiday playlists, your artists' Christmas songs, a Christmas station on Radio and a present that opens on Christmas Eve. None of it shows over a video. With snow on, Koda puts on its Christmas icon once by itself if you use the usual one, and takes it off after 6 January; what you pick here stays.")
                     }
                 }
 

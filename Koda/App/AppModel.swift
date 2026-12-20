@@ -303,6 +303,8 @@ final class AppModel {
                 onboarding = .welcome
                 // Nothing to look back on yet: this season's "Recap is here" isn't for them.
                 settings.setRecapSplashYear(RecapSplash.year(on: .now), for: roster.activeID)
+                // Nor is the Christmas icon: the Home Screen has only just placed the usual one.
+                if FestiveSeason.isSnowing(on: .now) { settings.festiveIconYear = FestiveSeason.christmasYear(of: .now) }
             } else {
                 settings.hasSeenOnboarding = true
             }

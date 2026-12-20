@@ -76,7 +76,7 @@ final class CloudService {
     static let readsPlan = (try? CloudCore.call("usage.read", ["body": ""])) != nil
 
     /// Koda's own server: the address filled in until the listener types another.
-    static let defaultServer = "https://koda-cloud.ivorisnoob.lol"
+    static let defaultServer = "https://koda-cloud.onrender.com"
 
     /// This app's platform, as device labels name it.
     static var platform: String { Platform.isMac ? "macos" : "ios" }

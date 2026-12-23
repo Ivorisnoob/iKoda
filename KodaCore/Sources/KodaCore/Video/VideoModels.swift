@@ -339,6 +339,8 @@ public struct VideoStream: Sendable, Equatable {
     public var qualities: [Int] = []
     /// The frames the timeline previews as the pointer moves along it; nil for live streams.
     public var storyboard: VideoStoryboard?
+    /// The caption tracks YouTube can translate. The player shows captions from the manifest.
+    public var captionTracks: [CaptionTrack] = []
 
     /// The heights in an HLS master playlist's `RESOLUTION=WxH` attributes, each once, tallest first.
     static func qualities(inMaster text: String) -> [Int] {

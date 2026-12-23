@@ -65,7 +65,7 @@ KodaShare/         the share extension (iPhone only)
 CloudFFI/          Koda Cloud client header and module map, build-client.sh; lib/ is built, never committed
 Packaging/         make-dmg.sh, dmg-background.swift, christmas-icon.swift, altstore-source.json + .py
 docs/              mac.md, cloud.md, lastfm.md
-.github/workflows/ build.yml (KodaCore tests, unsigned .ipa, universal .dmg on xcode-27), altstore-source.yml
+.github/workflows/ build.yml (KodaCore tests, unsigned .ipa on xcode-27, universal .dmg on macos-26-intel), altstore-source.yml
 ```
 
 ## Swift and code standards

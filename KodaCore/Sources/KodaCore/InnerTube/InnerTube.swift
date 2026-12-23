@@ -23,9 +23,10 @@ struct InnerTube: Sendable {
     let accounts: AccountSessions
 
     /// Whether a call carries the active account: public pages are signed when there is
-    /// one (Home is then the account's), account pages and writes need one.
+    /// one (Home is then the account's), account pages and writes need one, and a few calls are
+    /// nobody's business but the device's.
     enum Signing {
-        case ifSignedIn, required
+        case ifSignedIn, required, anonymous
     }
 
     /// The web client a call speaks as, and the site it goes to.
@@ -50,7 +51,7 @@ struct InnerTube: Sendable {
     }
 
     private func call(_ site: Site, _ endpoint: String, _ payload: [String: Any], signing: Signing) async throws -> JSON {
-        let ticket = await accounts.ticket()
+        let ticket = signing == .anonymous ? nil : await accounts.ticket()
         if signing == .required, ticket?.cookies.sapisid == nil { throw MusicError.signedOut }
         var visitor = await identity.cached
         if visitor == nil { visitor = await identity.current() }
@@ -101,6 +102,11 @@ struct InnerTube: Sendable {
     /// A signed GET to one of YouTube's tracking URLs (history pings), as the active account.
     /// Only `HistoryPing.trackingURL` builds these, so the cookies go to YouTube's hosts alone.
     func ping(_ url: URL, referer: String, origin: String = "https://music.youtube.com") async throws {
+        _ = try await signedData(url, referer: referer, origin: origin)
+    }
+
+    /// What a signed GET answers. The caller makes sure `url` is YouTube's own: the cookies go with it.
+    func signedData(_ url: URL, referer: String, origin: String) async throws -> Data {
         guard let ticket = await accounts.ticket(), ticket.cookies.sapisid != nil else { throw MusicError.signedOut }
         var request = URLRequest(url: url)
         request.timeoutInterval = 15
@@ -108,9 +114,9 @@ struct InnerTube: Sendable {
         request.setValue(origin, forHTTPHeaderField: "Origin")
         request.setValue(referer, forHTTPHeaderField: "Referer")
         for (field, value) in SAPISIDHash.headers(for: ticket.cookies, origin: origin) { request.setValue(value, forHTTPHeaderField: field) }
-        let response: URLResponse
+        let (data, response): (Data, URLResponse)
         do {
-            (_, response) = try await session.data(for: request)
+            (data, response) = try await session.data(for: request)
         } catch is CancellationError {
             throw CancellationError()
         } catch {
@@ -124,6 +130,24 @@ struct InnerTube: Sendable {
         let status = http?.statusCode ?? 0
         if status == 429 { throw MusicError.rateLimited }
         guard (200..<300).contains(status) else { throw MusicError.badResponse(status) }
+        return data
+    }
+
+    /// A public file of text (captions), asked for as nobody.
+    func text(at url: URL) async throws -> String {
+        var request = URLRequest(url: url)
+        request.setValue(Clients.browserUserAgent, forHTTPHeaderField: "User-Agent")
+        let (data, response): (Data, URLResponse)
+        do {
+            (data, response) = try await session.data(for: request)
+        } catch {
+            if error is CancellationError || (error as? URLError)?.code == .cancelled { throw CancellationError() }
+            throw MusicError.network
+        }
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        if status == 429 { throw MusicError.rateLimited }
+        guard status == 200 else { throw MusicError.badResponse(status) }
+        return String(decoding: data, as: UTF8.self)
     }
 }
 

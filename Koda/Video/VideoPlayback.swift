@@ -38,6 +38,17 @@ final class VideoPlayback {
     /// The video's caption languages, from its stream; empty when it has none.
     private(set) var captions: [AVMediaSelectionOption] = []
     private(set) var caption: AVMediaSelectionOption?
+    /// The language the captions are being auto-translated into. The HLS stream can't carry these,
+    /// so the player draws them itself (`CaptionOverlay`) and the stream's own are off meanwhile.
+    private(set) var translatedTo: String?
+    private(set) var translatedCues: [CaptionCue] = []
+    /// YouTube hasn't answered yet: the captions from before stay up until it does.
+    private(set) var isTranslating = false
+    /// The language YouTube wouldn't translate into, for the menu to say so.
+    private(set) var failedTranslation: String?
+    /// What Auto-Translate offers: the last language used and the device's own, then the rest.
+    /// Both empty when the video has no captions YouTube can translate.
+    private(set) var translationLanguages: (suggested: [CaptionLanguage], others: [CaptionLanguage]) = ([], [])
     /// The video's soundtracks when it has more than one (dubs, an audio description): the
     /// Audio menu. YouTube's HLS manifest lists each as an alternate rendition.
     private(set) var audioTracks: [AVMediaSelectionOption] = []
@@ -94,6 +105,11 @@ final class VideoPlayback {
     @ObservationIgnored private var loading: Task<Void, Never>?
     @ObservationIgnored private var countdown: Task<Void, Never>?
     @ObservationIgnored private var legible: AVMediaSelectionGroup?
+    /// The caption tracks a translation can start from.
+    @ObservationIgnored private var captionTracks: [CaptionTrack] = []
+    @ObservationIgnored private var translation: Task<Void, Never>?
+    /// What was on before a translation, to put back when it ends.
+    @ObservationIgnored private var captionBeforeTranslation: AVMediaSelectionOption?
     @ObservationIgnored private var audible: AVMediaSelectionGroup?
     /// A downloaded copy of a video, played instead of its stream.
     @ObservationIgnored var localFile: ((String) -> URL?)?
@@ -231,6 +247,10 @@ final class VideoPlayback {
         captions = []
         caption = nil
         legible = nil
+        captionTracks = []
+        forgetTranslation()
+        failedTranslation = nil
+        translationLanguages = ([], [])
         audioTracks = []
         audioTrack = nil
         audible = nil
@@ -260,6 +280,9 @@ final class VideoPlayback {
                 item.preferredMaximumResolution = Self.limit(for: quality)
                 qualities = stream?.qualities ?? []
                 storyboard = stream?.storyboard
+                // A live stream's captions are still being written.
+                captionTracks = isLive ? [] : stream?.captionTracks ?? []
+                updateTranslationLanguages()
                 if skipsSponsors(), !isLive { loadSponsorSegments(for: video.id) }
                 player.replaceCurrentItem(with: item)
                 player.defaultRate = speed
@@ -394,7 +417,7 @@ final class VideoPlayback {
 
     /// Subtitles on (the listener's language if offered, else the first) or off (`C`).
     func toggleCaptions() {
-        if caption != nil { return setCaption(nil) }
+        if hasCaptionsOn { return setCaption(nil) }
         let language = Locale.current.language.languageCode?.identifier
         let preferred = captions.first { $0.locale?.language.languageCode?.identifier == language } ?? captions.first
         setCaption(preferred)
@@ -416,6 +439,7 @@ final class VideoPlayback {
         loading?.cancel()
         cancelAutoplay()
         player.replaceCurrentItem(with: nil)
+        forgetTranslation()
         current = nil
         isPlaying = false
         isLoading = false
@@ -595,11 +619,99 @@ final class VideoPlayback {
         if player.rate != 0 { player.rate = rate }
     }
 
-    /// Captions in `option`'s language, or none.
+    /// Captions in `option`'s language, or none. Either ends a translation.
     func setCaption(_ option: AVMediaSelectionOption?) {
+        forgetTranslation()
+        failedTranslation = nil
+        showCaption(option)
+        updateTranslationLanguages()
+    }
+
+    private func showCaption(_ option: AVMediaSelectionOption?) {
         guard let item = player.currentItem, let legible else { return }
         item.select(option, in: legible)
         caption = option
+    }
+
+    // MARK: Auto-Translate
+
+    var hasCaptionsOn: Bool { caption != nil || translatedTo != nil }
+    var canTranslateCaptions: Bool { !translationLanguages.others.isEmpty }
+
+    /// Have YouTube translate the captions into `language`, for this video; nil goes back to what
+    /// was on before.
+    func translateCaptions(into language: String?) {
+        let before = translatedTo == nil ? caption : captionBeforeTranslation
+        guard let language, let source = translationSource(showing: before) else {
+            forgetTranslation()
+            return showCaption(before)
+        }
+        translation?.cancel()
+        captionBeforeTranslation = before
+        translatedTo = language
+        translatedCues = []
+        isTranslating = true
+        failedTranslation = nil
+        lastTranslationLanguage = language
+        updateTranslationLanguages()
+        // Another language's lines are gone already; the captions from before fill in for them.
+        if caption != before { showCaption(before) }
+        translation = Task { [weak self, music] in
+            do {
+                try await music.translateCaptions(source, into: language) { [weak self] in
+                    self?.time ?? 0
+                } deliver: { [weak self] cues in
+                    self?.showTranslation(cues, in: language)
+                }
+            } catch is CancellationError {
+            } catch {
+                guard let self, !Task.isCancelled, self.translatedTo == language else { return }
+                self.translationFailed(language)
+            }
+        }
+    }
+
+    private func translationFailed(_ language: String) {
+        let before = captionBeforeTranslation
+        forgetTranslation()
+        showCaption(before)
+        failedTranslation = language
+    }
+
+    /// Called inside the translation's task, so one that was stopped shows nothing more.
+    private func showTranslation(_ cues: [CaptionCue], in language: String) {
+        guard !Task.isCancelled, translatedTo == language else { return }
+        translatedCues = cues
+        guard isTranslating else { return }
+        isTranslating = false
+        showCaption(nil)
+    }
+
+    private func forgetTranslation() {
+        translation?.cancel()
+        translation = nil
+        captionBeforeTranslation = nil
+        translatedTo = nil
+        translatedCues = []
+        isTranslating = false
+    }
+
+    private func translationSource(showing option: AVMediaSelectionOption?) -> CaptionTrack? {
+        CaptionTrack.translationSource(in: captionTracks, showing: option?.displayName, language: option?.extendedLanguageTag)
+    }
+
+    private func updateTranslationLanguages() {
+        guard let source = translationSource(showing: translatedTo == nil ? caption : captionBeforeTranslation) else {
+            translationLanguages = ([], [])
+            return
+        }
+        translationLanguages = CaptionLanguage.menu(from: source.languageCode, lastUsed: lastTranslationLanguage, device: Locale.preferredLanguages)
+    }
+
+    /// Kept between videos, so the language someone translates into leads the menu.
+    private var lastTranslationLanguage: String? {
+        get { UserDefaults.standard.string(forKey: "koda.video.captionTranslation") }
+        set { UserDefaults.standard.set(newValue, forKey: "koda.video.captionTranslation") }
     }
 
     /// The video in `option`'s soundtrack.
@@ -643,6 +755,12 @@ final class VideoPlayback {
         legible = group
         captions = group.options.filter { !$0.hasMediaCharacteristic(.containsOnlyForcedSubtitles) }
         caption = item.currentMediaSelection.selectedMediaOption(in: group)
+        if translatedTo != nil {
+            // A translation asked for before the stream's captions were known.
+            captionBeforeTranslation = caption
+            if !isTranslating { showCaption(nil) }
+        }
+        updateTranslationLanguages()
     }
 
     // MARK: Picture in picture

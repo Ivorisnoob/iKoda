@@ -1,6 +1,7 @@
 import AVFoundation
 import AVKit
 import KodaCore
+import MediaAccessibility
 import SwiftUI
 #if os(macOS)
 import AppKit
@@ -67,6 +68,9 @@ struct VideoPlayerView: View {
             } else {
                 VideoThumbnail(video: video, cornerRadius: 0, width: 800, showsProgress: false)
             }
+            if hasPicture, playback.translatedTo != nil, !counting, !playback.isInPictureInPicture {
+                CaptionOverlay(playback: playback, size: size, controlsHeight: controlsShown ? captionClearance : nil)
+            }
             gestureLayer
             if Platform.isMac, isThis, playback.isInPictureInPicture {
                 // As the Mac's players show it: the picture is floating, so this one says so.
@@ -118,6 +122,9 @@ struct VideoPlayerView: View {
             withAnimation(.smooth) { note = nil }
         }
         .onChange(of: playback.isPlaying) { _, playing in if !playing { reveal() } }
+        .onChange(of: playback.failedTranslation) { _, failed in
+            if failed != nil, isThis { note = "Couldn't Translate" }
+        }
         .onDisappear {
             playback.endBoost()
             if let systemBrightness { ScreenBrightness.set(systemBrightness) }
@@ -230,7 +237,9 @@ struct VideoPlayerView: View {
             }
             MacVolume(playback: playback)
             if hasPicture {
-                if !playback.captions.isEmpty || !playback.audioTracks.isEmpty { MacCaptionsMenu(playback: playback) }
+                if !playback.captions.isEmpty || !playback.audioTracks.isEmpty || playback.canTranslateCaptions {
+                    MacCaptionsMenu(playback: playback)
+                }
                 MacVideoSettingsMenu(playback: playback)
                 RoutePicker()
                     .frame(width: 17, height: 17)
@@ -290,6 +299,12 @@ struct VideoPlayerView: View {
     private var controlsShown: Bool {
         guard hasPicture else { return true }
         return showsControls && !isBoosting && skipping == nil && drag != .brightness
+    }
+
+    /// How far up translated captions sit while the controls are there: just over the Mac's bar, or
+    /// the iPhone's scrubber and times.
+    private var captionClearance: CGFloat {
+        Platform.isMac ? (isFullScreen ? 28 : 14) + 58 : (isFullScreen ? 18 : 8) + 56
     }
 
     private var topBar: some View {
@@ -683,7 +698,7 @@ struct VideoPlayerView: View {
             }
             .keyboardShortcut(".", modifiers: .shift)
             Button("Subtitles") {
-                guard !playback.captions.isEmpty else {
+                guard !playback.captions.isEmpty || playback.hasCaptionsOn else {
                     note = "No Subtitles"
                     return
                 }
@@ -870,6 +885,120 @@ private struct ControlButton: View {
     }
 }
 
+/// What the captions picker has chosen. A translation is a row of its own only while it's on; the
+/// languages to translate into are in `AutoTranslateMenu`, never among the video's captions.
+private enum CaptionChoice: Hashable {
+    case off
+    case track(AVMediaSelectionOption)
+    case translated(String)
+
+    var name: String {
+        switch self {
+        case .off: "Off"
+        case .track(let option): option.displayName
+        case .translated(let language): "\(CaptionLanguage(id: language).name) (Auto-Translated)"
+        }
+    }
+
+    static func current(_ playback: VideoPlayback) -> CaptionChoice {
+        if let language = playback.translatedTo { return .translated(language) }
+        return playback.caption.map(CaptionChoice.track) ?? .off
+    }
+
+    static func binding(_ playback: VideoPlayback) -> Binding<CaptionChoice> {
+        Binding {
+            current(playback)
+        } set: { choice in
+            switch choice {
+            case .off: playback.setCaption(nil)
+            case .track(let option): playback.setCaption(option)
+            case .translated: break
+            }
+        }
+    }
+
+    @ViewBuilder
+    static func options(_ playback: VideoPlayback) -> some View {
+        Text("Off").tag(CaptionChoice.off)
+        ForEach(playback.captions, id: \.self) { option in
+            Text(option.displayName).tag(CaptionChoice.track(option))
+        }
+        if let language = playback.translatedTo {
+            Text(CaptionChoice.translated(language).name).tag(CaptionChoice.translated(language))
+        }
+    }
+}
+
+/// Auto-Translate, a submenu beside the captions on both platforms: YouTube's translation of them
+/// into any language it offers. Choosing the one that's on turns it off.
+private struct AutoTranslateMenu: View {
+    let playback: VideoPlayback
+
+    var body: some View {
+        Menu {
+            let languages = playback.translationLanguages
+            if !languages.suggested.isEmpty {
+                Section { rows(languages.suggested) }
+            }
+            Section { rows(languages.others) }
+        } label: {
+            Label("Auto-Translate", systemImage: "translate")
+            if let status { Text(status) }
+        }
+    }
+
+    private func rows(_ languages: [CaptionLanguage]) -> some View {
+        ForEach(languages) { language in
+            Toggle(language.name, isOn: Binding {
+                playback.translatedTo == language.id
+            } set: { on in
+                playback.translateCaptions(into: on ? language.id : nil)
+            })
+        }
+    }
+
+    private var status: String? {
+        if playback.isTranslating { return "Translating…" }
+        if let language = playback.translatedTo { return CaptionLanguage(id: language).name }
+        return playback.failedTranslation.map { "Couldn't translate to \(CaptionLanguage(id: $0).name)" }
+    }
+}
+
+/// Translated captions over the picture, drawn as the system draws a stream's own, at the text
+/// size the person chose for captions in Accessibility. Its own view because it follows the time.
+private struct CaptionOverlay: View {
+    let playback: VideoPlayback
+    let size: CGSize
+    /// The room the controls take at the foot of the picture, while they show.
+    let controlsHeight: CGFloat?
+
+    var body: some View {
+        let cue = CaptionCue.current(in: playback.translatedCues, at: playback.time)
+        VStack {
+            Spacer(minLength: 0)
+            if let cue {
+                Text(cue.text)
+                    .font(.system(size: fontSize, weight: .medium))
+                    .foregroundStyle(.white)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, fontSize * 0.5)
+                    .padding(.vertical, fontSize * 0.2)
+                    .background(.black.opacity(0.75), in: .rect(cornerRadius: fontSize * 0.3))
+                    .frame(maxWidth: size.width * 0.86)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(.bottom, max(controlsHeight ?? 0, size.height * 0.06))
+        .allowsHitTesting(false)
+        .animation(.easeOut(duration: 0.2), value: controlsHeight)
+    }
+
+    private var fontSize: CGFloat {
+        let height = min(size.height, size.width)
+        return min(max(height * 0.05, 13), 44) * MACaptionAppearanceGetRelativeCharacterSize(.user, nil)
+    }
+}
+
 /// Quality, speed, audio and captions, as submenus that show what's chosen.
 private struct VideoSettingsMenu: View {
     let playback: VideoPlayback
@@ -915,20 +1044,18 @@ private struct VideoSettingsMenu: View {
                 .pickerStyle(.menu)
             }
 
-            if !playback.captions.isEmpty {
-                Picker(selection: Binding(get: { playback.caption }, set: { playback.setCaption($0) })) {
-                    Text("Off").tag(AVMediaSelectionOption?.none)
-                    ForEach(playback.captions, id: \.self) { option in
-                        Text(option.displayName).tag(Optional(option))
-                    }
+            if !playback.captions.isEmpty || playback.translatedTo != nil {
+                Picker(selection: CaptionChoice.binding(playback)) {
+                    CaptionChoice.options(playback)
                 } label: {
                     Label("Captions", systemImage: "captions.bubble")
-                    Text(playback.caption?.displayName ?? "Off")
+                    Text(CaptionChoice.current(playback).name)
                 }
                 .pickerStyle(.menu)
             }
+            if playback.canTranslateCaptions { AutoTranslateMenu(playback: playback) }
         } label: {
-            Image(systemName: playback.caption == nil ? "gearshape.fill" : "captions.bubble.fill")
+            Image(systemName: playback.hasCaptionsOn ? "captions.bubble.fill" : "gearshape.fill")
                 .font(.scaledSystem(size: 15, weight: .semibold))
                 .frame(width: 36, height: 36)
                 .contentShape(.circle)
@@ -1515,17 +1642,15 @@ private struct MacCaptionsMenu: View {
                 }
                 .pickerStyle(.inline)
             }
-            if !playback.captions.isEmpty {
-                Picker("Subtitles", selection: Binding(get: { playback.caption }, set: { playback.setCaption($0) })) {
-                    Text("Off").tag(AVMediaSelectionOption?.none)
-                    ForEach(playback.captions, id: \.self) { option in
-                        Text(option.displayName).tag(Optional(option))
-                    }
+            if !playback.captions.isEmpty || playback.translatedTo != nil {
+                Picker("Subtitles", selection: CaptionChoice.binding(playback)) {
+                    CaptionChoice.options(playback)
                 }
                 .pickerStyle(.inline)
             }
+            if playback.canTranslateCaptions { AutoTranslateMenu(playback: playback) }
         } label: {
-            Image(systemName: playback.caption == nil ? "captions.bubble" : "captions.bubble.fill")
+            Image(systemName: playback.hasCaptionsOn ? "captions.bubble.fill" : "captions.bubble")
                 .font(.system(size: 15, weight: .semibold))
                 .frame(width: 30, height: 30)
                 .contentShape(.rect)

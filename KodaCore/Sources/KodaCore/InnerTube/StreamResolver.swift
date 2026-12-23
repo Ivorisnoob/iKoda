@@ -101,6 +101,7 @@ actor StreamResolver {
         let expires = root["streamingData"]["expiresInSeconds"].double.map { Date().addingTimeInterval($0) }
         var stream = VideoStream(videoId: videoId, url: url, isLive: root["videoDetails"]["isLive"].bool ?? false, expiresAt: expires)
         stream.storyboard = root["storyboards"]["playerStoryboardSpecRenderer"]["spec"].string.flatMap(VideoStoryboard.init(spec:))
+        stream.captionTracks = CaptionTrack.translatable(in: root)
         return stream
     }
 

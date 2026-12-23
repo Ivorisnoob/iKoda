@@ -66,6 +66,11 @@ struct VideoCaptionTests {
         #expect(CaptionCue.current(in: [cue(3, 4, "later")], at: 1) == nil)
     }
 
+    @Test func linesThatBeginTogetherAreShownTogether() {
+        let cues = CaptionCue.oneAtATime([cue(0, 2, "- Hi"), cue(0, 3, "- Hello"), cue(4, 5, "Bye")])
+        #expect(cues == [cue(0, 3, "- Hi\n- Hello"), cue(4, 5, "Bye")])
+    }
+
     // MARK: Plan
 
     @Test func aSentenceCutAcrossCuesIsTranslatedWhole() {
@@ -163,6 +168,27 @@ struct VideoCaptionTests {
         #expect(await watcher.delivered.count == 1)
         // Still trying until the stretch it couldn't get began.
         #expect(await watcher.time >= 200)
+    }
+
+    @Test func aStretchYouTubeRefusesStaysInItsOwnWords() async throws {
+        let watcher = await Watcher()
+        try await CaptionTranslator.follow(
+            CaptionTranslationPlan(Self.threeStretches), language: "fr",
+            position: { watcher.time }, deliver: { watcher.delivered.append($0) },
+            translate: { text in
+                guard text.count < 100 else { throw MusicError.badResponse(400) }
+                return text.uppercased()
+            },
+            pause: { _ in await MainActor.run { watcher.time += 15 } }
+        )
+        #expect(await watcher.delivered.last?.map(\.text) == ["ONE.", Self.threeStretches[1].text, "THREE."])
+    }
+
+    @Test func accountCookiesStayOnYouTube() {
+        #expect(StaysOnYouTube.allows(URL(string: "https://www.youtube.com/api/timedtext")))
+        #expect(!StaysOnYouTube.allows(URL(string: "https://www.google.com/sorry/index")))
+        #expect(!StaysOnYouTube.allows(URL(string: "https://notyoutube.com/")))
+        #expect(!StaysOnYouTube.allows(URL(string: "http://www.youtube.com/")))
     }
 
     @Test func aRefusalFromTheStartFailsAfterThreeTries() async {

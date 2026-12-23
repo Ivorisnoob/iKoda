@@ -116,7 +116,7 @@ struct InnerTube: Sendable {
         for (field, value) in SAPISIDHash.headers(for: ticket.cookies, origin: origin) { request.setValue(value, forHTTPHeaderField: field) }
         let (data, response): (Data, URLResponse)
         do {
-            (data, response) = try await session.data(for: request)
+            (data, response) = try await session.data(for: request, delegate: StaysOnYouTube())
         } catch is CancellationError {
             throw CancellationError()
         } catch {
@@ -148,6 +148,20 @@ struct InnerTube: Sendable {
         if status == 429 { throw MusicError.rateLimited }
         guard status == 200 else { throw MusicError.badResponse(status) }
         return String(decoding: data, as: UTF8.self)
+    }
+}
+
+/// Refuses redirects off YouTube on a request that carries an account: URLSession would take the
+/// cookies along. The redirect is then the answer.
+final class StaysOnYouTube: NSObject, URLSessionTaskDelegate {
+    static func allows(_ url: URL?) -> Bool {
+        guard let url, url.scheme == "https", let host = url.host()?.lowercased() else { return false }
+        return host == "youtube.com" || host.hasSuffix(".youtube.com")
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest) async -> URLRequest? {
+        Self.allows(request.url) ? request : nil
     }
 }
 

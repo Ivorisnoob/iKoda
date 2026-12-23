@@ -93,9 +93,17 @@ public struct CaptionCue: Sendable, Equatable {
     }
 
     /// Each cue gone by the time the next begins: auto-generated lines stay up while the next is
-    /// already being said, and Koda draws one at a time.
+    /// already being said, and Koda draws one at a time. Two that begin together, such as two
+    /// people speaking at once, become one.
     static func oneAtATime(_ cues: [CaptionCue]) -> [CaptionCue] {
-        let ordered = cues.sorted { $0.start < $1.start }
+        var ordered: [CaptionCue] = []
+        for cue in cues.sorted(by: { $0.start < $1.start }) {
+            if let last = ordered.last, last.start == cue.start {
+                ordered[ordered.count - 1] = CaptionCue(start: cue.start, end: max(last.end, cue.end), text: last.text + "\n" + cue.text)
+            } else {
+                ordered.append(cue)
+            }
+        }
         return ordered.indices.map { index in
             var cue = ordered[index]
             if index + 1 < ordered.count, ordered[index + 1].start > cue.start { cue.end = min(cue.end, ordered[index + 1].start) }
@@ -158,6 +166,16 @@ struct CaptionTranslationPlan: Sendable {
     /// `ahead` seconds. Nil when those are done.
     func nextPassage(at time: TimeInterval, ahead: TimeInterval) -> Int? {
         passages.firstIndex { $0.translated == nil && $0.end > time && $0.start <= time + ahead }
+    }
+
+    /// The next passage still to translate after `passage`, however far off.
+    func passage(after passage: Int) -> Int? {
+        passages.indices.first { $0 > passage && passages[$0].translated == nil }
+    }
+
+    /// Leave a passage in its own words: YouTube won't translate this one.
+    mutating func keepOriginal(_ passage: Int) {
+        passages[passage].translated = passages[passage].sentences.flatMap { $0 }
     }
 
     /// What to have translated for a passage: one sentence on each line.

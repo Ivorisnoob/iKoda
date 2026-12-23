@@ -37,7 +37,11 @@ extension YouTubeMusic {
         } catch is CancellationError {
             throw CancellationError()
         } catch {
-            if error as? MusicError == .rateLimited { await CaptionTranslator.refusal.hold() }
+            switch error as? MusicError {
+            // Rate limiting can also be a redirect to a page on google.com.
+            case .rateLimited, .badResponse(300..<400): await CaptionTranslator.refusal.hold()
+            default: break
+            }
             return nil
         }
     }
@@ -89,6 +93,19 @@ enum CaptionTranslator {
                 throw CancellationError()
             } catch {
                 failures += 1
+                // One passage YouTube refuses isn't the end of the video. If the one after it goes
+                // through, the first stays as it was said.
+                if hasStarted, failures >= maxFailures, error as? MusicError != .rateLimited, let after = plan.passage(after: passage) {
+                    let next = try? await translate(plan.text(of: after))
+                    try Task.checkCancellation()
+                    if let next {
+                        plan.keepOriginal(passage)
+                        plan.fill(after, with: next, language: language)
+                        failures = 0
+                        await deliver(plan.cues)
+                        continue
+                    }
+                }
                 // A dropped connection isn't the end while the words being said are still covered.
                 let hasRunDry = if hasStarted { plan.nextPassage(at: await position(), ahead: 0) != nil } else { true }
                 if failures >= maxFailures, hasRunDry { throw error }

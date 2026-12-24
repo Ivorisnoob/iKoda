@@ -7,6 +7,8 @@ struct SongRow: View {
     var number: Int?
     var showsArtwork = true
     var subtitle: String?
+    /// Whose it is, in a playlist kept or made with friends.
+    var people: RowPeople?
     let action: () -> Void
 
     @Environment(Player.self) private var player
@@ -35,6 +37,7 @@ struct SongRow: View {
                         .foregroundStyle(.tertiary)
                         .accessibilityLabel("Music video")
                 }
+                if let people { people }
             }
             .padding(.vertical, 6)
             .contentShape(.rect)

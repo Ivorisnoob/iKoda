@@ -348,7 +348,9 @@ struct HomeView: View {
     @Environment(AppModel.self) private var app
     @Environment(Player.self) private var player
     @Environment(Library.self) private var library
+    @Environment(CloudFriends.self) private var friends
     @State private var recapStory: RecapPeriod?
+    @State private var showsListening = false
     private var model: HomeModel { app.home }
 
     var body: some View {
@@ -395,12 +397,19 @@ struct HomeView: View {
             if app.settings.videoModeEnabled {
                 ToolbarItem(placement: .topBarLeading) { ModeToggle() }
             }
+            // Only for someone with an account to have friends on; Profile invites the others.
+            if friends.access == .open || friends.access == .opening {
+                ToolbarItem(placement: .topBarTrailing) { FriendsToolbarButton() }
+                ToolbarSpacer(.fixed, placement: .topBarTrailing)
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 ProfileToolbarButton { app.isProfilePresented = true }
             }
         }
         #endif
+        .modifier(ListeningShelfPresence(isShown: $showsListening))
         .refreshable {
+            friends.wake(.friends)
             await app.music.clearPageCache()
             await load()
         }
@@ -449,6 +458,8 @@ struct HomeView: View {
                 .padding(.horizontal, 20)
                 .transition(.scale(scale: 0.96).combined(with: .opacity))
         }
+
+        if showsListening { ListeningShelf().transition(.opacity) }
 
         JumpBackIn()
 

@@ -44,8 +44,19 @@ Koda for Android's 7 December batch, on iPhone and Mac. KodaCore's tests pass an
 - **Playlists that merge**: with a server that keeps `own_playlists`, own playlists merge field by field and song by song through the client's `playlists.*`, converted once from `playlists`, which is then no longer written.
 - **Keep Offline Everywhere**: in the menu of a saved album, a YouTube playlist or an own playlist. Every device downloads it for itself, songs added later too (read again daily); a mark from another device waits for Wi-Fi. Without Koda Cloud, or with a server that doesn't keep the mark, it is Keep Offline on this device.
 
+## Built (25 December 2026): friends
+
+Koda for Android's friends, with screens of their own for iPhone and Mac. Both apps build with the client linked; none of it has been tried on a device or with a real friend yet.
+
+- **Friends**: add by link, QR code or username; requests; a page for each friend with what they play; your card (name, picture, username) and what each friend sees; safety code; removing and blocking.
+- **Send to a Friend**: songs, videos, albums, playlists and artists, from the menus that have Send to Device, with a few words. Received ones are under Sent to You.
+- **Rooms**: Listen Together with songs, Watch Together with videos: the same moment on every device, a queue everyone can add to, chat and reactions, the host's say over who controls.
+- **Shared playlists** in Library, beside the listener's own, and Share with Friends… on those; **Blend**, one mix from two people's plays.
+- Notifications are the app's own, so the iPhone gets them only while Koda plays.
+
 ## Next
 
+0. **Try friends**: two accounts on two devices, then a room between an iPhone and a Mac with songs and with a video, a playlist edited on both at once, and an invite link opened with Koda closed.
 1. **Try it**: two devices against a test server: remove, rename, recover on a third, history both ways.
 2. **Try playing across devices**: two devices on at once, then Play Here both ways, and control each from the other. Then the December batch: Send to Device both live and through the inbox, a command sent while reconnecting, Play Here's play in history and Last.fm, the profile's name on a joining device, playlists edited on two devices at once, Keep Offline Everywhere on Wi-Fi and mobile data. Video in presence later.
 3. **More collections**: Suggest Less (`blocklist`), taste setup, video progress, searches, some settings, the profile's YouTube account names. Held back for now.

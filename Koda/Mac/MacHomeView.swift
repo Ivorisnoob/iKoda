@@ -12,6 +12,7 @@ struct MacHomeView: View {
     let model: HomeModel
     @State private var width: CGFloat = 1000
     @State private var refreshing = false
+    @State private var showsListening = false
 
     var body: some View {
         MacPage {
@@ -43,6 +44,7 @@ struct MacHomeView: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .animation(.smooth, value: model.state.value == nil)
         .navigationTitle("Home")
+        .modifier(ListeningShelfPresence(isShown: $showsListening))
         .task {
             // Loaded already: shown as it was. Last launch's snapshot, or a Home half an hour
             // old, refreshes quietly in place.
@@ -108,6 +110,8 @@ struct MacHomeView: View {
                 }
             }
         }
+
+        if showsListening { ListeningShelf().transition(.opacity) }
 
         let jump = JumpBackIn.items(in: library)
         if jump.count >= 2 {

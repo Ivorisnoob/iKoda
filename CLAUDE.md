@@ -15,7 +15,7 @@ This file holds what every session needs. How each area works lives in `.claude/
 | `recap.md` | When a play counts and how plays are kept, and Recap |
 | `system.md` | Widgets, Siri and Shortcuts, the Live Activity, the share extension, Share Song, Spotify links, Discord |
 | `release.md` | App icon, in-app updates, the AltStore source, the .dmg install window |
-| `cloud.md` | Koda Cloud: sync, pairing, live playback across devices, Send to Device, Keep Offline |
+| `cloud.md` | Koda Cloud: sync, pairing, live playback across devices, Send to Device, Keep Offline, Friends (rooms, shared playlists, blends) |
 | `seasonal.md` | Snow, fairy lights, holiday music, the present, the Christmas icon |
 
 If you work in an area without having opened one of its files yet, read its rules file first. Mac design decisions and their history are in `docs/mac.md`; Koda Cloud's done-and-next list is `docs/cloud.md`.

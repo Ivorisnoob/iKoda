@@ -88,6 +88,8 @@ struct ProfileView: View {
                         ProfilesGrid()
                     }
                     .padding(.horizontal, 20)
+                    ProfileFriendsRow()
+                        .padding(.horizontal, 20)
                     tiles(summary)
                     WeekChart(days: summary.days)
                         .padding(.horizontal, 20)

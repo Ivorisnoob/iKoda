@@ -54,9 +54,9 @@ struct MacMiniPlayerView: View {
             .lineLimit(1)
             BarProgress()
             HStack(spacing: 26) {
-                Button("Previous", systemImage: "backward.fill") { player.previous() }
+                Button("Previous", systemImage: "backward.fill") { player.previous() }.disabled(!player.offersTransport)
                 PlayPauseButton(size: 22)
-                Button("Next", systemImage: "forward.fill") { player.next() }
+                Button("Next", systemImage: "forward.fill") { player.next() }.disabled(!player.offersTransport)
             }
             .labelStyle(.iconOnly)
             .buttonStyle(.plain)
@@ -95,8 +95,8 @@ final class KodaMacAppDelegate: NSObject, NSApplicationDelegate {
         }
         let hasSong = player.current != nil
         menu.addItem(item(player.wantsToPlay ? "Pause" : "Play", #selector(playPause), enabled: hasSong))
-        menu.addItem(item("Next", #selector(next), enabled: hasSong))
-        menu.addItem(item("Previous", #selector(previous), enabled: hasSong))
+        menu.addItem(item("Next", #selector(next), enabled: hasSong && player.offersTransport))
+        menu.addItem(item("Previous", #selector(previous), enabled: hasSong && player.offersTransport))
         return menu
     }
 

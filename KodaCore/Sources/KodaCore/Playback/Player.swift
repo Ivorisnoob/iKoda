@@ -200,8 +200,43 @@ public final class Player {
 
     /// Pause when the current song ends instead of going on, with the next song loaded and ready; for the sleep timer.
     public var stopsAtEndOfSong = false {
-        didSet { avPlayer.actionAtItemEnd = stopsAtEndOfSong ? .pause : .advance }
+        didSet { applyEndAction() }
     }
+
+    /// What was asked of the player: a button, a key, the Lock Screen, a widget.
+    public enum Ask: Sendable {
+        case play, pause, next, previous
+        case seek(TimeInterval)
+        case start([Song], at: Int, shuffled: Bool)
+        case enqueue([Song], next: Bool)
+        case jump(UUID)
+        case remove(UUID)
+        /// To its new place among what comes next.
+        case move(UUID, to: Int)
+        case clear, shuffle, repeats
+        /// A queue from another device, or none at all: this player goes its own way.
+        case replace
+    }
+
+    /// This player's part in a room of friends (Koda Cloud's Listen Together).
+    public enum RoomRole: Sendable {
+        /// It plays as ever and the room follows it.
+        case hosting
+        /// It does what the room does (`follow(_:)`): it never moves on, skips or adds songs by itself.
+        case following
+    }
+
+    /// Set while in a room. Songs then change over plainly: with a crossfade or AutoMix, two
+    /// phones side by side would each be somewhere else in the overlap, and a tempo match would
+    /// play one song at two speeds. The listener's own settings stay as they are.
+    public private(set) var room: RoomRole?
+
+    /// Sees what is asked before the player does while it follows a room, whose music isn't its
+    /// own to change. True when that was dealt with; the player then leaves it.
+    @ObservationIgnored public var redirect: ((Ask) -> Bool)?
+    /// The player stopped by itself while following: headphones came out, a call ended without
+    /// giving the sound back, the sleep timer ran out. The room goes on without it.
+    @ObservationIgnored public var onHeld: (() -> Void)?
 
     /// Called when a song starts playing.
     public var onSongStarted: ((Song) -> Void)?
@@ -312,9 +347,11 @@ public final class Player {
     /// How long before its cue a transition is set up; the next song is then scheduled on the clock.
     static let autoMixLead: TimeInterval = 0.3
     /// Crossfade or AutoMix: the next song waits on the standby player.
-    private var usesStandby: Bool { crossfades || autoMix }
+    private var usesStandby: Bool { room == nil && (crossfades || autoMix) }
+    /// AutoMix is on and nothing stands in its way.
+    private var mixes: Bool { autoMix && room == nil }
     /// Songs play through a mixer channel (`TransitionDSP`) for AutoMix's moves or the equalizer.
-    private var usesChannels: Bool { autoMix || equalizer != .off }
+    private var usesChannels: Bool { mixes || equalizer != .off }
 
     public init(music: YouTubeMusic, storageDirectory: URL? = nil) {
         self.music = music
@@ -370,7 +407,7 @@ public final class Player {
 
     /// Replace the queue and play from `index`.
     public func play(_ songs: [Song], startAt index: Int = 0, shuffled: Bool = false) {
-        guard !songs.isEmpty else { return }
+        guard !songs.isEmpty, !isRedirected(.start(songs, at: index, shuffled: shuffled)) else { return }
         queue.replace(with: songs, startAt: index, shuffled: shuffled)
         retried = []
         wantsToPlay = true
@@ -380,7 +417,7 @@ public final class Player {
     /// Take a queue another device handed over and carry on from `position`, playing or paused
     /// as it was there (Koda Cloud's "Take it here").
     public func take(_ handed: PlayQueue, at position: TimeInterval, playing: Bool) {
-        guard let song = handed.current?.song else { return }
+        guard let song = handed.current?.song, !isRedirected(.replace) else { return }
         queue = handed
         retried = []
         wantsToPlay = playing
@@ -409,6 +446,7 @@ public final class Player {
 
     /// Play `song` and follow it with its radio.
     public func startRadio(from song: Song) {
+        guard !isRedirected(.start([song], at: 0, shuffled: false)) else { return }
         play([song])
         let seed = queue.current?.id
         Task {
@@ -429,6 +467,11 @@ public final class Player {
     }
 
     public func resume() {
+        guard !isRedirected(.play) else { return }
+        resumeHere()
+    }
+
+    private func resumeHere() {
         guard queue.current != nil else { return }
         AutoMixLog.note("play at \(position().s1) s")
         wantsToPlay = true
@@ -448,6 +491,18 @@ public final class Player {
     }
 
     public func pause(from source: String = "unnamed caller") {
+        guard !isRedirected(.pause) else { return }
+        pauseOnly(from: source)
+    }
+
+    /// Pause this player and nothing else: in a room the others play on, where `pause` asks the
+    /// whole room to. For what concerns only this device, such as its sleep timer.
+    public func pauseHere(from source: String) {
+        pauseOnly(from: source)
+        if room == .following { onHeld?() }
+    }
+
+    private func pauseOnly(from source: String) {
         AutoMixLog.note("paused at \(position().s1) s by \(source)")
         silentSince = nil
         wantsToPlay = false
@@ -461,7 +516,7 @@ public final class Player {
     }
 
     public func next() {
-        guard queue.current != nil else { return }
+        guard queue.current != nil, !isRedirected(.next) else { return }
         if queue.peekNext(automatic: false) == nil {
             extendWithRadio(thenAdvance: true)
             return
@@ -471,6 +526,7 @@ public final class Player {
 
     /// Back to the start of the song, or to the song before when already near the start.
     public func previous() {
+        guard !isRedirected(.previous) else { return }
         if position() > 3 || queue.history.isEmpty && queue.repeatMode == .off {
             seek(to: 0)
             return
@@ -485,12 +541,17 @@ public final class Player {
     }
 
     public func jump(to id: UUID) {
-        guard id != queue.current?.id, queue.jump(to: id) else { return }
+        guard id != queue.current?.id, !isRedirected(.jump(id)), queue.jump(to: id) else { return }
         wantsToPlay = true
         loadCurrent(at: 0, fadeIn: fadeOutForSkip())
     }
 
     public func seek(to seconds: TimeInterval) {
+        guard !isRedirected(.seek(seconds)) else { return }
+        seekHere(to: seconds)
+    }
+
+    private func seekHere(to seconds: TimeInterval) {
         let target = max(0, duration > 0 ? min(seconds, duration - 0.5) : seconds)
         if mixing != nil {
             // A seek mid-transition ends it: the old song goes, the new one plays plainly.
@@ -515,21 +576,25 @@ public final class Player {
     // MARK: - Queue editing
 
     public func setShuffle(_ on: Bool) {
+        guard !isRedirected(.shuffle) else { return }
         queue.setShuffle(on)
         queueChanged()
     }
 
     public func cycleRepeat() {
+        guard !isRedirected(.repeats) else { return }
         queue.repeatMode = queue.repeatMode.next
         queueChanged()
     }
 
     public func setRepeat(_ mode: RepeatMode) {
+        guard !isRedirected(.repeats) else { return }
         queue.repeatMode = mode
         queueChanged()
     }
 
     public func playNext(_ songs: [Song]) {
+        guard !isRedirected(.enqueue(songs, next: true)) else { return }
         let wasEmpty = queue.isEmpty
         queue.playNext(songs)
         if wasEmpty {
@@ -541,6 +606,7 @@ public final class Player {
     }
 
     public func addToQueue(_ songs: [Song]) {
+        guard !isRedirected(.enqueue(songs, next: false)) else { return }
         let wasEmpty = queue.isEmpty
         queue.append(songs)
         if wasEmpty {
@@ -552,21 +618,32 @@ public final class Player {
     }
 
     public func remove(_ id: UUID) {
+        guard !isRedirected(.remove(id)) else { return }
         if queue.remove(id) { queueChanged() }
     }
 
     public func moveUpcoming(fromOffsets source: IndexSet, toOffset destination: Int) {
+        if room == .following, let from = source.first {
+            guard upcoming.indices.contains(from) else { return }
+            if isRedirected(.move(upcoming[from].id, to: destination > from ? destination - 1 : destination)) { return }
+        }
         queue.moveUpcoming(fromOffsets: source, toOffset: destination)
         queueChanged()
     }
 
     public func clearUpcoming() {
+        guard !isRedirected(.clear) else { return }
         queue.clearUpcoming()
         queueChanged()
     }
 
     /// Stop and empty the queue.
     public func stop() {
+        guard !isRedirected(.replace) else { return }
+        stopHere()
+    }
+
+    private func stopHere() {
         generation += 1
         endTransition()
         finishTail()
@@ -593,11 +670,129 @@ public final class Player {
         updateRemoteCommandState()
     }
 
+    // MARK: - In a room
+
+    /// Whether what was asked was dealt with elsewhere: only while following a room.
+    private func isRedirected(_ ask: Ask) -> Bool {
+        room == .following && redirect?(ask) == true
+    }
+
+    /// Join a room, change part in it, or (nil) leave it. Whatever plays goes on playing.
+    public func setRoom(_ role: RoomRole?) {
+        guard room != role else { return }
+        room = role
+        endTransition()
+        autoMixPlan = nil
+        // The next song moves between the standby player, which only transitions use, and the queue player.
+        discardStandby()
+        applyEndAction()
+        if role != nil, heardRate != 1, avPlayer.timeControlStatus == .playing {
+            // An AutoMix tempo match nobody else would hear. From a standstill the song is back
+            // at its own speed; its rate is never changed while it plays (see `follow`).
+            avPlayer.pause()
+            resumeHere()
+        }
+        prepareNext()
+        armCrossfade()
+        updateNowPlaying()
+    }
+
+    /// Where the song is this moment, read from the audio itself rather than run forward from
+    /// the last sample, or nil while it isn't loaded.
+    public var exactPosition: TimeInterval? {
+        guard phase == .ready, avPlayer.currentItem != nil else { return nil }
+        let seconds = avPlayer.currentTime().seconds
+        return seconds.isFinite ? seconds : nil
+    }
+
+    /// Making sound now, rather than only meant to.
+    public var isSounding: Bool { avPlayer.timeControlStatus == .playing }
+
+    /// A playing song's speed may be nudged. Not on the iPhone: changing it under a playing song
+    /// can leave it silent (see `follow(_:overlap:…)`).
+    public static var canChangeRate: Bool {
+        #if os(macOS)
+        true
+        #else
+        false
+        #endif
+    }
+
+    /// Play what the room plays: `queue` is its current song and what comes next, under the
+    /// room's own occurrences. The next one is usually loaded already and starts at once.
+    public func followLoad(_ queue: PlayQueue, at position: TimeInterval, playing: Bool) {
+        guard room == .following, let item = queue.current else { return }
+        let loaded = avPlayer.items()
+        self.queue = queue
+        retried = []
+        wantsToPlay = playing
+        if phase == .ready, loaded.count == 2, occurrences[ObjectIdentifier(loaded[1])] == item.id, position < 5 {
+            occurrences[ObjectIdentifier(loaded[0])] = nil
+            avPlayer.advanceToNextItem()
+            if playing {
+                activateAudioSession()
+                avPlayer.play()
+            } else {
+                avPlayer.pause()
+            }
+            // currentItem's observer takes it from here.
+        } else {
+            loadCurrent(at: position, rolling: playing)
+        }
+    }
+
+    /// The room's queue changed around the song that is playing.
+    public func followQueue(_ queue: PlayQueue) {
+        guard room == .following, queue.current?.id == self.queue.current?.id, queue != self.queue else { return }
+        self.queue = queue
+        prepareNext()
+    }
+
+    public func followPlay() {
+        guard room == .following else { return }
+        resumeHere()
+    }
+
+    public func followPause() {
+        guard room == .following, wantsToPlay else { return }
+        pauseOnly(from: "the room")
+    }
+
+    public func followSeek(to seconds: TimeInterval) {
+        guard room == .following else { return }
+        seekHere(to: seconds)
+    }
+
+    /// Play a little faster or slower to close a small gap, where that is safe (`canChangeRate`).
+    public func followRate(_ rate: Double) {
+        #if os(macOS)
+        guard room == .following, avPlayer.timeControlStatus == .playing, abs(Double(avPlayer.rate) - rate) > 0.001 else { return }
+        heardRate = rate
+        avPlayer.rate = Float(rate)
+        sampleTime()
+        #endif
+    }
+
+    /// The room has nothing on.
+    public func followStop() {
+        guard room == .following else { return }
+        stopHere()
+    }
+
+    /// At a song's end the player pauses rather than going on: for the sleep timer, and in a
+    /// room, where the host says when the next one starts.
+    private func applyEndAction() {
+        avPlayer.actionAtItemEnd = endAction
+    }
+
+    private var endAction: AVPlayer.ActionAtItemEnd { stopsAtEndOfSong || room == .following ? .pause : .advance }
+
     // MARK: - Loading
 
     /// Make the queue's current song the one AVFoundation plays, from `position`, fading it
-    /// in over `fadeIn` seconds when a skip faded the last one out.
-    private func loadCurrent(at position: TimeInterval, fadeIn: TimeInterval = 0) {
+    /// in over `fadeIn` seconds when a skip faded the last one out. `rolling`: the song is under
+    /// way elsewhere, so the time spent loading is skipped as well.
+    private func loadCurrent(at start: TimeInterval, fadeIn: TimeInterval = 0, rolling: Bool = false) {
         generation += 1
         let token = generation
         endTransition()
@@ -618,7 +813,7 @@ public final class Player {
         phase = .loading
         isBuffering = wantsToPlay
         duration = item.song.duration ?? 0
-        timeAnchor = TimeAnchor(position: position, date: Date(), rate: 0)
+        timeAnchor = TimeAnchor(position: start, date: Date(), rate: 0)
         updateNowPlaying()
         persistQueue()
         if wantsToPlay { activateAudioSession() }
@@ -639,6 +834,7 @@ public final class Player {
                 currentStream = stream
                 occurrences[ObjectIdentifier(playerItem)] = item.id
                 avPlayer.insert(playerItem, after: nil)
+                let position = rolling && wantsToPlay ? start + Date().timeIntervalSince(began) : start
                 if position > 1 {
                     await avPlayer.seek(to: CMTime(seconds: position, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
                     guard token == generation else { return }
@@ -680,7 +876,8 @@ public final class Player {
 
     private func skipBroken(_ item: QueueItem, message: String) {
         guard queue.current?.id == item.id else { return }
-        if let next = queue.peekNext(automatic: false), next.id != item.id {
+        // In a room the others hear it; this player waits for the next one with them.
+        if room != .following, let next = queue.peekNext(automatic: false), next.id != item.id {
             queue.advance(automatic: false)
             loadCurrent(at: 0)
         } else {
@@ -711,11 +908,11 @@ public final class Player {
         nextGeneration += 1
         let token = nextGeneration
         guard let wanted else {
-            if autoplay, queue.upcoming.isEmpty, queue.repeatMode == .off { extendWithRadio(thenAdvance: false) }
+            if autoplay, room != .following, queue.upcoming.isEmpty, queue.repeatMode == .off { extendWithRadio(thenAdvance: false) }
             return
         }
         let onStandby = usesStandby
-        let withMix = autoMix
+        let withMix = mixes
         let withChannel = usesChannels
         Task {
             guard let stream = try? await audio(for: wanted.song) else { return }
@@ -725,7 +922,7 @@ public final class Player {
             guard token == nextGeneration, queue.current?.id == currentId,
                   queue.peekNext(automatic: true)?.id == wanted.id,
                   let playing = avPlayer.currentItem, occurrences[ObjectIdentifier(playing)] == currentId,
-                  avPlayer.items().count == 1, standby == nil, usesStandby == onStandby, autoMix == withMix else { return }
+                  avPlayer.items().count == 1, standby == nil, usesStandby == onStandby, mixes == withMix else { return }
             occurrences[ObjectIdentifier(item)] = wanted.id
             preloaded.insert(ObjectIdentifier(item))
             trace("preloaded \(wanted.song.title)\(onStandby ? " on standby" : "")")
@@ -795,8 +992,9 @@ public final class Player {
             item.forwardPlaybackEndTime = CMTime(seconds: duration, preferredTimescale: 1000)
         }
         item.preferredForwardBufferDuration = 30
-        // AutoMix plays songs a few percent faster or slower to meet a tempo; spectral keeps that clean.
-        item.audioTimePitchAlgorithm = autoMix ? .spectral : .timeDomain
+        // AutoMix plays songs a few percent faster or slower to meet a tempo, as following a room
+        // on the Mac does to catch up; spectral keeps that clean.
+        item.audioTimePitchAlgorithm = mixes || room == .following ? .spectral : .timeDomain
         return item
     }
 
@@ -824,7 +1022,7 @@ public final class Player {
         guard usesStandby, phase == .ready, let item = avPlayer.currentItem,
               let id = occurrences[ObjectIdentifier(item)], item.forwardPlaybackEndTime.isValid else { return }
         let end = item.forwardPlaybackEndTime.seconds
-        if autoMix {
+        if mixes {
             if let entry = autoMixPlan, entry.key.from == id, standby?.id == entry.key.to, entry.key.outgoingRate == heardRate,
                item.currentTime().seconds < entry.plan.cue - Self.autoMixLead {
                 let moment = max(0.1, entry.plan.cue - Self.autoMixLead)
@@ -858,7 +1056,7 @@ public final class Player {
         guard usesStandby, wantsToPlay, !stopsAtEndOfSong,
               let item = avPlayer.currentItem, occurrences[ObjectIdentifier(item)] == id, queue.current?.id == id,
               let standby, standby.id == queue.peekNext(automatic: true)?.id else { return }
-        if autoMix { AutoMixLog.note("no plan in time for \(queue.current?.song.title ?? "?"): plain \(crossfadeDuration.s1) s crossfade") }
+        if mixes { AutoMixLog.note("no plan in time for \(queue.current?.song.title ?? "?"): plain \(crossfadeDuration.s1) s crossfade") }
         let left = item.forwardPlaybackEndTime.seconds - item.currentTime().seconds
         let fade = min(crossfadeDuration, max(1, left))
         trace("crossfade over \(fade)s")
@@ -934,7 +1132,7 @@ public final class Player {
     private func adopt(_ player: AVQueuePlayer) {
         avPlayer = player
         player.isMuted = isMuted
-        player.actionAtItemEnd = stopsAtEndOfSong ? .pause : .advance
+        player.actionAtItemEnd = endAction
         attach(player)
     }
 
@@ -1003,7 +1201,7 @@ public final class Player {
     /// Measure the current song and the one on standby, then plan the handover between them
     /// and arm it. Until it's ready the plain crossfade stays armed.
     private func planAutoMix() {
-        guard autoMix, phase == .ready, let item = avPlayer.currentItem,
+        guard mixes, phase == .ready, let item = avPlayer.currentItem,
               let fromId = occurrences[ObjectIdentifier(item)], let from = queue.current, from.id == fromId,
               let next = standby, let to = queue.peekNext(automatic: true), to.id == next.id,
               let fromStream = currentStream, fromStream.videoId == from.song.id else { return }
@@ -1020,7 +1218,7 @@ public final class Player {
             async let incoming = analyzer.analysis(for: toStream, title: to.song.title)
             let (a, b) = await (outgoing, incoming)
             if planning == key { planning = nil }
-            guard autoMix, queue.current?.id == fromId, standby?.id == next.id else { return }
+            guard mixes, queue.current?.id == fromId, standby?.id == next.id else { return }
             guard let a, let b else {
                 AutoMixLog.note("plan \(from.song.title) → \(to.song.title): no measurements, plain crossfade")
                 return
@@ -1036,7 +1234,7 @@ public final class Player {
             if plan.inStart > 0.01 {
                 await player.seek(to: CMTime(seconds: plan.inStart, preferredTimescale: 48_000), toleranceBefore: .zero, toleranceAfter: .zero)
             }
-            guard autoMix, queue.current?.id == fromId, standby?.id == next.id else { return }
+            guard mixes, queue.current?.id == fromId, standby?.id == next.id else { return }
             if player.status == .readyToPlay, player.rate == 0 {
                 player.preroll(atRate: Float(plan.rate * key.outgoingRate)) { ready in
                     if !ready { AutoMixLog.note("preroll of \(to.song.title) didn't finish") }
@@ -1053,7 +1251,7 @@ public final class Player {
     /// The plan's moment is a breath away: hand the moves to both mixer channels, schedule the
     /// next song to start exactly when the playing one reaches the cue, and make it the main player.
     private func startAutoMix(from id: UUID) {
-        guard autoMix, wantsToPlay, !stopsAtEndOfSong, let item = avPlayer.currentItem,
+        guard mixes, wantsToPlay, !stopsAtEndOfSong, let item = avPlayer.currentItem,
               occurrences[ObjectIdentifier(item)] == id, queue.current?.id == id,
               let next = standby, let to = queue.peekNext(automatic: true), next.id == to.id,
               let entry = autoMixPlan, entry.key == PlanKey(from: id, to: next.id, outgoingRate: heardRate) else {
@@ -1228,8 +1426,8 @@ public final class Player {
 
     /// The queue ran out: append the radio of the last song and carry on.
     private func extendWithRadio(thenAdvance: Bool) {
-        guard autoplay, !extendingWithRadio, let last = queue.items.last else {
-            if thenAdvance, queue.repeatMode == .off { seek(to: 0); pause(from: "the queue ending") }
+        guard autoplay, room != .following, !extendingWithRadio, let last = queue.items.last else {
+            if thenAdvance, queue.repeatMode == .off { seek(to: 0); pauseOnly(from: "the queue ending") }
             return
         }
         extendingWithRadio = true
@@ -1350,15 +1548,18 @@ public final class Player {
             }
             retried.remove(id)
             queue.trimHistory(keeping: Self.historyLimit)
-            if let song = queue.current?.song { duration = song.duration ?? duration }
-            Task {
-                if let song = queue.current?.song, let stream = try? await audio(for: song) {
-                    if let total = stream.duration { duration = total }
-                    applyLoudness(stream)
-                    updateNowPlaying()
-                }
-            }
             persistQueue()
+        }
+        // Skipped to, the preloaded song is the queue's current one before it is AVFoundation's:
+        // its length and loudness are still the last song's until set here.
+        if startsFresh, let song = queue.current?.song {
+            duration = song.duration ?? duration
+            Task {
+                guard let stream = try? await audio(for: song), queue.current?.id == id else { return }
+                if let total = stream.duration { duration = total }
+                applyLoudness(stream)
+                updateNowPlaying()
+            }
         }
         if startsFresh {
             timeAnchor = TimeAnchor(position: 0, date: Date(), rate: Double(avPlayer.rate))
@@ -1474,6 +1675,16 @@ public final class Player {
     private func itemEnded(_ item: ObjectIdentifier?) {
         trace("itemEnded known=\(item.flatMap { occurrences[$0] } != nil) items=\(avPlayer.items().count)")
         guard let item, let id = occurrences[item], id == queue.current?.id else { return }
+        if room == .following {
+            // The host says when the next one starts; it waits here loaded. The song's own
+            // occurrence is kept, so what follows it still finds it.
+            sampleTime()
+            if stopsAtEndOfSong {
+                stopsAtEndOfSong = false
+                pauseHere(from: "the sleep timer's end of song")
+            }
+            return
+        }
         if stopsAtEndOfSong {
             // actionAtItemEnd was .pause, so AVQueuePlayer stayed on this song; move the queue on, paused.
             stopsAtEndOfSong = false
@@ -1679,11 +1890,17 @@ public final class Player {
                 case .began:
                     // A call or another app took the audio; remember the intent so it can come back.
                     self.resumeAfterInterruption = self.wantsToPlay
+                    self.isInterrupted = true
                     self.finishTail()
                     self.avPlayer.pause()
                     self.sampleTime()
                 case .ended:
-                    if self.resumeAfterInterruption, options.contains(.shouldResume) { self.resume() } else if self.resumeAfterInterruption { self.pause(from: "an interruption ending without resume") }
+                    self.isInterrupted = false
+                    if self.resumeAfterInterruption, options.contains(.shouldResume) {
+                        self.resumeHere()
+                    } else if self.resumeAfterInterruption {
+                        self.pauseHere(from: "an interruption ending without resume")
+                    }
                     self.resumeAfterInterruption = false
                 default: break
                 }
@@ -1695,13 +1912,15 @@ public final class Player {
             AutoMixLog.note("audio route changed, reason \(reason.map { String($0.rawValue) } ?? "?"), now \(outputs.joined(separator: ", "))")
             MainActor.assumeIsolated {
                 // Headphones out: stop rather than play out loud.
-                if reason == .oldDeviceUnavailable { self?.pause(from: "headphones disconnecting") }
+                if reason == .oldDeviceUnavailable { self?.pauseHere(from: "headphones disconnecting") }
             }
         }
         #endif
     }
 
     private var resumeAfterInterruption = false
+    /// A call or another app has the sound; `wantsToPlay` still says what the listener wants.
+    public private(set) var isInterrupted = false
     /// When the player last stopped making sound while the listener wanted it, for the log.
     private var silentSince: Date?
 
@@ -1745,6 +1964,16 @@ public final class Player {
         }
         center.skipForwardCommand.isEnabled = false
         center.skipBackwardCommand.isEnabled = false
+    }
+
+    /// In a room someone else controls, only play and pause do anything, so only they are offered.
+    public var offersTransport = true {
+        didSet {
+            guard offersTransport != oldValue else { return }
+            let center = MPRemoteCommandCenter.shared()
+            let commands: [MPRemoteCommand] = [center.nextTrackCommand, center.previousTrackCommand, center.changePlaybackPositionCommand]
+            for command in commands { command.isEnabled = offersTransport }
+        }
     }
 
     private func updateRemoteCommandState() {
@@ -1822,7 +2051,8 @@ public final class Player {
     /// or repeat writes once and never holds up the screen.
     public func persistQueue() {
         lastPersisted = Date()
-        guard let queueFile else { return }
+        // A room's queue isn't this listener's: their own is still there after it.
+        guard let queueFile, room != .following else { return }
         let version = saveClock.next()
         let saved = Saved(queue: queue, position: position())
         let clock = saveClock
@@ -1836,7 +2066,7 @@ public final class Player {
     /// Save right now, on this thread: for when the app is leaving the screen and may be suspended.
     public func persistQueueNow() {
         lastPersisted = Date()
-        guard let queueFile else { return }
+        guard let queueFile, room != .following else { return }
         _ = saveClock.next()
         if let data = try? JSONEncoder().encode(Saved(queue: queue, position: position())) {
             try? data.write(to: queueFile, options: .atomic)

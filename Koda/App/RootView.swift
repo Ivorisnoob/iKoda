@@ -4,6 +4,8 @@ import SwiftUI
 struct RootView: View {
     @Environment(AppModel.self) private var model
     @Environment(Player.self) private var player
+    @Environment(CloudFriends.self) private var friends
+    @Environment(CloudRoom.self) private var room
     @State private var homePath: [Route] = []
     @State private var radioPath: [Route] = []
     @State private var libraryPath: [Route] = []
@@ -37,21 +39,31 @@ struct RootView: View {
         return model.settings.mode == .music && !showsVideoBar && !videoShows
     }
 
+    private var showsRoomBar: Bool {
+        guard room.room != nil || room.joining != nil, !showsVideoBar else { return false }
+        return player.current == nil || model.settings.mode == .video
+    }
+
     private var showsVideoBar: Bool {
         let videos = model.videos
         return videos.current != nil && !videos.isOnItsPage && (model.settings.mode == .video || videos.isPlaying)
     }
 
-    /// The splash due now, if nothing else is in front: in music mode (Recap is the music's),
-    /// never over the welcome, a profile, an update notice, Now Playing, a story, another
-    /// device's controls, or any sheet or alert the root shows. A second sheet asked for while one
-    /// is up is never shown, so it would wait unanswered and hold the update notice back.
+    /// Nothing is in front: not the welcome, a profile, an update notice, Now Playing, a story,
+    /// another device's controls, or any sheet or alert the root shows. A second sheet asked for
+    /// while one is up is never shown, so it would wait unanswered.
+    private var isUncovered: Bool {
+        model.onboarding == nil && !model.isProfilePresented && model.updates.offered == nil && !showsNowPlaying
+            && recapStory == nil && model.recapStory == nil && remoteSheet == nil && !model.isAddingProfile
+            && model.playlistTarget == nil && model.shareTarget == nil && model.videoDownloadTarget == nil
+            && model.spotifyTarget == nil && model.linkError == nil && model.sentOffer == nil
+    }
+
+    /// The splash due now, if nothing else is in front, in music mode (Recap is the music's).
+    /// Asked for over another sheet it would also hold the update notice back.
     private var dueRecapSplash: RecapPreview? {
-        guard !Platform.isMac, model.settings.mode == .music, model.onboarding == nil, !model.isProfilePresented,
-              model.updates.offered == nil, !showsNowPlaying, recapStory == nil, model.recapStory == nil, remoteSheet == nil,
-              model.playlistTarget == nil, model.shareTarget == nil, model.videoDownloadTarget == nil,
-              model.spotifyTarget == nil, !model.isAddingProfile, model.linkError == nil, model.sentOffer == nil
-        else { return nil }
+        guard !Platform.isMac, model.settings.mode == .music, isUncovered,
+              model.friendsUI.sheet == nil, friends.openedInvite == nil else { return nil }
         return RecapSplash.due(on: .now, shownYear: model.settings.recapSplashYear(for: model.roster.activeID),
                                years: model.recap.previews[.year] ?? [])
     }
@@ -78,6 +90,19 @@ struct RootView: View {
     }
 
 #if os(iOS)
+    /// Now Playing rises over whatever is there; the room's sheet, which leaves the bar under it
+    /// free to tap, goes first.
+    private func openNowPlaying() {
+        guard model.friendsUI.isSheetUp else {
+            showsNowPlaying = true
+            return
+        }
+        Task {
+            await model.friendsUI.clearSheet()
+            showsNowPlaying = true
+        }
+    }
+
     private var phone: some View {
         @Bindable var model = model
         return TabView(selection: $model.selectedTab) {
@@ -140,17 +165,20 @@ struct RootView: View {
         // One bar under the tabs: a video left playing away from its page (in video mode, or
         // still playing in music mode, so it can always be stopped), else the songs' player,
         // which belongs to music mode.
+        // A room with nothing on yet has a bar too: it is the way back to it.
         .modifier(MiniPlayerAccessory(isEnabled: !model.isSelectingSongs
-                                      && (showsVideoBar || ((player.current != nil || model.live.remote != nil) && model.settings.mode == .music))) {
+                                      && (showsVideoBar || showsRoomBar || ((player.current != nil || model.live.remote != nil) && model.settings.mode == .music))) {
             if showsVideoBar {
                 VideoMiniPlayer(playback: model.videos) {
                     if let video = model.videos.current { model.open(.video(video)) }
                 }
+            } else if showsRoomBar {
+                RoomMiniPlayer()
             } else if let remote = model.live.remote {
                 // Another of the profile's devices plays and this one doesn't: show and control it there.
                 RemoteMiniPlayer(peer: remote) { remoteSheet = RemoteSheetID(id: remote.id) }
             } else {
-                MiniPlayer { showsNowPlaying = true }
+                MiniPlayer { openNowPlaying() }
                     .matchedTransitionSource(id: "player", in: playerTransition)
             }
         })
@@ -165,7 +193,9 @@ struct RootView: View {
                 .appEnvironment(model)
                 .navigationTransition(.zoom(sourceID: "player", in: playerTransition))
         }
-        .onChange(of: model.isNowPlayingPresented) { _, shown in showsNowPlaying = shown }
+        .onChange(of: model.isNowPlayingPresented) { _, shown in
+            if !shown { showsNowPlaying = false } else if !showsNowPlaying { openNowPlaying() }
+        }
         .onChange(of: showsNowPlaying) { _, shown in model.isNowPlayingPresented = shown }
         // Now Playing opens already in the song's colours, rather than fading into them mid-zoom.
         .task(id: player.current?.artwork) { await model.nowPlayingPalette.load(player.current?.artwork) }
@@ -173,6 +203,8 @@ struct RootView: View {
         .songSharer(whenOnTop: !showsNowPlaying)
         .videoDownloader(whenOnTop: !showsNowPlaying)
         .spotifyImporter(whenOnTop: !showsNowPlaying)
+        .friendsLayer(whenOnTop: !showsNowPlaying && !model.videos.isFullScreen, isFree: isUncovered && recapSplash == nil)
+        .modifier(FriendsRoot())
         .sheet(isPresented: $model.isProfilePresented) { ProfileView().appEnvironment(model) }
         // A new release found by the daily check; never over the welcome or Settings, which
         // shows it itself when asked from there.
@@ -241,18 +273,20 @@ struct RootView: View {
         } message: {
             Text(model.linkError ?? "")
         }
-        .onChange(of: model.pendingRoute) { _, route in
+        // Also one asked for before the tabs were there, from a notification that opened Koda.
+        .onChange(of: model.pendingRoute, initial: true) { _, route in
             guard let route else { return }
             model.pendingRoute = nil
+            func push(_ path: inout [Route]) { if path.last != route { path.append(route) } }
             switch model.selectedTab {
-            case .home: homePath.append(route)
-            case .radio: radioPath.append(route)
-            case .library: libraryPath.append(route)
-            case .videos: videosPath.append(route)
-            case .subscriptions: subscriptionsPath.append(route)
-            case .watched: watchedPath.append(route)
-            case .videoSearch: videoSearchPath.append(route)
-            case .search: searchPath.append(route)
+            case .home: push(&homePath)
+            case .radio: push(&radioPath)
+            case .library: push(&libraryPath)
+            case .videos: push(&videosPath)
+            case .subscriptions: push(&subscriptionsPath)
+            case .watched: push(&watchedPath)
+            case .videoSearch: push(&videoSearchPath)
+            case .search: push(&searchPath)
             }
         }
     }

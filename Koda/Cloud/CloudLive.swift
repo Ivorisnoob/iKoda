@@ -95,6 +95,12 @@ final class CloudLive {
         return peers.filter(\.isPlaying).max { ($0.presence?.heard ?? .distantPast) < ($1.presence?.heard ?? .distantPast) }
     }
 
+    /// Friends, whose messages come and go over this connection too.
+    @ObservationIgnored weak var friends: CloudFriends?
+    /// Friends' frames waiting to go, in the order the client made them.
+    @ObservationIgnored private var passing: [Data] = []
+    @ObservationIgnored private var passer: Task<Void, Never>?
+
     private let cloud: CloudService
     private let player: Player
     private let library: Library
@@ -108,6 +114,7 @@ final class CloudLive {
     @ObservationIgnored private var retryAfter: Double = 0
     @ObservationIgnored private var renewal: Task<Void, Never>?
     @ObservationIgnored private var pinger: Task<Void, Never>?
+    @ObservationIgnored private var clock: Task<Void, Never>?
     @ObservationIgnored private var heartbeat: Task<Void, Never>?
     @ObservationIgnored private var presenceSoon: Task<Void, Never>?
     @ObservationIgnored private var stateSave: Task<Void, Never>?
@@ -184,7 +191,7 @@ final class CloudLive {
     /// app switcher pulled over Koda make it inactive for a moment, and closing then dropped
     /// commands and Play Here mid-way.
     func scenePhaseChanged(active: Bool, background: Bool) {
-        if active || Platform.isMac || player.wantsToPlay {
+        if active || Platform.isMac || player.wantsToPlay || friends?.isWatching == true {
             start()
         } else if background {
             stop()
@@ -248,6 +255,7 @@ final class CloudLive {
         self.socket = nil
         renewal?.cancel()
         pinger?.cancel()
+        clock?.cancel()
         heartbeat?.cancel()
         presenceSoon?.cancel()
         if !peers.isEmpty { peers = [] }
@@ -270,6 +278,21 @@ final class CloudLive {
         }
     }
 
+    /// Asks for the server's clock a few times in a row and then every minute; the client keeps the
+    /// answer that was quickest. The welcome's is late by its way here, and in a room that is how
+    /// far apart two devices would play.
+    private func startClock() {
+        clock?.cancel()
+        clock = Task {
+            var asked = 0
+            while !Task.isCancelled {
+                if let data = try? frame("live.clock", ["now_ms": nowMs]) { try? await sendFrame(data) }
+                asked += 1
+                try? await Task.sleep(for: asked < 5 ? .milliseconds(400) : .seconds(60))
+            }
+        }
+    }
+
     // MARK: Frames
 
     private func frame(_ method: String, _ params: [String: Any]) throws -> Data {
@@ -282,6 +305,24 @@ final class CloudLive {
     private func sendFrame(_ data: Data) async throws {
         guard let socket else { return }
         try await socket.send(.data(data))
+    }
+
+    /// Sends frames friends' client made. Dropped while the connection is down: what matters of
+    /// them the client says again.
+    func pass(_ frames: [Data]) {
+        guard status == .connected, socket != nil else { return }
+        passing += frames
+        guard passer == nil else { return }
+        passer = Task { [weak self] in
+            while let self, let frame = passing.first {
+                passing.removeFirst()
+                do { try await sendFrame(frame) } catch {
+                    passing = []
+                    log.info("A frame for friends wasn't sent: \(error.localizedDescription, privacy: .public)")
+                }
+            }
+            self?.passer = nil
+        }
     }
 
     private var nowMs: Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
@@ -314,6 +355,17 @@ final class CloudLive {
             scheduleRenewal(expiresMs: expires)
             publishSoon(after: .zero)
             startHeartbeat()
+            startClock()
+            friends?.wake(.start)
+        case "clock":
+            offsetMs = serverNow - nowMs
+        case "mail_hint":
+            friends?.wake(.mail)
+        case "friends_hint":
+            friends?.wake(.friends)
+        case "friends":
+            // Waited for, so messages are read in the order they came.
+            await friends?.heard(frame)
         case "peers":
             let before = Set(peers.map(\.id))
             setOnline(frame["online"] as? [String] ?? [])
@@ -490,6 +542,22 @@ final class CloudLive {
         ]
     }
 
+    /// What friends are told plays here: the video while one plays, else the song; nil for nothing.
+    func friendsPresence(videos: VideoPlayback) -> [String: Any]? {
+        if videos.isPlaying, let video = videos.current {
+            return [
+                "kind": "presence", "mode": "video", "item": CloudSendItem(video: video).json,
+                "position_ms": Int64(max(0, videos.time) * 1000), "at_server_ms": serverNow, "playing": true,
+                "rate_permille": Int(videos.speed * 1000), "queue_length": 0, "volume_percent": 0,
+            ]
+        }
+        guard player.current != nil else { return nil }
+        var presence = presence()
+        // The listener's volume is nobody else's.
+        presence["volume_percent"] = 0
+        return presence
+    }
+
     /// This device's volume, 0 to 1, as its own volume bar shows it: the phone's media volume on
     /// the iPhone, where Koda's own level stays at full under it; Koda's own level on the Mac.
     private var volumeLevel: Float {
@@ -533,7 +601,7 @@ final class CloudLive {
             if let handing, handing.nonce == message["nonce"] as? String, handing.to == from {
                 self.handing = nil
                 if handing.until > Date() {
-                    player.pause(from: "Play Here on another device")
+                    player.pauseHere(from: "Play Here on another device")
                     // The play is the other device's now. Paused, this one counts nothing more of
                     // it, and whatever the listener plays here next is theirs to count again.
                     player.keepPlay()

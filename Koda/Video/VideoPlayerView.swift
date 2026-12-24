@@ -31,6 +31,7 @@ struct VideoPlayerView: View {
     var onMinimize: (() -> Void)?
 
     @Environment(AppModel.self) private var app
+    @Environment(CloudRoom.self) private var room
     @State private var showsControls = true
     @State private var isScrubbing = false
     /// Bumped by every touch of the controls, so they stay while they're being used.
@@ -57,6 +58,9 @@ struct VideoPlayerView: View {
 
     private var isThis: Bool { playback.current?.id == video.id }
     private var hasPicture: Bool { isThis && playback.player.currentItem != nil }
+    /// Skipping and scrubbing are this listener's: not in a room that somebody else controls.
+    private var offersTransport: Bool { room.canControl || !room.isFollowing }
+
     private var counting: Bool { isThis && playback.autoplayCountdown != nil && playback.upNext != nil }
 
     var body: some View {
@@ -86,6 +90,7 @@ struct VideoPlayerView: View {
                 if Platform.isMac { macControls } else { controls }
                 feedback
             }
+            if isThis, room.room != nil, isFullScreen == playback.isFullScreen { FloatingReactions() }
             if isThis, let skip = playback.sponsorSkip {
                 SponsorSkipNote(skip: skip, undo: { playback.undoSponsorSkip() }, dismiss: { playback.dismissSponsorSkip() })
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
@@ -99,7 +104,7 @@ struct VideoPlayerView: View {
             if case .active = phase { reveal() }
         }
         // Only the player in front takes the keys (the page's stays under the full-screen one).
-        .background { if Platform.isMac, isThis, isFullScreen == playback.isFullScreen { keyboardShortcuts } }
+        .background { if Platform.isMac, isThis, isFullScreen == playback.isFullScreen, !app.friendsUI.isTyping { keyboardShortcuts } }
         .task(id: HideKey(activity: activity, playing: playback.isPlaying, scrubbing: isScrubbing)) {
             // Fade once the video has played a few seconds untouched; a paused video keeps them.
             guard playback.isPlaying, !isScrubbing, showsControls else { return }
@@ -232,6 +237,7 @@ struct VideoPlayerView: View {
             } else if hasPicture {
                 MacTimeline(playback: playback, isScrubbing: $isScrubbing)
                     .padding(.horizontal, 4)
+                    .allowsHitTesting(offersTransport)
             } else {
                 Spacer(minLength: 0)
             }
@@ -260,6 +266,7 @@ struct VideoPlayerView: View {
                     toggleTheater()
                 }
             }
+            if isFullScreen { RoomPill(style: .compact) }
             MacBarButton(systemImage: isFullScreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
                          label: isFullScreen ? "Exit Full Screen (F)" : "Full Screen (F)") {
                 playback.isFullScreen.toggle()
@@ -323,6 +330,7 @@ struct VideoPlayerView: View {
                 ControlButton(systemImage: "chevron.backward", label: "Back", action: onBack)
             }
             Spacer(minLength: 0)
+            if isFullScreen { RoomPill(style: .small) }
             if hasPicture {
                 RoutePicker()
                     #if os(macOS)
@@ -366,6 +374,8 @@ struct VideoPlayerView: View {
                         poke()
                         playback.skip(by: -10)
                     }
+                    .disabled(!offersTransport)
+                    .opacity(offersTransport ? 1 : 0.4)
                 }
                 ControlButton(systemImage: playback.hasEnded ? "arrow.counterclockwise" : playback.isPlaying ? "pause.fill" : "play.fill",
                               label: playback.hasEnded ? "Replay" : playback.isPlaying ? "Pause" : "Play",
@@ -379,6 +389,8 @@ struct VideoPlayerView: View {
                         poke()
                         playback.skip(by: 10)
                     }
+                    .disabled(!offersTransport)
+                    .opacity(offersTransport ? 1 : 0.4)
                 }
             }
         } else if !isThis {
@@ -407,6 +419,7 @@ struct VideoPlayerView: View {
                         Spacer(minLength: 0)
                     } else {
                         LiveScrubber(playback: playback, isScrubbing: $isScrubbing)
+                            .allowsHitTesting(offersTransport)
                     }
                     ControlButton(systemImage: isFullScreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
                                   label: isFullScreen ? "Exit Full Screen" : "Full Screen") {
@@ -487,7 +500,7 @@ struct VideoPlayerView: View {
         Color.clear
             .contentShape(.rect)
             .gesture(taps)
-            .simultaneousGesture(hold, isEnabled: hasPicture && !Platform.isMac && app.settings.holdsToSpeedUp)
+            .simultaneousGesture(hold, isEnabled: hasPicture && !Platform.isMac && app.settings.holdsToSpeedUp && playback.room == nil)
             .simultaneousGesture(swipe, isEnabled: !Platform.isMac)
             .simultaneousGesture(pinch, isEnabled: isFullScreen && hasPicture && !Platform.isMac)
     }
@@ -534,6 +547,8 @@ struct VideoPlayerView: View {
             return
         }
         let forward = direction > 0
+        // Not this listener's to skip: the room says whose, and nothing here pretends it did.
+        guard offersTransport else { return playback.skip(by: forward ? 10 : -10) }
         let seconds = skipping?.forward == forward ? (skipping?.seconds ?? 0) + 10 : 10
         withAnimation(.smooth(duration: 0.2)) { skipping = Skipping(forward: forward, seconds: seconds, pulse: skipTaps + 1) }
         skipTaps += 1
@@ -1031,6 +1046,8 @@ private struct VideoSettingsMenu: View {
                 Text(playback.speed == 1 ? "Normal" : Self.speedName(playback.speed))
             }
             .pickerStyle(.menu)
+            // Everyone in a room watches at the same speed.
+            .disabled(playback.room != nil)
 
             if !playback.audioTracks.isEmpty {
                 Picker(selection: Binding(get: { playback.audioTrack }, set: { if let option = $0 { playback.setAudioTrack(option) } })) {
@@ -1248,11 +1265,35 @@ enum ScreenBrightness {
 struct FullScreenVideoView: View {
     let playback: VideoPlayback
     let video: Video
+    @Environment(AppModel.self) private var app
+    @Environment(CloudRoom.self) private var room
+    @State private var size: CGSize = .zero
+
+    private var showsRoom: Bool { app.friendsUI.showsRoomBesideVideo && (room.room != nil || room.joining != nil) }
+
+    private var picture: some View {
+        let isWide = size.width >= size.height
+        let layout = isWide ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
+        return layout {
+            VideoPlayerView(playback: playback, video: playback.current ?? video, isFullScreen: true)
+                .ignoresSafeArea()
+            if showsRoom {
+                RoomView(place: .besideVideo)
+                    .frame(width: isWide ? min(360, size.width * 0.42) : nil, height: isWide ? nil : size.height * 0.5)
+                    .transition(.move(edge: isWide ? .trailing : .bottom).combined(with: .opacity))
+            }
+        }
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
+    }
 
     var body: some View {
-        VideoPlayerView(playback: playback, video: playback.current ?? video, isFullScreen: true)
-            .ignoresSafeArea()
-            .background(.black)
+        picture
+            // The room beside the picture rather than over it: to its right in landscape and on
+            // the Mac, under it for a phone held upright.
+            .background(Color.black.ignoresSafeArea())
+            .environment(\.colorScheme, .dark)
+            .animation(.smooth(duration: 0.35), value: showsRoom)
+            .friendsLayer(whenOnTop: playback.isFullScreen)
             #if os(iOS)
             .statusBarHidden()
             .persistentSystemOverlays(.hidden)
@@ -1693,6 +1734,7 @@ private struct MacVideoSettingsMenu: View {
                 Text(playback.speed == 1 ? "Normal" : VideoSettingsMenu.speedName(playback.speed))
             }
             .pickerStyle(.menu)
+            .disabled(playback.room != nil)
         } label: {
             Image(systemName: "gearshape.fill")
                 .font(.system(size: 15, weight: .semibold))

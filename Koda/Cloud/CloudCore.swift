@@ -6,8 +6,9 @@ import KodaCloudFFI
 
 /// Koda Cloud's protocol lives in koda-cloud's Rust client (keys, the chain, pairing, sealing
 /// and opening ops), linked into builds that have it (CloudFFI/README.md) and called here with
-/// JSON. Builds without it compile the same and say Koda Cloud isn't in them.
-enum CloudCore {
+/// JSON. Builds without it compile the same and say Koda Cloud isn't in them. Callable from any
+/// thread: the client takes one call at a time.
+nonisolated enum CloudCore {
     static var isAvailable: Bool {
         #if canImport(KodaCloudFFI)
         true
@@ -51,7 +52,7 @@ enum CloudCore {
 }
 
 /// The server's HTTP API: protobuf bodies the client made, sent as they are (protocol.md).
-struct CloudHTTP {
+nonisolated struct CloudHTTP {
     let origin: URL
 
     struct Failure: LocalizedError {
@@ -93,7 +94,8 @@ struct CloudHTTP {
         return URLSession(configuration: configuration)
     }()
 
-    func send(_ method: String, _ path: String, body: Data? = nil, token: String? = nil) async throws -> Data {
+    /// One request, with whatever status and body came back; thrown only when nothing did.
+    func exchange(_ method: String, _ path: String, body: Data? = nil, token: String? = nil) async throws -> (status: Int, body: Data) {
         guard let url = URL(string: path, relativeTo: origin) else {
             throw Failure(status: 0, code: "", detail: "That server address isn't valid.")
         }
@@ -109,7 +111,12 @@ struct CloudHTTP {
         } catch {
             throw Failure(status: 0, code: "", detail: "Couldn't reach the Koda Cloud server. Check your connection and the server address.")
         }
-        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        return ((response as? HTTPURLResponse)?.statusCode ?? 0, data)
+    }
+
+    /// One request that must succeed: its answer's body, or the server's refusal thrown.
+    func send(_ method: String, _ path: String, body: Data? = nil, token: String? = nil) async throws -> Data {
+        let (status, data) = try await exchange(method, path, body: body, token: token)
         guard (200..<300).contains(status) else {
             let error = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
             throw Failure(status: status, code: error?["code"] as? String ?? "http_\(status)",

@@ -9,6 +9,7 @@ import SwiftUI
 struct VideoMiniPlayer: View {
     let playback: VideoPlayback
     let open: () -> Void
+    @Environment(CloudRoom.self) private var room
     @Environment(\.tabViewBottomAccessoryPlacement) private var placement
 
     private var isInline: Bool { placement == .inline }
@@ -37,6 +38,7 @@ struct VideoMiniPlayer: View {
                 .contentShape(.rect)
                 .onTapGesture(perform: open)
 
+                if room.room != nil { RoomPill(style: .compact) }
                 if playback.isLoading {
                     ProgressView().frame(width: 36, height: 36)
                 } else {
@@ -96,6 +98,7 @@ struct VideoMiniPlayer: View {
 struct MacVideoBar: View {
     let playback: VideoPlayback
     let open: () -> Void
+    @Environment(Player.self) private var player
     @State private var width: CGFloat = 900
 
     var body: some View {
@@ -137,13 +140,13 @@ struct MacVideoBar: View {
 
                 HStack(spacing: 10) {
                     if !playback.isLive {
-                        iconButton("gobackward.10", help: "Back 10 Seconds") { playback.skip(by: -10) }
+                        iconButton("gobackward.10", help: "Back 10 Seconds") { playback.skip(by: -10) }.disabled(!player.offersTransport)
                     }
                     iconButton(playback.isPlaying ? "pause.fill" : "play.fill", help: playback.isPlaying ? "Pause" : "Play", size: 22) {
                         if playback.autoplayCountdown != nil { playback.playNext() } else { playback.togglePlay() }
                     }
                     if !playback.isLive {
-                        iconButton("goforward.10", help: "Forward 10 Seconds") { playback.skip(by: 10) }
+                        iconButton("goforward.10", help: "Forward 10 Seconds") { playback.skip(by: 10) }.disabled(!player.offersTransport)
                     }
                 }
 
@@ -156,6 +159,7 @@ struct MacVideoBar: View {
                         .accessibilityLabel("Playback position")
                 }
 
+                RoomPill(style: .compact)
                 iconButton("xmark", help: "Close Video", size: 14, weight: .semibold, style: .secondary) {
                     withAnimation(.smooth) { playback.stop() }
                 }

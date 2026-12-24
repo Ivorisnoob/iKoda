@@ -10,13 +10,14 @@
 			<key>CFBundleURLSchemes</key>
 			<array>
 				<string>koda</string>
+				<string>koda-cloud</string>
 			</array>
 		</dict>
 	</array>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>Koda adds the videos you download to Photos when Save Downloads to Photos is on.</string>
 	<key>NSCameraUsageDescription</key>
-	<string>Koda uses the camera to scan the code another of your devices shows when you add this one to Koda Cloud.</string>
+	<string>Koda uses the camera to scan the code another of your devices shows when you add this one to Koda Cloud, and the code a friend shows you.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Koda listens only while you search by voice.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>

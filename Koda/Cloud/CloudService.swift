@@ -113,6 +113,12 @@ final class CloudService {
     /// Keep offline: its marks are `keep_offline` here, and own playlists' `offline`.
     @ObservationIgnored var keeper: OfflineKeeper?
 
+    /// Friends (`CloudFriends`): opened with the account and closed before it, given what the
+    /// account's sync brings for them.
+    @ObservationIgnored weak var friends: CloudFriends?
+    /// The server runs friends (`features.friends` in `GET /v1/status`), as it last said.
+    private(set) var serverHasFriends = false
+
     /// The collections the server accepts (`GET /v1/status`), read at most every 15 minutes
     /// and kept per server, so a sync without an answer goes by the last one; nil until known.
     /// A collection added after v1's first ten (`own_playlists`, `keep_offline`, `inbox`) is
@@ -137,6 +143,8 @@ final class CloudService {
     @ObservationIgnored private var scheduled: Task<Void, Never>?
     @ObservationIgnored private var scheduledFor: Date?
     @ObservationIgnored private var again = false
+    /// The chain's newest link as last seen, to tell friends when it moves; nil until read.
+    @ObservationIgnored private var chainHead: UInt64?
     /// A chain change (removing, renaming, rotating) is being written: syncs wait for it.
     @ObservationIgnored private var isChangingChain = false
     private let log = Logger(subsystem: "Koda", category: "Cloud")
@@ -181,6 +189,9 @@ final class CloudService {
     private var nameRoleKey: String? { profile.map { "koda.cloud.nameRole.\($0.uuidString)" } }
     private var staleKeptKey: String? { profile.map { "koda.cloud.staleKept.\($0.uuidString)" } }
     private static func collectionsKey(_ origin: URL) -> String { "koda.cloud.collections.\(origin.absoluteString)" }
+    private static func friendsKey(_ origin: URL) -> String { "koda.cloud.friends.\(origin.absoluteString)" }
+    /// Set once friends were given the newest snapshot of their collection.
+    private var friendsFedKey: String? { profile.map { "koda.cloud.friendsFed.\($0.uuidString)" } }
 
     // MARK: Profiles
 
@@ -201,6 +212,8 @@ final class CloudService {
             plan = planFile.flatMap { try? Data(contentsOf: $0) }.flatMap { try? JSONDecoder().decode(Plan.self, from: $0) }
             staleKept = staleKeptKey.flatMap { UserDefaults.standard.dictionary(forKey: $0) as? [String: Int64] } ?? [:]
             serverCollections = origin.flatMap { UserDefaults.standard.stringArray(forKey: Self.collectionsKey($0)) }.map(Set.init)
+            serverHasFriends = origin.map { UserDefaults.standard.bool(forKey: Self.friendsKey($0)) } ?? false
+            openFriends()
             refreshInfo()
             syncSoon(after: .seconds(1))
         } catch {
@@ -212,6 +225,8 @@ final class CloudService {
     private func close() {
         scheduled?.cancel()
         scheduledFor = nil
+        friends?.close(forgetting: false)
+        serverHasFriends = false
         if let handle { _ = try? CloudCore.call("account.close", ["account": handle]) }
         handle = nil
         token = nil
@@ -234,6 +249,7 @@ final class CloudService {
     /// Adopts an account this device just made or joined, and syncs it. A device that joins
     /// takes the account's profile name (`createAccount` makes the first device its writer).
     func adopt(account: UInt64) {
+        forgetFriends()
         handle = account
         hasAccount = true
         isRemoved = false
@@ -254,6 +270,7 @@ final class CloudService {
     func leave() {
         scheduled?.cancel()
         scheduledFor = nil
+        forgetFriends()
         if let handle { _ = try? CloudCore.call("account.close", ["account": handle]) }
         keyStore?.delete()
         for file in [stateFile, mirrorFile, historyFile, planFile].compactMap({ $0 }) { try? FileManager.default.removeItem(at: file) }
@@ -421,6 +438,14 @@ final class CloudService {
             if read["has_more"] as? Bool != true { break }
         }
         let info = try CloudCore.call("account.info", ["account": account])
+        let head = (info["head_seq"] as? NSNumber)?.uint64Value
+        defer {
+            // Friends send to and read from the chain's devices.
+            if account == handle, chainHead != head {
+                if chainHead != nil { friends?.wake(.chain) }
+                chainHead = head
+            }
+        }
         guard info["keys"] as? String != "current" else { return }
         while true {
             let after = (try CloudCore.call("account.key_updates_after", ["account": account])["after"] as? NSNumber)?.uint64Value ?? 0
@@ -506,6 +531,9 @@ final class CloudService {
             let http = CloudHTTP(origin: origin)
             try await fetchChain(account: handle, origin: origin, token: token)
             await readStatus(origin: origin)
+            // Open before the first pull: what a pull brings of theirs is given to them once.
+            openFriends()
+            await friends?.isOpened()
             if let rotationKey, UserDefaults.standard.bool(forKey: rotationKey) {
                 try await rotateEpoch(account: handle, http: http, token: token)
             }
@@ -514,6 +542,7 @@ final class CloudService {
                 await restoreSnapshots(account: handle, http: http, token: token)
             }
             if let lists = ownPlaylists() { await startOwnPlaylists(account: handle, http: http, token: token, lists: lists) }
+            await startFriends(account: handle, http: http, token: token)
             writeChanges(account: handle)
             try await push(account: handle, http: http, token: token, origin: origin)
             try await pull(account: handle, http: http, token: token, origin: origin)
@@ -648,6 +677,7 @@ final class CloudService {
         // Only what `own_playlists` changed is shown now: a playlist only in `playlists` reads as
         // none until it is converted after the pull, and showing that would delete it here
         // (its photo and pin with it) just before the conversion brings it back.
+        friends?.take(changes.filter { $0["collection"] as? String == CloudFriends.collection })
         if let lists = ownPlaylists() {
             for collection in [CloudPlaylists.legacy, CloudPlaylists.collection] {
                 let pulled = changes.filter { $0["collection"] as? String == collection }
@@ -684,7 +714,7 @@ final class CloudService {
         case CloudProfile.collection: return applyProfile(items)
         case CloudKeepOffline.collection: return applyKeepOffline(items)
         // The client merges them (`merge`, `restoreSnapshots`).
-        case CloudPlaylists.collection: return
+        case CloudPlaylists.collection, CloudFriends.collection: return
         case CloudPlaylists.legacy where ownPlaylists() != nil:
             // Shown from own_playlists now; kept, so snapshots written here still hold it.
             for item in items where mirror.version(collection, item.key).map({ item.version > $0 }) ?? true {
@@ -738,6 +768,7 @@ final class CloudService {
     private var snapshotCollections: [String] {
         CloudLibrary.collections + ["history", CloudProfile.collection]
             + [CloudPlaylists.collection, CloudInbox.collection, CloudKeepOffline.collection].filter(serverKeeps)
+            + (keepsFriends ? [CloudFriends.collection] : [])
     }
 
     /// Restores the newest snapshot of `collection`, when the client says one is worth taking.
@@ -757,7 +788,10 @@ final class CloudService {
                 // As in `merge`: `playlists` shows through the conversion after the pull.
                 if collection == CloudPlaylists.collection { applyLists(lists: lists, ids: changed["changed"] as? [String] ?? []) }
             }
-            if collection != CloudPlaylists.collection, let body, let items = CloudLibrary.readSnapshot(body) {
+            if let body, collection == CloudFriends.collection {
+                try friends?.take(snapshot: body)
+                if let friendsFedKey { UserDefaults.standard.set(true, forKey: friendsFedKey) }
+            } else if collection != CloudPlaylists.collection, let body, let items = CloudLibrary.readSnapshot(body) {
                 apply(items, to: collection)
             }
             save()
@@ -782,6 +816,9 @@ final class CloudService {
                 guard let lists = ownPlaylists(),
                       let made = try? CloudCore.call("playlists.snapshot", ["playlists": lists, "collection": collection]),
                       let snapshot = CloudCore.data(made, "body"), CloudLibrary.readSnapshot(snapshot)?.isEmpty == false else { continue }
+                body = snapshot
+            case CloudFriends.collection:
+                guard keepsFriends, let snapshot = friends?.snapshot() else { continue }
                 body = snapshot
             case _ where CloudLibrary.collections.contains(collection),
                  CloudInbox.collection, CloudProfile.collection, CloudKeepOffline.collection:
@@ -823,11 +860,49 @@ final class CloudService {
                   let listed = object["collections"] as? [String] else { return }
             let kept = Set(listed.filter { !$0.isEmpty })
             statusRead = Date()
+            let hasFriends = (object["features"] as? [String: Any])?["friends"] as? Bool ?? false
+            UserDefaults.standard.set(hasFriends, forKey: Self.friendsKey(origin))
+            if hasFriends != serverHasFriends { serverHasFriends = hasFriends }
             UserDefaults.standard.set(kept.sorted(), forKey: Self.collectionsKey(origin))
             if kept != serverCollections { serverCollections = kept }
         } catch {
             log.error("Koda Cloud couldn't read the server's status: \(error.localizedDescription, privacy: .public)")
         }
+    }
+
+    // MARK: Friends
+
+    /// Friends keep their collection only with a server that lists it, as every newer one.
+    private var keepsFriends: Bool { serverHasFriends && serverKeeps(CloudFriends.collection) && friends?.isOpen == true }
+
+    /// Opens friends for the open account, when the client and the server both have them.
+    private func openFriends() {
+        guard let handle, let origin, let friends, !isRemoved else { return }
+        guard serverHasFriends, CloudFriends.isInClient else { return friends.close(forgetting: false) }
+        friends.open(account: handle, origin: origin, folder: folder)
+    }
+
+    /// The account is another one now, or none: its friends go from this device with it.
+    private func forgetFriends() {
+        friends?.close(forgetting: true)
+        if let folder { CloudFriends.removeFiles(in: folder) }
+        if let friendsFedKey { UserDefaults.standard.removeObject(forKey: friendsFedKey) }
+        serverHasFriends = false
+        chainHead = nil
+    }
+
+    /// The first sync with friends here: the newest snapshot of their collection, since earlier
+    /// pulls on this device passed over it.
+    private func startFriends(account: UInt64, http: CloudHTTP, token: String) async {
+        guard keepsFriends, let friendsFedKey, !UserDefaults.standard.bool(forKey: friendsFedKey) else { return }
+        await restoreSnapshot(account: account, http: http, token: token, collection: CloudFriends.collection)
+        UserDefaults.standard.set(true, forKey: friendsFedKey)
+    }
+
+    /// Friends wrote to the account's sync log: their changes go to the other devices.
+    func friendsWrote() {
+        saveState()
+        syncSoon(after: .seconds(2))
     }
 
     /// Whether the server lists `collection` in `GET /v1/status`.
@@ -1240,6 +1315,7 @@ final class CloudService {
         }
         finished = true
         // Kept before anything else can fail: the device is in the account now.
+        forgetFriends()
         handle = account
         hasAccount = true
         isRemoved = false

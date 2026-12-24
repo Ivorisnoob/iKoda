@@ -20,6 +20,8 @@ import UIKit
 /// that video's, as YouTube's does.
 struct VideoWatchView: View {
     @Environment(AppModel.self) private var app
+    @Environment(CloudFriends.self) private var friends
+    @Environment(CloudRoom.self) private var room
     @Environment(\.dismiss) private var dismiss
     @State private var video: Video
     @State private var watch: WatchModel
@@ -53,7 +55,9 @@ struct VideoWatchView: View {
         // On the iPhone full screen is a cover; the Mac draws it over the whole window instead
         // (MacRootView), since a cover presented while the window goes full screen got lost.
         #if os(iOS)
-        .fullScreenCover(isPresented: Platform.isMac ? .constant(false) : $playback.isFullScreen) {
+        // Once a friends' sheet has gone: a cover can't rise while one is up.
+        .fullScreenCover(isPresented: Binding(get: { !Platform.isMac && playback.isFullScreen && !app.friendsUI.isSheetUp },
+                                              set: { playback.isFullScreen = $0 })) {
             FullScreenVideoView(playback: playback, video: shown)
                 .appEnvironment(app)
         }
@@ -83,8 +87,12 @@ struct VideoWatchView: View {
         }
         .onAppear { playback.pageAppeared(video.id) }
         .onDisappear { playback.pageDisappeared(video.id) }
+        // The room's sheet rests under this video while its page is up.
+        .onChange(of: spaceUnderPlayer, initial: true) { app.friendsUI.spaceUnderVideo = docked == nil ? nil : spaceUnderPlayer }
+        .onAppear { app.friendsUI.spaceUnderVideo = docked == nil ? nil : spaceUnderPlayer }
+        .onDisappear { app.friendsUI.spaceUnderVideo = nil }
         // Up Next started by itself at the end: this page is now that video's.
-        .onChange(of: playback.autoplayed?.to.id) {
+        .onChange(of: playback.autoplayed.map { [$0.from, $0.to.id] }) {
             guard let autoplayed = playback.autoplayed, autoplayed.from == video.id else { return }
             playback.pageDisappeared(video.id)
             withAnimation(.smooth) { video = autoplayed.to }
@@ -135,6 +143,8 @@ struct VideoWatchView: View {
     /// Sideways with a landscape video on, as in the TV app: full screen.
     private func turned() {
         guard playback.current?.id == video.id, playback.player.currentItem != nil, !playback.isFullScreen else { return }
+        // Not out of a sheet something is being chosen or written in; the room comes along.
+        guard app.friendsUI.sheet == nil || app.friendsUI.sheet == .room else { return }
         let size = playback.presentationSize
         guard size.width > size.height, UIDevice.current.orientation.isLandscape else { return }
         playback.isFullScreen = true
@@ -222,6 +232,8 @@ struct VideoWatchView: View {
 
     private var details: some View {
         VStack(alignment: .leading, spacing: 16) {
+            // Its own place, whatever else of the page has loaded.
+            if room.room != nil || room.joining != nil { RoomPill() }
             Text(shown.title)
                 .font(Platform.isMac ? .scaled(.title2).bold() : .scaled(.title3).bold())
                 .fixedSize(horizontal: false, vertical: true)
@@ -304,6 +316,13 @@ struct VideoWatchView: View {
                 .contentTransition(.symbolEffect(.replace))
                 .help(saved ? "Remove from Watch Later" : "Save to Watch Later")
             }
+            if friends.access == .open {
+                if room.room == nil, room.joining == nil, !shown.isLive {
+                    ActionCapsule(title: "Watch Together", systemImage: "person.2.wave.2") { app.friendsUI.startRoom() }
+                }
+                ActionCapsule(title: "Send", systemImage: "paperplane") { app.friendsUI.send(CloudSendItem(video: shown)) }
+                    .help("Send to a Friend")
+            }
             if !shown.isLive {
                 DownloadCapsule(video: shown)
             }
@@ -330,12 +349,15 @@ struct VideoWatchView: View {
         return HStack {
             Text("Up Next").font(.scaled(.title3).bold())
             Spacer(minLength: 8)
-            Toggle("Autoplay", isOn: $settings.autoplaysVideos)
-                .toggleStyle(.switch)
-                .controlSize(.small)
-                .font(.scaled(.subheadline))
-                .foregroundStyle(.secondary)
-                .help("When a video ends, the next one starts after a short countdown")
+            // What comes next in a room is its host's word.
+            if playback.room != .following {
+                Toggle("Autoplay", isOn: $settings.autoplaysVideos)
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
+                    .font(.scaled(.subheadline))
+                    .foregroundStyle(.secondary)
+                    .help("When a video ends, the next one starts after a short countdown")
+            }
         }
     }
 

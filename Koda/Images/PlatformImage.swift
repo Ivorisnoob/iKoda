@@ -104,7 +104,7 @@ enum PlatformImages {
     /// A picked photo cropped to its centre square, at most `maxSide` pixels wide, as JPEG; nil
     /// if it isn't an image. Done with ImageIO, so it is the same on every platform and never
     /// decodes the full photo.
-    nonisolated static func squareJPEG(_ data: Data, maxSide: Int) -> Data? {
+    nonisolated static func squareJPEG(_ data: Data, maxSide: Int, quality: Double = 0.85) -> Data? {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
               let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
               let width = properties[kCGImagePropertyPixelWidth] as? Int,
@@ -125,7 +125,7 @@ enum PlatformImages {
         guard let cropped = scaled.cropping(to: crop) else { return nil }
         let out = NSMutableData()
         guard let destination = CGImageDestinationCreateWithData(out, UTType.jpeg.identifier as CFString, 1, nil) else { return nil }
-        CGImageDestinationAddImage(destination, cropped, [kCGImageDestinationLossyCompressionQuality: 0.85] as CFDictionary)
+        CGImageDestinationAddImage(destination, cropped, [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary)
         guard CGImageDestinationFinalize(destination) else { return nil }
         return out as Data
     }

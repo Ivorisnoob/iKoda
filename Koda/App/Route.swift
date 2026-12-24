@@ -38,6 +38,22 @@ enum Route: Hashable {
     case songList(title: String, subtitle: String?, songs: [Song])
     /// The Christmas present's mix.
     case christmasMix([Song])
+    /// Friends: who listens now, what waits for an answer, and everyone (Friends/).
+    case friends
+    /// A friend's page, by their account's id.
+    case friend(String)
+    /// What friends sent here, by day.
+    case received
+    /// What friends see of this account: its picture, name and favourite song.
+    case myCard
+    /// Who sees what plays here.
+    case friendsPrivacy
+    /// The code that shows nobody is between two friends.
+    case safetyCode(String)
+    /// A playlist kept with friends.
+    case sharedPlaylist(String)
+    /// One mix of what two friends play.
+    case blend(String)
     /// The player, as a page of its own on the Mac, zooming out of the player bar's cover.
     case nowPlaying
 
@@ -53,6 +69,18 @@ enum Route: Hashable {
         case .artist(let a): self = .artist(a)
         case .playlist(let p): self = .playlist(p)
         case .song: return nil
+        }
+    }
+
+    /// The page of something a device or a friend sent; nil for a song or a video, which play.
+    init?(_ item: CloudSendItem) {
+        let artwork = item.artwork
+        switch item.kind {
+        case "album": self = .album(AlbumSummary(id: item.youtubeID, title: item.title, artistLine: item.artist, artwork: artwork))
+        case "playlist":
+            self = .playlist(PlaylistSummary(id: item.youtubeID, title: item.title, subtitle: item.artist.isEmpty ? nil : item.artist, artwork: artwork))
+        case "artist": self = .artist(ArtistSummary(id: item.youtubeID, name: item.title, artwork: artwork))
+        default: return nil
         }
     }
 }
@@ -108,6 +136,14 @@ private struct RouteDestinations: ViewModifier {
         case .subscribedChannels: SubscribedChannelsView()
         case .songList(let title, let subtitle, let songs): SongListView(title: title, subtitle: subtitle, songs: songs)
         case .christmasMix(let songs): ChristmasMixView(songs: songs)
+        case .friends: FriendsView()
+        case .friend(let id): FriendPage(id: id)
+        case .received: ReceivedView()
+        case .myCard: MyCardView()
+        case .friendsPrivacy: FriendsPrivacyView()
+        case .safetyCode(let id): SafetyCodeView(id: id)
+        case .sharedPlaylist(let id): SharedPlaylistView(id: id)
+        case .blend(let id): BlendView(id: id)
         case .nowPlaying: NowPlayingPage()
         }
     }

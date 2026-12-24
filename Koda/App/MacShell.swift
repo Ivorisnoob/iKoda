@@ -26,6 +26,7 @@ struct MacPlayerBar: View {
     var zoom: Namespace.ID?
     @Environment(AppModel.self) private var app
     @Environment(Player.self) private var player
+    @Environment(CloudRoom.self) private var room
     @State private var width: CGFloat = 900
 
     /// A narrow bar: the transport tightens, and the volume keeps only its speaker.
@@ -82,7 +83,7 @@ struct MacPlayerBar: View {
                 Button { openNowPlaying() } label: {
                     HStack(spacing: 6) {
                         VStack(spacing: 0) {
-                            Text(player.current?.title ?? "Not Playing")
+                            Text(player.current?.title ?? idleTitle)
                                 .font(.scaled(.callout).weight(.semibold))
                             Text(player.current?.artistLine ?? " ")
                                 .font(.scaled(.subheadline))
@@ -111,25 +112,35 @@ struct MacPlayerBar: View {
         .animation(.smooth(duration: 0.3), value: player.current?.id)
     }
 
+    /// With nothing on: in a room, why.
+    private var idleTitle: String {
+        guard room.role == .following else { return "Not Playing" }
+        return "Waiting for \(room.room?.hostName?.firstName ?? "the Host")"
+    }
+
     private var transport: some View {
-        HStack(spacing: isNarrow ? 8 : 18) {
-            if !isCompact {
+        // In a room somebody else controls, only play and pause are this listener's; its order
+        // is the host's in any case.
+        let offersTransport = player.offersTransport
+        let hasModes = !isCompact && player.room != .following
+        return HStack(spacing: isNarrow ? 8 : 18) {
+            if hasModes {
                 iconButton("shuffle", help: "Shuffle", isOn: player.isShuffled) { player.setShuffle(!player.isShuffled) }
             }
-            iconButton("backward.fill", help: "Previous") { player.previous() }
+            iconButton("backward.fill", help: "Previous") { player.previous() }.disabled(!offersTransport)
             if app.settings.showsSkipButtons {
                 let interval = app.settings.skipInterval
                 iconButton(interval.backSymbol, help: "Back \(interval.rawValue) Seconds (⌥⌘←)") { player.skip(by: -interval.seconds) }
-                    .disabled(player.phase != .ready)
+                    .disabled(player.phase != .ready || !offersTransport)
             }
             PlayPauseButton(size: 18)
             if app.settings.showsSkipButtons {
                 let interval = app.settings.skipInterval
                 iconButton(interval.forwardSymbol, help: "Ahead \(interval.rawValue) Seconds (⌥⌘→)") { player.skip(by: interval.seconds) }
-                    .disabled(player.phase != .ready)
+                    .disabled(player.phase != .ready || !offersTransport)
             }
-            iconButton("forward.fill", help: "Next") { player.next() }
-            if !isCompact {
+            iconButton("forward.fill", help: "Next") { player.next() }.disabled(!offersTransport)
+            if hasModes {
                 iconButton(player.repeatMode == .one ? "repeat.1" : "repeat", help: "Repeat", isOn: player.repeatMode != .off) {
                     player.cycleRepeat()
                 }
@@ -181,6 +192,7 @@ struct MacPlayerBar: View {
 
     private var trailing: some View {
         HStack(spacing: 6) {
+            RoomPill(style: .compact)
             if !app.live.peers.isEmpty { LiveDevicesButton() }
             iconButton("quote.bubble", help: "Lyrics", isOn: app.sidePanel == .lyrics) { app.toggleLyricsOrQueue(.lyrics) }
                 .disabled(player.current == nil)
@@ -268,7 +280,7 @@ struct BarProgress: View {
             .foregroundStyle(.secondary)
             .animation(.snappy(duration: 0.15), value: hovering)
         }
-        .disabled(player.phase != .ready)
+        .disabled(player.phase != .ready || !player.offersTransport)
         .accessibilityElement()
         .accessibilityLabel("Position")
     }
@@ -377,18 +389,18 @@ struct KodaCommands: Commands {
                     .disabled(!hasSong)
                 Button("Next") { player.next() }
                     .keyboardShortcut(.rightArrow, modifiers: .command)
-                    .disabled(!hasSong)
+                    .disabled(!hasSong || !player.offersTransport)
                 Button("Previous") { player.previous() }
                     .keyboardShortcut(.leftArrow, modifiers: .command)
-                    .disabled(!hasSong)
+                    .disabled(!hasSong || !player.offersTransport)
             }
             let interval = model.settings.skipInterval
             Button("Skip Ahead \(interval.rawValue) Seconds") { player.skip(by: interval.seconds) }
                 .keyboardShortcut(.rightArrow, modifiers: [.command, .option])
-                .disabled(player.phase != .ready)
+                .disabled(player.phase != .ready || !player.offersTransport)
             Button("Skip Back \(interval.rawValue) Seconds") { player.skip(by: -interval.seconds) }
                 .keyboardShortcut(.leftArrow, modifiers: [.command, .option])
-                .disabled(player.phase != .ready)
+                .disabled(player.phase != .ready || !player.offersTransport)
             #if DEBUG
             // For hearing transitions without waiting out each song; Debug builds only.
             Button("Jump to Next Transition") { player.jumpToTransition() }
@@ -402,13 +414,13 @@ struct KodaCommands: Commands {
                 .keyboardShortcut(.downArrow, modifiers: .command)
             Divider()
             Toggle("Shuffle", isOn: Binding(get: { player.isShuffled }, set: { player.setShuffle($0) }))
-                .disabled(!hasSong)
+                .disabled(!hasSong || player.room == .following)
             Picker("Repeat", selection: Binding(get: { player.repeatMode }, set: { player.setRepeat($0) })) {
                 Text("Off").tag(RepeatMode.off)
                 Text("All").tag(RepeatMode.all)
                 Text("One").tag(RepeatMode.one)
             }
-            .disabled(!hasSong)
+            .disabled(!hasSong || player.room == .following)
             // As Music's: the playing song's album, or Now Playing for a song with none.
             Button("Go to Current Song") {
                 guard let song = player.current else { return }
@@ -433,6 +445,18 @@ struct KodaCommands: Commands {
             Button("Queue") { model.toggleLyricsOrQueue(.queue) }
                 .keyboardShortcut("u", modifiers: [.command, .shift])
                 .disabled(!hasSong)
+            if model.friends.access == .open {
+                Divider()
+                let room = model.friends.room
+                if room.room == nil, room.joining == nil {
+                    Button("Listen Together…") { model.friendsUI.startRoom() }
+                        .keyboardShortcut("t", modifiers: [.command, .shift])
+                } else {
+                    Button(model.friendsUI.isRoomOpen ? "Hide Room" : "Show Room") { model.friendsUI.openRoom() }
+                        .keyboardShortcut("t", modifiers: [.command, .shift])
+                    if room.held != nil { Button("Rejoin the Room") { room.rejoin() } }
+                }
+            }
         }
         CommandMenu("Go") {
             Button("Home") { model.go(to: .home) }
@@ -443,6 +467,15 @@ struct KodaCommands: Commands {
                 .keyboardShortcut("2", modifiers: .command)
             Button("Search") { model.go(to: .search) }
                 .keyboardShortcut("f", modifiers: .command)
+            if model.friends.access != .unavailable {
+                Divider()
+                Button("Friends") { model.friendsUI.open(.friends) }
+                    .keyboardShortcut("5", modifiers: .command)
+                if model.friends.access != .noAccount {
+                    Button("Sent to You") { model.friendsUI.open(.received) }
+                        .keyboardShortcut("5", modifiers: [.command, .option])
+                }
+            }
             if model.settings.videoModeEnabled {
                 Divider()
                 Button("Videos") { model.go(to: .videos) }
@@ -460,6 +493,11 @@ struct KodaCommands: Commands {
         CommandGroup(replacing: .newItem) {
             Button("New Playlist…") { model.isNamingPlaylist = true }
                 .keyboardShortcut("n", modifiers: .command)
+            if model.friends.access == .open {
+                Button("New Shared Playlist…") { model.friendsUI.present(.newPlaylist(name: "", summary: "", songs: [])) }
+                    .keyboardShortcut("n", modifiers: [.command, .shift])
+                Button("Add Friend…") { model.friendsUI.present(.addFriend) }
+            }
         }
         #else
         CommandGroup(replacing: .appSettings) {

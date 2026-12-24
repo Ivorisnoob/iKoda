@@ -10,6 +10,7 @@ struct MiniPlayer: View {
     /// when that view's own state changes (see `RootView.showsNowPlaying`).
     let open: () -> Void
     @Environment(Player.self) private var player
+    @Environment(CloudRoom.self) private var room
     @Environment(\.tabViewBottomAccessoryPlacement) private var placement
 
     private var isInline: Bool { placement == .inline }
@@ -43,8 +44,10 @@ struct MiniPlayer: View {
             .gesture(swipe)
             .clipped()
 
+            if room.room != nil || room.joining != nil { RoomPill(style: .compact) }
             PlayPauseButton(size: 20)
-            if !isInline {
+            // A room's faces take its place; a swipe still skips.
+            if !isInline, room.room == nil, room.joining == nil {
                 Button {
                     player.next()
                 } label: {
@@ -79,7 +82,7 @@ struct MiniPlayer: View {
     private var swipe: some Gesture {
         DragGesture(minimumDistance: 12)
             .onChanged { value in
-                guard player.current != nil, abs(value.translation.width) > abs(value.translation.height) else { return }
+                guard player.current != nil, player.offersTransport, abs(value.translation.width) > abs(value.translation.height) else { return }
                 // Resistance past the skip point, so the song never flies off under the finger.
                 let x = value.translation.width
                 let limit = Self.skipDistance * 1.6

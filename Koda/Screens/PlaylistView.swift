@@ -90,6 +90,7 @@ struct PlaylistView: View {
             ShareLink(item: URL(string: "https://music.youtube.com/playlist?list=\(summary.id)")!) {
                 Label("Share", systemImage: "square.and.arrow.up")
             }
+            SendToFriendButton(item: CloudSendItem(playlist: state.value?.playlist ?? summary))
             SendToDeviceMenu(item: CloudSendItem(playlist: state.value?.playlist ?? summary))
             ownerItems
         }
@@ -215,6 +216,7 @@ struct PlaylistView: View {
                     ShareLink(item: URL(string: "https://music.youtube.com/playlist?list=\(summary.id)")!) {
                         Label("Share", systemImage: "square.and.arrow.up")
                     }
+                    SendToFriendButton(item: CloudSendItem(playlist: state.value?.playlist ?? summary))
                     SendToDeviceMenu(item: CloudSendItem(playlist: state.value?.playlist ?? summary))
                     ownerItems
                 }

@@ -144,6 +144,30 @@ final class VideoPlayback {
     /// Whether to move on at the end (AppSettings.autoplaysVideos).
     @ObservationIgnored var autoplays: () -> Bool = { true }
 
+    /// What was asked of the video by its controls or its page.
+    enum Ask {
+        case play, pause
+        case seek(TimeInterval)
+        case start(Video)
+        case enqueue(Video, next: Bool)
+        case fromQueue(Video)
+        case next
+        case remove(Set<String>)
+        case move(String, to: Int)
+        case clear
+        case close
+    }
+
+    /// This device's part in a room watching together, as `Player.room` is for songs.
+    private(set) var room: Player.RoomRole?
+    /// Sees what is asked first while following a room, whose video isn't this device's to
+    /// change; true when it was dealt with.
+    @ObservationIgnored var redirect: ((Ask) -> Bool)?
+    /// The room's video is on here and playing, as far as the room is concerned.
+    @ObservationIgnored private var roomPlays = false
+    /// The listener's own speed, put back after a room, where everyone watches at 1×.
+    @ObservationIgnored private var speedBeforeRoom: Float?
+
     /// A watch counts for the account's history once this much has really played (Android's 10 s).
     private static let qualifyingSeconds: TimeInterval = 10
 
@@ -228,6 +252,12 @@ final class VideoPlayback {
             current = video.merged(over: current)
             return
         }
+        guard !isRedirected(.start(video)) else { return }
+        begin(video, startingAt: start)
+    }
+
+    /// `rolling`: the video is under way elsewhere since then, so the time spent loading it is skipped as well.
+    private func begin(_ video: Video, startingAt start: TimeInterval?, rolling: Date? = nil) {
         finishCurrent()
         loading?.cancel()
         cancelAutoplay()
@@ -287,7 +317,7 @@ final class VideoPlayback {
                 player.replaceCurrentItem(with: item)
                 player.defaultRate = speed
                 // Back where it was left, as YouTube does; a live stream is always now.
-                if !isLive, let position = resumePosition?(video.id) {
+                if !isLive, room != .following, let position = resumePosition?(video.id) {
                     await player.seek(to: CMTime(seconds: position, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
                     guard current?.id == video.id else { return }
                     time = position
@@ -295,8 +325,9 @@ final class VideoPlayback {
                     lastProgressSave = position
                     resumedFrom = position
                 }
-                if let start = pendingStart {
+                if let asked = pendingStart {
                     pendingStart = nil
+                    let start = asked + (roomPlays ? rolling.map { Date().timeIntervalSince($0) } ?? 0 : 0)
                     await player.seek(to: CMTime(seconds: start, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
                     guard current?.id == video.id else { return }
                     time = start
@@ -304,7 +335,7 @@ final class VideoPlayback {
                     resumedFrom = nil
                 }
                 Self.activateVideoSession()
-                player.play()
+                if room != .following || roomPlays { player.play() }
                 onWatch?(video)
                 await loadCaptions(of: item)
                 await loadAudioTracks(of: item)
@@ -326,6 +357,7 @@ final class VideoPlayback {
     }
 
     func togglePlay() {
+        guard !isRedirected(player.timeControlStatus == .paused ? .play : .pause) else { return }
         if player.timeControlStatus == .paused {
             pauseMusic?()
             cancelAutoplay()
@@ -339,6 +371,7 @@ final class VideoPlayback {
         tick()
     }
 
+    /// Pause this device's video; in a room the others watch on (its button asks the room, `togglePlay`).
     func pause() {
         player.pause()
         tick()
@@ -350,6 +383,11 @@ final class VideoPlayback {
     }
 
     func seek(to seconds: TimeInterval) {
+        guard !isRedirected(.seek(seconds)) else { return }
+        seekHere(to: seconds)
+    }
+
+    private func seekHere(to seconds: TimeInterval) {
         let target = max(0, duration > 0 ? min(seconds, duration) : seconds)
         // A jump ends the span watched so far; what was skipped is never claimed as seen.
         reportSpan(final: false)
@@ -384,7 +422,8 @@ final class VideoPlayback {
     /// Playing into a marked part jumps to its end, once per part, so seeking back into it on
     /// purpose plays it.
     private func skipSponsorSegment() {
-        guard isPlaying, !sponsorSegments.isEmpty,
+        // Whoever runs a room decides what everyone skips.
+        guard isPlaying, room != .following, !sponsorSegments.isEmpty,
               let segment = sponsorSegments.first(where: { time >= $0.start && time < $0.end - 0.5 && !skippedSegments.contains($0.id) })
         else { return }
         skippedSegments.insert(segment.id)
@@ -428,13 +467,18 @@ final class VideoPlayback {
     }
 
     func retry() {
-        guard let video = current else { return }
+        guard let video = current, !isRedirected(.play) else { return }
         current = nil
         play(video)
     }
 
     /// Done with the video: the mini player's close button. Where it got to is kept.
     func stop() {
+        guard !isRedirected(.close) else { return }
+        stopHere()
+    }
+
+    private func stopHere() {
         finishCurrent()
         loading?.cancel()
         cancelAutoplay()
@@ -474,7 +518,7 @@ final class VideoPlayback {
 
     /// A finger came down and stayed: faster until it lifts, from `rate`.
     func startBoost(_ rate: Float) {
-        guard player.timeControlStatus != .paused, !isLive else { return }
+        guard room == nil, player.timeControlStatus != .paused, !isLive else { return }
         setBoost(rate)
     }
 
@@ -504,6 +548,7 @@ final class VideoPlayback {
 
     /// Right after the one playing. With nothing on, it simply plays.
     func queueNext(_ video: Video) {
+        guard !isRedirected(.enqueue(video, next: true)) else { return }
         guard current != nil else { return play(video) }
         guard video.id != current?.id else { return }
         queue.removeAll { $0.id == video.id }
@@ -512,6 +557,7 @@ final class VideoPlayback {
 
     /// After everything already lined up.
     func queueLast(_ video: Video) {
+        guard !isRedirected(.enqueue(video, next: false)) else { return }
         guard current != nil else { return play(video) }
         guard video.id != current?.id, !queue.contains(where: { $0.id == video.id }) else { return }
         queue.append(video)
@@ -520,6 +566,7 @@ final class VideoPlayback {
     /// One of the queued videos now, ahead of its turn. The page showing the video before
     /// follows it, as it follows Up Next.
     func playFromQueue(_ video: Video) {
+        guard !isRedirected(.fromQueue(video)) else { return }
         guard let from = current?.id, from != video.id else { return play(video) }
         play(video)
         autoplayed = (from, video)
@@ -530,18 +577,25 @@ final class VideoPlayback {
     }
 
     func removeFromQueue(_ ids: Set<String>) {
+        guard !isRedirected(.remove(ids)) else { return }
         queue.removeAll { ids.contains($0.id) }
     }
 
     func removeFromQueue(atOffsets offsets: IndexSet) {
+        guard !isRedirected(.remove(Set(offsets.filter(queue.indices.contains).map { queue[$0].id }))) else { return }
         queue.remove(atOffsets: offsets)
     }
 
     func moveQueue(fromOffsets offsets: IndexSet, toOffset destination: Int) {
+        if room == .following, let from = offsets.first {
+            guard queue.indices.contains(from) else { return }
+            if isRedirected(.move(queue[from].id, to: destination > from ? destination - 1 : destination)) { return }
+        }
         queue.move(fromOffsets: offsets, toOffset: destination)
     }
 
     func clearQueue() {
+        guard !isRedirected(.clear) else { return }
         queue = []
     }
 
@@ -556,6 +610,14 @@ final class VideoPlayback {
         choosePictureInPictureSurface()
     }
 
+    /// The watch page on screen becomes `video`'s, as at the end of Up Next: a room moves on
+    /// without a page for every video. False when no watch page is on screen.
+    func turnPage(to video: Video) -> Bool {
+        guard let from = pageOnScreen else { return false }
+        if from != video.id { autoplayed = (from, video) }
+        return true
+    }
+
     /// The playing video's own page is showing: no mini player.
     var isOnItsPage: Bool { current != nil && pageOnScreen == current?.id }
 
@@ -567,6 +629,8 @@ final class VideoPlayback {
         tick()
         if let id = self.current?.id, !isLive, duration > 0 { onProgress?(id, duration, duration) }
         reportSpan(final: true)
+        // The room's host says what comes next.
+        guard room != .following else { return }
         // A queue plays on by itself; YouTube's pick only with Autoplay on.
         guard !queue.isEmpty || autoplays(), !isLive, let id = self.current?.id else { return }
         countdown = Task {
@@ -588,6 +652,7 @@ final class VideoPlayback {
 
     /// Up Next now, skipping what's left of the countdown.
     func playNext() {
+        guard !isRedirected(.next) else { return }
         guard let next = upNext, let from = current?.id else { return }
         countdown?.cancel()
         countdown = nil
@@ -605,6 +670,95 @@ final class VideoPlayback {
     /// A live stream has no end to scrub to.
     var isLive: Bool { current?.isLive == true }
 
+    // MARK: In a room
+
+    private func isRedirected(_ ask: Ask) -> Bool {
+        room == .following && redirect?(ask) == true
+    }
+
+    func setRoom(_ role: Player.RoomRole?) {
+        guard room != role else { return }
+        if role != nil, speedBeforeRoom == nil {
+            endBoost()
+            speedBeforeRoom = speed
+            setSpeed(1)
+        }
+        room = role
+        roomPlays = role == .following && player.timeControlStatus != .paused
+        cancelAutoplay()
+        if role == nil, let speed = speedBeforeRoom {
+            speedBeforeRoom = nil
+            setSpeed(speed)
+        }
+    }
+
+    /// Where the video is this moment, or nil until it has loaded.
+    var exactPosition: TimeInterval? {
+        guard let item = player.currentItem, item.status == .readyToPlay else { return nil }
+        let seconds = player.currentTime().seconds
+        return seconds.isFinite ? seconds : nil
+    }
+
+    /// It should be playing for the room, and something here stopped it: picture in picture's
+    /// button, headphones coming out, a call.
+    var wasStoppedHere: Bool { room == .following && roomPlays && !isLoading && !hasEnded && player.currentItem != nil && player.timeControlStatus == .paused }
+
+    /// Watch what the room watches. A page showing the video before follows it there.
+    func followLoad(_ video: Video, at position: TimeInterval, playing: Bool, queue next: [Video]) {
+        guard room == .following else { return }
+        let from = current?.id
+        roomPlays = playing
+        if from == video.id, player.currentItem != nil {
+            seekHere(to: position)
+            playing ? followPlay() : followPause()
+        } else {
+            begin(video, startingAt: position, rolling: Date())
+            if let from, from != video.id { autoplayed = (from, video) }
+        }
+        followQueue(next)
+    }
+
+    /// What the room has lined up.
+    func followQueue(_ videos: [Video]) {
+        guard room == .following, queue != videos else { return }
+        queue = videos
+    }
+
+    func followPlay() {
+        guard room == .following else { return }
+        roomPlays = true
+        guard player.currentItem != nil, player.timeControlStatus == .paused else { return }
+        pauseMusic?()
+        Self.activateVideoSession()
+        player.play()
+        tick()
+    }
+
+    func followPause() {
+        guard room == .following else { return }
+        roomPlays = false
+        guard player.timeControlStatus != .paused else { return }
+        player.pause()
+        tick()
+    }
+
+    func followSeek(to seconds: TimeInterval) {
+        guard room == .following else { return }
+        seekHere(to: seconds)
+    }
+
+    /// A little faster or slower to close a small gap; the pitch is kept.
+    func followRate(_ rate: Double) {
+        guard room == .following, player.timeControlStatus == .playing, abs(Double(player.rate) - rate) > 0.001 else { return }
+        player.rate = Float(rate)
+    }
+
+    func followStop() {
+        guard room == .following else { return }
+        roomPlays = false
+        stopHere()
+    }
+
     // MARK: Settings
 
     /// This video's quality, from the player's menu.
@@ -613,7 +767,9 @@ final class VideoPlayback {
         player.currentItem?.preferredMaximumResolution = Self.limit(for: lines)
     }
 
+    /// Not in a room: everyone watches at the same speed there.
     func setSpeed(_ rate: Float) {
+        guard room == nil else { return }
         speed = rate
         player.defaultRate = rate
         if player.rate != 0 { player.rate = rate }

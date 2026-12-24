@@ -47,6 +47,10 @@ final class AppModel {
     /// Koda Cloud's live connection: the profile's other devices that are on, what they play,
     /// controlling them and Play Here (Cloud/CloudLive.swift).
     let live: CloudLive
+    /// Friends of the active profile's Koda Cloud account, and the room this device is in.
+    let friends: CloudFriends
+    /// What Friends has open over the app, and its banners and notifications (Friends/).
+    let friendsUI = FriendsUI()
 
     var isNowPlayingPresented = false
     /// A song list is selecting (iPhone): the mini player steps away with the tab bar, as
@@ -199,6 +203,10 @@ final class AppModel {
         }
         keeper = OfflineKeeper(downloads: downloads, music: music, library: library)
         cloud.keeper = keeper
+        friends = CloudFriends(cloud: cloud, library: library, player: player, videos: videos) { !settings.savesListeningHistory }
+        friends.live = live
+        live.friends = friends
+        cloud.friends = friends
         player.onSongStarted = { [videos] _ in
             // A song and a video never play over each other.
             videos.pause()
@@ -230,7 +238,7 @@ final class AppModel {
         videos.defaultQuality = { settings.videoQuality }
         videos.skipsSponsors = { settings.skipsSponsors }
         videos.pauseMusic = { [player] in
-            if player.wantsToPlay { player.togglePlayPause(from: "a video starting") }
+            if player.wantsToPlay { player.pauseHere(from: "a video starting") }
         }
         player.onListened = { [library] song, seconds in
             if settings.savesListeningHistory { library.addListening(seconds, to: song) }
@@ -286,6 +294,7 @@ final class AppModel {
         keeper.open(folder: roster.folder(for: roster.activeID))
         cloud.open(profile: roster.activeID, folder: roster.folder(for: roster.activeID))
         live.start()
+        friendsUI.start(self)
         Task { [weak self, motionArtwork] in
             let known = await motionArtwork.knownAlbumCovers()
             self?.albumMotion.merge(known) { found, _ in found }
@@ -483,14 +492,7 @@ final class AppModel {
             }
             return
         }
-        let artwork = item.artworkURL.flatMap(URL.init(string:)).map { Artwork(url: $0) }
-        let route: Route? = switch item.kind {
-        case "album": .album(AlbumSummary(id: item.youtubeID, title: item.title, artistLine: item.artist, artwork: artwork))
-        case "playlist": .playlist(PlaylistSummary(id: item.youtubeID, title: item.title, subtitle: item.artist.isEmpty ? nil : item.artist, artwork: artwork))
-        case "artist": .artist(ArtistSummary(id: item.youtubeID, name: item.title, artwork: artwork))
-        default: nil
-        }
-        guard let route else { return }
+        guard let route = Route(item) else { return }
         guard action == "play_item" else { return open(route) }
         Task {
             let songs: [Song]? = switch item.kind {
@@ -525,6 +527,11 @@ final class AppModel {
     /// Open a YouTube, YouTube Music, Spotify or koda:// link: a song plays with its radio, anything else opens its page.
     @discardableResult
     func open(_ url: URL) -> Bool {
+        // An invite to be friends, from a message or a scanned code.
+        if FriendsText.isInvite(url) {
+            friends.openedInvite = .init(link: url.absoluteString)
+            return true
+        }
         // The share extension hands a link over inside one of Koda's own.
         let url = YouTubeLink.unwrapped(url)
         // A Spotify link is found on YouTube Music first, by its link where it can be.
@@ -598,6 +605,7 @@ final class AppModel {
         player.checkpointListening()
         library.flush()
         cloud.save()
+        friends.save()
         downloads.store.flush()
         if Platform.isMac { UserDefaults.standard.set(player.volume, forKey: "volume") }
     }

@@ -666,7 +666,7 @@ struct RecoveryWordsView: View {
 }
 
 /// Joining an account: scanning or typing the code another device shows, then the pairing.
-private struct JoinSheet: View {
+struct JoinSheet: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
     @State private var code = ""
@@ -774,14 +774,16 @@ private struct JoinSheet: View {
 /// The camera over the whole screen, a hint in glass at its foot. Koda's own viewfinder hunts
 /// around the middle; when the code is read it closes on the code's real corners and turns
 /// lime, and the pairing starts a moment later, so the catch is seen.
-private struct ScanCodeView: View {
+struct ScanCodeView: View {
+    var hint = "Point at the code on your other device"
+    var accepts: (String) -> Bool = { $0.hasPrefix("koda-cloud://pair?") }
     let found: (String) -> Void
     let cancel: () -> Void
     @State private var caught: [CGPoint]?
 
     var body: some View {
         ZStack {
-            PairingScanner { link, corners in
+            PairingScanner(accepts: accepts) { link, corners in
                 guard caught == nil else { return }
                 withAnimation(.spring(duration: 0.45, bounce: 0.28)) { caught = corners }
                 Task {
@@ -805,7 +807,7 @@ private struct ScanCodeView: View {
             .accessibilityLabel("Cancel")
         }
         .overlay(alignment: .bottom) {
-            Label(caught == nil ? "Point at the code on your other device" : "Got It",
+            Label(caught == nil ? hint : "Got It",
                   systemImage: caught == nil ? "qrcode" : "checkmark")
                 .font(.subheadline.weight(.medium))
                 .contentTransition(.symbolEffect(.replace))

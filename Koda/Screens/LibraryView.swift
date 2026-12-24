@@ -29,8 +29,8 @@ struct LibraryView: View {
     @Environment(AppModel.self) private var app
     @Environment(Library.self) private var library
     @Environment(Downloads.self) private var downloads
+    @Environment(CloudFriends.self) private var friends
     @AppStorage("koda.library.sort") private var sort: LibrarySort = .recent
-    @State private var showsProfile = false
 
     private var isEmpty: Bool {
         library.liked.isEmpty && library.albums.isEmpty && library.playlists.isEmpty && library.artists.isEmpty
@@ -113,11 +113,10 @@ struct LibraryView: View {
             }
             ToolbarSpacer(.fixed, placement: .topBarTrailing)
             ToolbarItem(placement: .topBarTrailing) {
-                ProfileToolbarButton { showsProfile = true }
+                ProfileToolbarButton { app.isProfilePresented = true }
             }
         }
         #endif
-        .sheet(isPresented: $showsProfile) { ProfileView().appEnvironment(app) }
     }
 
     // MARK: Your playlists
@@ -142,7 +141,15 @@ struct LibraryView: View {
                             .contentShape(.rect)
                         }
                         .buttonStyle(.plain)
-                        .contextMenu { PinMenuItem(pin: .userPlaylist(playlist.id)) }
+                        .contextMenu {
+                            PinMenuItem(pin: .userPlaylist(playlist.id))
+                            MakeSharedButton(playlist: playlist)
+                        }
+                    }
+                    // Kept with friends, told apart by their faces.
+                    ForEach(friends.state.playlists) { playlist in
+                        NavigationLink(value: Route.sharedPlaylist(playlist.id)) { SharedPlaylistTile(playlist: playlist, width: 140) }
+                            .buttonStyle(.plain)
                     }
                     // The account's own playlists on YouTube Music are theirs as much as these.
                     ForEach(sorted(library.accountPlaylists)) { playlist in

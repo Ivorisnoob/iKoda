@@ -69,15 +69,19 @@ enum RecapNotifications {
     }
 }
 
-/// Hears taps on Recap's notice. Its calls come from the system on a thread of its own, so they
+/// Hears taps on Koda's notifications: Recap's, and those of friends. Its calls come from the system on a thread of its own, so they
 /// take only plain values across to the main actor.
 final class RecapNotificationDelegate: NSObject, UNUserNotificationCenterDelegate {
     static let shared = RecapNotificationDelegate()
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
-        let start = response.notification.request.content.userInfo[RecapNotifications.monthKey] as? Double
-        guard let start else { return }
-        await MainActor.run { RecapNotifications.opened(monthStarting: start) }
+        let info = response.notification.request.content.userInfo
+        if let place = info[FriendsNotifications.placeKey] as? String {
+            let profile = info[FriendsNotifications.profileKey] as? String ?? ""
+            await MainActor.run { FriendsNotifications.opened(place, profile: profile) }
+        } else if let start = info[RecapNotifications.monthKey] as? Double {
+            await MainActor.run { RecapNotifications.opened(monthStarting: start) }
+        }
     }
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,

@@ -78,6 +78,8 @@ struct Scrubber: View {
                 }
                 .animation(.smooth(duration: 0.4), value: mixing)
             }
+            // Somebody else's to move, in a room they control.
+            .allowsHitTesting(player.offersTransport)
             .accessibilityElement()
             .accessibilityLabel("Position")
             .accessibilityValue("\(format(fraction * duration)) of \(format(duration))")

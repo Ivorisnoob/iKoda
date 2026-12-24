@@ -95,6 +95,7 @@ struct ArtistView: View {
                             ShareLink(item: URL(string: "https://music.youtube.com/channel/\(summary.id)")!) {
                                 Label("Share", systemImage: "square.and.arrow.up")
                             }
+                            SendToFriendButton(item: CloudSendItem(artist: state.value?.artist ?? summary))
                             SendToDeviceMenu(item: CloudSendItem(artist: state.value?.artist ?? summary))
                         }
                     }
@@ -218,6 +219,7 @@ struct ArtistView: View {
                     ShareLink(item: URL(string: "https://music.youtube.com/channel/\(summary.id)")!) {
                         Label("Share", systemImage: "square.and.arrow.up")
                     }
+                    SendToFriendButton(item: CloudSendItem(artist: state.value?.artist ?? summary))
                     SendToDeviceMenu(item: CloudSendItem(artist: state.value?.artist ?? summary))
                 }
             }
@@ -721,7 +723,7 @@ private struct AudienceLine: View {
 /// The colours behind the top of an artist's page: the portrait's own 3×3 colours as a mesh,
 /// reaching up under the bars and past a pull, and fading into the page under the buttons
 /// so the page has no edge anywhere.
-private struct ArtistAmbience: View {
+struct ArtistAmbience: View {
     let palette: Palette
     @Environment(\.colorScheme) private var colorScheme
 
@@ -769,7 +771,7 @@ private struct ArtistAmbience: View {
 
 /// An artist's photo as a field of their colours: enlarged and blurred far past its edges so
 /// it fills any width without bars, softened, and faded into the page at the bottom.
-private struct MacArtistAmbience: View {
+struct MacArtistAmbience: View {
     let artwork: Artwork?
     let tint: Color
     @Environment(\.colorScheme) private var colorScheme

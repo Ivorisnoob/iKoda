@@ -17,6 +17,8 @@ enum MacSection: Hashable {
     case videoPlaylist(String), channel(String), explore(ExploreTopic), channels
     /// Videos downloaded to watch without a connection.
     case videoDownloads
+    /// Friends, what they sent here, and a playlist kept with them.
+    case friends, received, sharedPlaylist(String)
 
     /// Video mode's places: the toolbar's search finds videos while one is open.
     var isVideo: Bool {
@@ -34,6 +36,8 @@ struct MacRootView: View {
     @Environment(Player.self) private var player
     @Environment(Library.self) private var library
     @Environment(Downloads.self) private var downloads
+    @Environment(CloudFriends.self) private var friends
+    @Environment(CloudRoom.self) private var room
     @State private var section: MacSection? = .home
     /// Each section's own trail of pages, so going back to a section returns to where you were.
     @State private var paths: [MacSection: [Route]] = [:]
@@ -54,6 +58,7 @@ struct MacRootView: View {
     @AppStorage("koda.mac.sidebar.pinned") private var pinnedExpanded = true
     @AppStorage("koda.mac.sidebar.library") private var libraryExpanded = true
     @AppStorage("koda.mac.sidebar.playlists") private var playlistsExpanded = true
+    @AppStorage("koda.mac.sidebar.friends") private var friendsExpanded = true
     @AppStorage("koda.mac.sidebar.videos") private var videosExpanded = true
     @AppStorage("koda.mac.sidebar.channels") private var channelsExpanded = true
     @AppStorage("koda.mac.sidebar.explore") private var exploreExpanded = false
@@ -63,7 +68,7 @@ struct MacRootView: View {
     #endif
 
     var body: some View {
-        dialogs(nowPlayingLayer(routing(searching(splitView))))
+        friendsLayers(dialogs(nowPlayingLayer(routing(searching(splitView)))))
             // In season, snow over the music side, settling on Home's covers and the player bar.
             // Never over a video, and not behind Now Playing's lyrics.
             .overlay { SnowfallOverlay(isWanted: showsSnow) }
@@ -93,10 +98,11 @@ struct MacRootView: View {
             page
         }
         // Lyrics or Up Next beside the page, from the player bar, as Music has them; Now
-        // Playing has its own, so the panel steps aside while it's open. On the split view, a
+        // Playing has its own, so the panel steps aside while it's open. The room a friend is in
+        // stays: it is nowhere else. On the split view, a
         // trailing column of the window: inside the detail column, hiding the sidebar with the
         // panel open rebuilt the toolbar without the sidebar button.
-        .inspector(isPresented: Binding(get: { model.sidePanel != nil && !showsNowPlaying },
+        .inspector(isPresented: Binding(get: { model.sidePanel != nil && (!showsNowPlaying || model.sidePanel == .room) },
                                         set: { if !$0 { model.sidePanel = nil } })) {
             MacSidePanelView()
                 .inspectorColumnWidth(min: 250, ideal: 300, max: 420)
@@ -123,11 +129,11 @@ struct MacRootView: View {
                 // whole page did) put the push of a video's page, which also hides the video bar,
                 // inside the bar's animation, and the Mac's navigation stack then left the page
                 // underneath on screen, drawn through the new one.
-                .animation(.smooth(duration: 0.35), value: player.current == nil)
+                .animation(.smooth(duration: 0.35), value: player.current == nil && !isInRoom)
                 .animation(.smooth(duration: 0.35), value: showsVideoBar)
                 .animation(.smooth(duration: 0.25), value: showsNowPlaying)
         }
-        .onChange(of: player.current == nil) { _, isEmpty in if isEmpty { model.sidePanel = nil } }
+        .onChange(of: player.current == nil) { _, isEmpty in if isEmpty, model.sidePanel != .room { model.sidePanel = nil } }
     }
 
     /// The bar is whatever is playing: a video away from its page, or the song. With both
@@ -140,7 +146,7 @@ struct MacRootView: View {
                     if let video = model.videos.current { model.open(.video(video)) }
                 }
                 .transition(.move(edge: .bottom).combined(with: .opacity))
-            } else if player.current != nil {
+            } else if player.current != nil || isInRoom {
                 // Under Now Playing the bar only repeats it, so it steps out of sight; it stays in
                 // place, as the cover the player zooms back into.
                 MacPlayerBar(openNowPlaying: openNowPlaying, zoom: playerZoom)
@@ -151,6 +157,9 @@ struct MacRootView: View {
             }
         }
     }
+
+    /// The bar stays for a room that waits for its host to play something: it is the way to it.
+    private var isInRoom: Bool { room.room != nil || room.joining != nil }
 
     private var showsSnow: Bool {
         let videos = model.videos
@@ -223,7 +232,22 @@ struct MacRootView: View {
         .onChange(of: model.requestedMacSection) { _, requested in
             guard let requested else { return }
             model.requestedMacSection = nil
+            switch requested {
+            case .friends, .received:
+                friendsExpanded = true
+                // From a banner over Now Playing, or a page deeper in: lands on the place itself.
+                closeNowPlaying()
+                paths[requested] = []
+            default: break
+            }
             section = requested
+        }
+        // Friends left with their account, or a playlist that isn't shared here any more.
+        .onChange(of: friends.access == .unavailable) { _, isGone in
+            if isGone, section == .friends || section == .received { section = .home }
+        }
+        .onChange(of: friends.state.playlists.map(\.id)) { _, ids in
+            if case .sharedPlaylist(let id) = section, !ids.contains(id) { section = friends.access == .unavailable ? .home : .friends }
         }
         // Pages opened in another profile (its playlists, its liked songs) aren't this one's.
         .onChange(of: model.roster.activeID) {
@@ -232,6 +256,7 @@ struct MacRootView: View {
             if case .userPlaylist = section { section = .home }
             if case .accountPlaylist = section { section = .home }
             if case .pinned = section { section = .home }
+            if case .sharedPlaylist = section { section = .home }
         }
         // An account playlist deleted (here or on another device) leaves its row behind.
         .onChange(of: library.accountPlaylists.map(\.id)) { _, ids in
@@ -243,10 +268,11 @@ struct MacRootView: View {
         .sheet(item: Binding(get: { model.onboarding }, set: { model.onboarding = $0 })) { start in
             OnboardingView(start: start, music: model.music, library: model.library).appEnvironment(model)
         }
-        .onChange(of: model.pendingRoute) { _, route in
+        // Also one asked for before the window was there, from a notification that opened Koda.
+        .onChange(of: model.pendingRoute, initial: true) { _, route in
             guard let route else { return }
             model.pendingRoute = nil
-            path.wrappedValue.append(route)
+            if path.wrappedValue.last != route { path.wrappedValue.append(route) }
         }
         .onOpenURL { url in
             if !model.open(url) { model.linkError = "Koda can open links to YouTube and YouTube Music (songs, videos, albums, playlists, artists and channels) and Spotify (songs, albums and playlists)." }
@@ -280,6 +306,20 @@ struct MacRootView: View {
             draftName = ""
             namingPlaylist = true
         }
+    }
+
+    /// Friends' banners, sheets and alerts, once here for the whole window: Now Playing is a page of it.
+    private func friendsLayers<V: View>(_ content: V) -> some View {
+        content
+            .friendsLayer(whenOnTop: !model.videos.isFullScreen, isFree: isUncovered)
+            .modifier(FriendsRoot())
+    }
+
+    /// No sheet or alert of the window is up, which a second one would wait behind unseen.
+    private var isUncovered: Bool {
+        model.onboarding == nil && !model.isAddingProfile && model.linkError == nil && model.sentOffer == nil && model.playlistTarget == nil
+            && model.shareTarget == nil && model.videoDownloadTarget == nil && model.spotifyTarget == nil
+            && !namingPlaylist && renaming == nil && deleting == nil
     }
 
     private func dialogs<V: View>(_ content: V) -> some View {
@@ -469,6 +509,7 @@ struct MacRootView: View {
             sidebarRow("Home", "house", .home)
             sidebarRow("Radio", "dot.radiowaves.left.and.right", .radio)
         }
+        friendsSidebar
         Section("Library", isExpanded: $libraryExpanded) {
             sidebarRow("Recently Played", "clock", .recent)
             sidebarRow("History", "clock.arrow.circlepath", .history)
@@ -491,8 +532,19 @@ struct MacRootView: View {
                             draftName = playlist.name
                             renaming = playlist
                         }
+                        MakeSharedButton(playlist: playlist)
                         Divider()
                         Button("Delete Playlist…", systemImage: "trash", role: .destructive) { deleting = playlist }
+                    }
+            }
+            ForEach(friends.state.playlists) { playlist in
+                sidebarRow(playlist.name, "person.2", .sharedPlaylist(playlist.id))
+                    .contextMenu {
+                        let shared = model.friendsUI.playlist(playlist.id, friends)
+                        Button("Play", systemImage: "play") { player.play(shared.songs) }.disabled(shared.songs.isEmpty)
+                        if playlist.isMine {
+                            Button("Invite Friends…", systemImage: "person.badge.plus") { model.friendsUI.present(.inviteToPlaylist(playlist.id)) }
+                        }
                     }
             }
             ForEach(library.accountPlaylists) { playlist in
@@ -502,6 +554,23 @@ struct MacRootView: View {
             sidebarAction("New Playlist", "plus", dimmed: true) {
                 draftName = ""
                 namingPlaylist = true
+            }
+        }
+    }
+
+    /// Friends, in the music's half: what waits for an answer or wasn't seen yet is counted at the
+    /// row's end, and the room this Mac is in has a row while it is in one. Someone without an
+    /// account finds the invitation to make one on the page; a server without friends has no group.
+    @ViewBuilder
+    private var friendsSidebar: some View {
+        if friends.access != .unavailable {
+            let state = friends.state
+            Section("Friends", isExpanded: $friendsExpanded) {
+                sidebarRow("Friends", "person.2", .friends, count: state.waiting)
+                if friends.access != .noAccount { sidebarRow("Sent to You", "tray.full", .received, count: state.unseen) }
+                if let here = room.room ?? room.joining {
+                    sidebarAction(here.title.isEmpty ? "Your Room" : here.title, "person.2.wave.2") { model.friendsUI.openRoom() }
+                }
             }
         }
     }
@@ -650,6 +719,9 @@ struct MacRootView: View {
         case .stats: StatsView()
         case .history: HistoryView()
         case .lastFM: MacLastFMView()
+        case .friends: FriendsView().id(model.roster.activeID)
+        case .received: ReceivedView().id(model.roster.activeID)
+        case .sharedPlaylist(let id): SharedPlaylistView(id: id).id(id)
         case .userPlaylist(let id): UserPlaylistView(id: id).id(id)
         case .accountPlaylist(let playlist): PlaylistView(summary: playlist).id(playlist.id)
         case .pinned(.album(let album)): AlbumView(summary: album).id(album.id)

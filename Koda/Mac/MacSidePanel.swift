@@ -1,9 +1,10 @@
 import KodaCore
 import SwiftUI
 
-/// What the Mac shows beside the page: the playing song's lyrics or what plays next.
+/// What the Mac shows beside the page: the playing song's lyrics, what plays next, or the room
+/// this Mac is in with friends.
 enum MacSidePanel: Hashable {
-    case lyrics, queue
+    case lyrics, queue, room
 }
 
 /// Lyrics or Up Next beside the page, as Music shows them on the Mac: one at a time, switched
@@ -13,8 +14,13 @@ enum MacSidePanel: Hashable {
 struct MacSidePanelView: View {
     @Environment(AppModel.self) private var app
     @Environment(Player.self) private var player
+    @Environment(CloudRoom.self) private var room
 
     var body: some View {
+        if app.sidePanel == .room { RoomView(place: .column) } else { songPanels }
+    }
+
+    private var songPanels: some View {
         // Under the window's toolbar, in the panel's own space: drawn up in the titlebar band,
         // the switch couldn't be clicked (the band belongs to the window, for dragging it) and
         // the sidebar button went missing after the sidebar was hidden with the panel open.

@@ -133,6 +133,7 @@ struct UserPlaylistView: View {
                     }
                     KeepOfflineToggle(key: OfflineKeeper.key(own: playlist.id))
                     PinMenuItem(pin: .userPlaylist(playlist.id))
+                    MakeSharedButton(playlist: playlist)
                     Button("Delete Playlist", systemImage: "trash", role: .destructive) { confirmDelete = true }
                 }
             }
@@ -182,6 +183,7 @@ struct UserPlaylistView: View {
                     }
                     KeepOfflineToggle(key: OfflineKeeper.key(own: playlist.id))
                     PinMenuItem(pin: .userPlaylist(playlist.id))
+                    MakeSharedButton(playlist: playlist)
                     Button("Edit Details…", systemImage: "pencil") { editingDetails = true }
                     Button("Delete Playlist…", systemImage: "trash", role: .destructive) { confirmDelete = true }
                 }
@@ -409,6 +411,7 @@ struct AddToPlaylistSheet: View {
 
     @Environment(AppModel.self) private var app
     @Environment(Library.self) private var library
+    @Environment(CloudFriends.self) private var friends
     @Environment(\.dismiss) private var dismiss
     @State private var naming = false
     @State private var draftName = ""
@@ -447,6 +450,11 @@ struct AddToPlaylistSheet: View {
                         ForEach(library.userPlaylists) { playlist in
                             kodaRow(playlist)
                         }
+                    }
+                }
+                if !friends.state.playlists.isEmpty {
+                    Section("Shared with Friends") {
+                        ForEach(friends.state.playlists) { SharedPlaylistCheckRow(playlist: $0, songs: target.songs) }
                     }
                 }
                 if signedIn { accountSection }
@@ -656,6 +664,7 @@ struct AddToPlaylistMenu: View {
     let songs: [Song]
     @Environment(AppModel.self) private var app
     @Environment(Library.self) private var library
+    @Environment(CloudFriends.self) private var friends
 
     var body: some View {
         if Platform.isMac {
@@ -670,6 +679,18 @@ struct AddToPlaylistMenu: View {
                             set: { isIn in
                                 if isIn { library.add(songs, toPlaylist: playlist.id) } else { library.remove(songs, fromPlaylist: playlist.id) }
                             }))
+                    }
+                }
+                if !friends.state.playlists.isEmpty {
+                    Section("Shared with Friends") {
+                        ForEach(friends.state.playlists) { playlist in
+                            Button(playlist.name, systemImage: "person.2") {
+                                let shared = app.friendsUI.playlist(playlist.id, friends)
+                                let isIn = Set(songs.map(\.id)).isSubset(of: shared.songIDs)
+                                if !isIn { shared.add(songs) }
+                                app.friendsUI.say(isIn ? "Already in “\(playlist.name)”" : "Added to “\(playlist.name)”")
+                            }
+                        }
                     }
                 }
                 Divider()

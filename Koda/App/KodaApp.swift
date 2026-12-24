@@ -155,5 +155,7 @@ extension View {
             .environment(model.library)
             .environment(model.downloads)
             .environment(model.lastFM)
+            .environment(model.friends)
+            .environment(model.friends.room)
     }
 }

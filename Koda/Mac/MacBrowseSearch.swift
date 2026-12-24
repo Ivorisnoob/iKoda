@@ -281,6 +281,7 @@ struct MacLibraryGrid: View {
     enum Kind { case albums, playlists, artists }
     let kind: Kind
     @Environment(Library.self) private var library
+    @Environment(CloudFriends.self) private var friends
     @Environment(Player.self) private var player
     @AppStorage("koda.library.sort") private var sort: LibrarySort = .recent
 
@@ -308,7 +309,7 @@ struct MacLibraryGrid: View {
                     MacGrid(items: sortedAlbums) { album, side in MacItemCard(item: .album(album), width: side) }
                 }
             case .playlists:
-                if library.playlists.isEmpty && library.userPlaylists.isEmpty {
+                if library.playlists.isEmpty && library.userPlaylists.isEmpty && friends.state.playlists.isEmpty {
                     empty("No Playlists", "music.note.list", "Make one with New Playlist in the sidebar, or add playlists with the + button on their pages.")
                 } else {
                     if !library.userPlaylists.isEmpty || !library.accountPlaylists.isEmpty {
@@ -332,6 +333,14 @@ struct MacLibraryGrid: View {
                             MacGrid(items: sorted(library.accountPlaylists)) { playlist, side in
                                 MacItemCard(item: .playlist(playlist), width: side)
                             }
+                        }
+                    }
+                    if !friends.state.playlists.isEmpty {
+                        MacSectionTitle(title: "Shared with Friends")
+                            .padding(.horizontal, MacMetrics.gutter)
+                        MacGrid(items: friends.state.playlists) { playlist, side in
+                            NavigationLink(value: Route.sharedPlaylist(playlist.id)) { SharedPlaylistTile(playlist: playlist, width: side) }
+                                .buttonStyle(.plain)
                         }
                     }
                     if !library.savedPlaylists.isEmpty {

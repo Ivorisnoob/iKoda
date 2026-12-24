@@ -10,6 +10,8 @@ struct NowPlayingView: View {
     @Environment(AppModel.self) private var app
     @Environment(Player.self) private var player
     @Environment(Library.self) private var library
+    @Environment(CloudFriends.self) private var friends
+    @Environment(CloudRoom.self) private var room
     @Environment(\.dismiss) private var dismiss
     @Environment(\.closeNowPlaying) private var closeNowPlaying
     @State private var panel: Panel = .artwork
@@ -45,6 +47,8 @@ struct NowPlayingView: View {
                     .animation(.smooth(duration: 0.6), value: showsMotionArt)
             }
             if isWide { wideLayout } else { tallLayout }
+            // What the room sends rises over the cover, whichever panel is open.
+            if room.room != nil { FloatingReactions() }
         }
         // Escape closes the player, in either layout, as it closes a full view anywhere on the Mac.
         .background {
@@ -65,6 +69,8 @@ struct NowPlayingView: View {
         .playlistPicker(whenOnTop: true)
         .songSharer(whenOnTop: true)
         .spotifyImporter(whenOnTop: true)
+        // The Mac's is a page of the window, which has its own.
+        .friendsLayer(whenOnTop: !Platform.isMac, isFree: app.playlistTarget == nil && app.shareTarget == nil && app.spotifyTarget == nil)
     }
 
     /// The phone's player: one column, the cover giving way to lyrics or the queue.
@@ -157,6 +163,8 @@ struct NowPlayingView: View {
 
     /// Presented, it dismisses; on the Mac, where it is a layer of the window, the window closes it.
     private func close() {
+        // The room's sheet goes with the player it was over; the bar above the tabs has the room.
+        if !Platform.isMac, app.friendsUI.sheet == .room { app.friendsUI.sheet = nil }
         if let closeNowPlaying { closeNowPlaying() } else { dismiss() }
     }
 
@@ -179,7 +187,13 @@ struct NowPlayingView: View {
                 .accessibilityLabel("Close")
             }
             Spacer()
-            if app.sleepTimer.isActive {
+            if room.room != nil || room.joining != nil {
+                HStack(spacing: 8) {
+                    RoomPill(style: app.sleepTimer.isActive ? .small : .capsule)
+                    if app.sleepTimer.isActive { SleepTimerPill() }
+                }
+                .transition(.scale(scale: 0.8).combined(with: .opacity))
+            } else if app.sleepTimer.isActive {
                 SleepTimerPill()
                     .transition(.scale(scale: 0.8).combined(with: .opacity))
             } else {
@@ -192,6 +206,9 @@ struct NowPlayingView: View {
             if let song = player.current {
                 Menu {
                     SongMenuItems(song: song)
+                    if friends.access == .open, room.room == nil {
+                        Section { Button("Listen Together…", systemImage: "person.2.wave.2") { app.friendsUI.startRoom() } }
+                    }
                     Section {
                         SleepTimerMenu()
                         if panel == .lyrics { LyricsTimingMenu(songId: song.id) }
@@ -210,6 +227,7 @@ struct NowPlayingView: View {
         }
         .padding(.top, 8)
         .animation(.spring(response: 0.4, dampingFraction: 0.8), value: app.sleepTimer.isActive)
+        .animation(.spring(response: 0.4, dampingFraction: 0.8), value: room.room != nil || room.joining != nil)
     }
 
     /// Where the big cover goes. The cover itself is `floatingArtwork`, drawn once over
@@ -399,6 +417,8 @@ struct TransportControls: View {
     var body: some View {
         let settings = app.settings
         let interval = settings.skipInterval
+        // In a room somebody else controls, only play and pause are this listener's.
+        let offersTransport = player.offersTransport
         HStack(spacing: 0) {
             if settings.showsSkipButtons {
                 skipButton(interval.backSymbol, label: "Back \(interval.rawValue) Seconds", size: 24, taps: rewinds) {
@@ -406,13 +426,14 @@ struct TransportControls: View {
                     player.skip(by: -interval.seconds)
                 }
                 .frame(maxWidth: .infinity)
-                .disabled(player.phase != .ready)
+                .disabled(player.phase != .ready || !offersTransport)
             }
             skipButton("backward.fill", label: "Previous", taps: backs) {
                 backs += 1
                 player.previous()
             }
             .frame(maxWidth: .infinity)
+            .disabled(!offersTransport)
             PlayPauseButton(size: 44)
                 .frame(maxWidth: .infinity)
             skipButton("forward.fill", label: "Next", taps: forwards) {
@@ -420,13 +441,14 @@ struct TransportControls: View {
                 player.next()
             }
             .frame(maxWidth: .infinity)
+            .disabled(!offersTransport)
             if settings.showsSkipButtons {
                 skipButton(interval.forwardSymbol, label: "Ahead \(interval.rawValue) Seconds", size: 24, taps: advances) {
                     advances += 1
                     player.skip(by: interval.seconds)
                 }
                 .frame(maxWidth: .infinity)
-                .disabled(player.phase != .ready)
+                .disabled(player.phase != .ready || !offersTransport)
             }
         }
         .sensoryFeedback(.impact(weight: .light), trigger: backs + forwards + rewinds + advances)
@@ -450,9 +472,11 @@ struct TransportControls: View {
 /// A soft circle behind the symbol while it is held, as Music's transport buttons show.
 private struct TransportButtonStyle: ButtonStyle {
     var diameter: CGFloat = 64
+    @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
+            .opacity(isEnabled ? 1 : 0.35)
             .background {
                 Circle()
                     .fill(.white.opacity(configuration.isPressed ? 0.14 : 0))

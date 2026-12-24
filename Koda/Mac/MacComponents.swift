@@ -1,5 +1,6 @@
 import KodaCore
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// The Mac's measurements, in one place so every page lines up with the next.
 enum MacMetrics {
@@ -515,8 +516,18 @@ struct MacTrackList: View {
     var rowMenu: ((Int) -> AnyView)?
     /// A short mark after a row's title, such as History's "3×".
     var badge: ((Int) -> String?)?
+    /// Whose each is, in a playlist kept or made with friends: a picture before the time.
+    var people: ((Int) -> RowPeople?)?
+    /// Rows can be dragged to another place, as `onMove` tells it.
+    var move: ((IndexSet, Int) -> Void)?
+    /// A row is held over the list, or was let go.
+    var onDrag: ((Bool) -> Void)?
 
     @State private var width: CGFloat = 900
+    /// This list's own rows, told from another's dragged over it.
+    @State private var list = UUID()
+    /// Where a held row would land.
+    @State private var gap: Int?
 
     var body: some View {
         // Columns give way as the window narrows: the album first, then the artist.
@@ -527,14 +538,72 @@ struct MacTrackList: View {
             LazyVStack(spacing: 0) {
                 ForEach(Array(songs.enumerated()), id: \.offset) { index, song in
                     MacTrackRow(song: song, index: index, numbered: numbered, showsArtist: artist, showsAlbum: album,
-                                play: { play(index) }, extraMenu: rowMenu?(index), badge: badge?(index))
+                                play: { play(index) }, extraMenu: rowMenu?(index), badge: badge?(index), people: people?(index))
                         .onAppear { onRowAppear?(index) }
+                        .modifier(MacTrackDrag(list: list, index: index, gap: $gap, move: move))
+                }
+                if move != nil {
+                    // Below the last row: the end of the list.
+                    Color.clear.frame(height: 36).contentShape(.rect)
+                        .modifier(MacTrackDrop(list: list, index: songs.count, gap: $gap, move: move))
                 }
             }
         }
+        .onChange(of: gap == nil) { _, isOver in onDrag?(!isOver) }
         .padding(.horizontal, MacMetrics.gutter - 12)
         .frame(minWidth: 0, maxWidth: .infinity)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+    }
+}
+
+/// A row on its way to another place in its own list.
+private nonisolated struct MacDraggedTrack: Codable, Transferable {
+    let list: UUID
+    let index: Int
+
+    static var transferRepresentation: some TransferRepresentation {
+        // Only for the list it came from: nothing another app could take.
+        CodableRepresentation(contentType: .json).visibility(.ownProcess)
+    }
+}
+
+private struct MacTrackDrag: ViewModifier {
+    let list: UUID
+    let index: Int
+    @Binding var gap: Int?
+    let move: ((IndexSet, Int) -> Void)?
+
+    func body(content: Content) -> some View {
+        if move == nil {
+            content
+        } else {
+            content
+                .draggable(MacDraggedTrack(list: list, index: index))
+                .modifier(MacTrackDrop(list: list, index: index, gap: $gap, move: move))
+        }
+    }
+}
+
+/// Takes a row held over this place, with a line where it would go.
+private struct MacTrackDrop: ViewModifier {
+    let list: UUID
+    let index: Int
+    @Binding var gap: Int?
+    let move: ((IndexSet, Int) -> Void)?
+
+    func body(content: Content) -> some View {
+        content
+            .overlay(alignment: .top) {
+                if gap == index { Capsule().fill(.tint).frame(height: 2).padding(.horizontal, 8).offset(y: -1).allowsHitTesting(false) }
+            }
+            .dropDestination(for: MacDraggedTrack.self) { tracks, _ in
+                gap = nil
+                guard let track = tracks.first, track.list == list, index != track.index, index != track.index + 1 else { return false }
+                move?(IndexSet(integer: track.index), index)
+                return true
+            } isTargeted: { isOver in
+                if isOver { gap = index } else if gap == index { gap = nil }
+            }
     }
 }
 
@@ -573,6 +642,7 @@ private struct MacTrackRow: View {
     let play: () -> Void
     var extraMenu: AnyView?
     var badge: String?
+    var people: RowPeople?
 
     @Environment(AppModel.self) private var app
     @Environment(Player.self) private var player
@@ -633,6 +703,7 @@ private struct MacTrackRow: View {
                 likeButton
             }
             .frame(width: 40, alignment: .trailing)
+            if let people { people }
             Text(duration)
                 .font(.scaled(.callout).monospacedDigit())
                 .foregroundStyle(.secondary)

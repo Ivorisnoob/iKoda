@@ -77,11 +77,15 @@ nonisolated struct PairingQR: Equatable, Sendable {
 }
 
 #if os(iOS)
-/// The camera, looking for a pairing QR code. `found` is called once, with its text and its
-/// four corners in window coordinates, so the viewfinder can close on the code it read.
+/// The camera, looking for a QR code Koda made: a pairing's, a friend's invite or a safety code
+/// (`accepts`). `found` is called once, with its text and its four corners in window coordinates,
+/// so the viewfinder can close on the code it read.
 struct PairingScanner: UIViewControllerRepresentable {
+    var accepts: (String) -> Bool = { $0.hasPrefix("koda-cloud://pair?") }
     let found: (String, [CGPoint]) -> Void
 
+    static var isSupported: Bool { DataScannerViewController.isSupported }
+    /// Also false once the listener said no to the camera.
     static var isAvailable: Bool { DataScannerViewController.isSupported && DataScannerViewController.isAvailable }
 
     func makeUIViewController(context: Context) -> DataScannerViewController {
@@ -102,18 +106,22 @@ struct PairingScanner: UIViewControllerRepresentable {
         scanner.stopScanning()
     }
 
-    func makeCoordinator() -> Coordinator { Coordinator(found: found) }
+    func makeCoordinator() -> Coordinator { Coordinator(accepts: accepts, found: found) }
 
     final class Coordinator: NSObject, DataScannerViewControllerDelegate {
+        let accepts: (String) -> Bool
         let found: (String, [CGPoint]) -> Void
         private(set) var done = false
 
-        init(found: @escaping (String, [CGPoint]) -> Void) { self.found = found }
+        init(accepts: @escaping (String) -> Bool, found: @escaping (String, [CGPoint]) -> Void) {
+            self.accepts = accepts
+            self.found = found
+        }
 
         func dataScanner(_ scanner: DataScannerViewController, didAdd items: [RecognizedItem], allItems: [RecognizedItem]) {
             for item in items {
                 guard !done, case .barcode(let code) = item, let text = code.payloadStringValue,
-                      text.hasPrefix("koda-cloud://pair?") else { continue }
+                      accepts(text) else { continue }
                 done = true
                 scanner.stopScanning()
                 let bounds = code.bounds

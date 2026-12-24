@@ -24,8 +24,12 @@ struct QueuePanel: View {
     }
 
     var body: some View {
+        // Following a room, what comes next is the host's: no modes of its own, and nothing to
+        // take out or move unless everyone may.
+        let isFollowing = player.room == .following
+        let canEdit = player.offersTransport
         VStack(spacing: 12) {
-            modeToggles
+            if !isFollowing { modeToggles }
             // Above the list rather than a sticky section header: iOS draws those on a band
             // of their own, which showed as an outline over the songs scrolling under it.
             HStack {
@@ -38,7 +42,7 @@ struct QueuePanel: View {
                         .font(.scaled(.subheadline).weight(.semibold))
                         .foregroundStyle(Color.primary)
                         .transition(.opacity)
-                } else if !player.upcoming.isEmpty {
+                } else if !player.upcoming.isEmpty, !isFollowing {
                     Button("Clear") { clear() }
                         .font(.scaled(.subheadline))
                         .foregroundStyle(Color.secondary)
@@ -57,11 +61,13 @@ struct QueuePanel: View {
                             .listRowBackground(Color.clear)
                             .listRowSeparatorTint(Color.primary.opacity(0.15))
                             .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                                Button("Remove", systemImage: "minus.circle", role: .destructive) { remove(item) }
+                                if canEdit { Button("Remove", systemImage: "minus.circle", role: .destructive) { remove(item) } }
                             }
                             .swipeActions(edge: .leading, allowsFullSwipe: true) {
-                                Button("Play Next", systemImage: "text.line.first.and.arrowtriangle.forward") { moveToTop(item) }
-                                    .tint(.indigo)
+                                if canEdit {
+                                    Button("Play Next", systemImage: "text.line.first.and.arrowtriangle.forward") { moveToTop(item) }
+                                        .tint(.indigo)
+                                }
                             }
                             .contextMenu { menu(for: item) }
                             .accessibilityAction(named: "Remove from Queue") { remove(item) }
@@ -70,7 +76,7 @@ struct QueuePanel: View {
                     // Outside edit mode a row is picked up with a long press and dragged. Edit
                     // mode would show grab handles, but it also switches every swipe action off,
                     // which left songs impossible to remove.
-                    .onMove { source, destination in player.moveUpcoming(fromOffsets: source, toOffset: destination) }
+                    .onMove(perform: canEdit ? { source, destination in player.moveUpcoming(fromOffsets: source, toOffset: destination) } : nil)
                 }
             }
             .listStyle(.plain)
@@ -94,9 +100,11 @@ struct QueuePanel: View {
 
     @ViewBuilder
     private func menu(for item: QueueItem) -> some View {
-        Section {
-            Button("Play Next", systemImage: "text.line.first.and.arrowtriangle.forward") { moveToTop(item) }
-            Button("Remove from Queue", systemImage: "minus.circle", role: .destructive) { remove(item) }
+        if player.offersTransport {
+            Section {
+                Button("Play Next", systemImage: "text.line.first.and.arrowtriangle.forward") { moveToTop(item) }
+                Button("Remove from Queue", systemImage: "minus.circle", role: .destructive) { remove(item) }
+            }
         }
         Section {
             let liked = library.isLiked(item.song)
@@ -115,7 +123,8 @@ struct QueuePanel: View {
     private func remove(_ item: QueueItem) {
         guard let index = player.upcoming.firstIndex(where: { $0.id == item.id }) else { return }
         withAnimation { player.remove(item.id) }
-        undo = .removed(item.song, at: index)
+        // Taken out for the whole room: put back by adding it again, not behind everyone's back.
+        if player.room != .following { undo = .removed(item.song, at: index) }
         removals += 1
     }
 
@@ -158,8 +167,11 @@ struct QueuePanel: View {
             toggle("Autoplay", systemImage: "infinity", isOn: player.autoplay) {
                 player.autoplay.toggle()
             }
-            toggle("AutoMix", systemImage: "waveform", isOn: player.autoMix) {
-                player.autoMix.toggle()
+            // Songs change over plainly in a room, the same for everyone.
+            if player.room == nil {
+                toggle("AutoMix", systemImage: "waveform", isOn: player.autoMix) {
+                    player.autoMix.toggle()
+                }
             }
         }
     }

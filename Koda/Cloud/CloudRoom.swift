@@ -280,7 +280,7 @@ final class CloudRoom {
             let length = Double(current?.item.durationMs ?? 0) / 1000
             if length == 0 || there < length - 1 { expected = there }
         }
-        let step = pace.adjust(RoomStep(answer: answer), position: position, expected: expected, canChangeRate: deck.canChangeRate, now: asked)
+        let step = pace.adjust(RoomStep(answer: answer), of: now?.row.id, position: position, expected: expected, canChangeRate: deck.canChangeRate, now: asked)
         // The answer is for the moment it was asked.
         let late = clock - asked
         switch step {
@@ -289,6 +289,8 @@ final class CloudRoom {
         case .rate(let rate):
             deck.setRate(rate)
         case .seek(let target):
+            // It loads again there: judged meanwhile, it would only be told to jump once more.
+            loadedAt = clock
             deck.seek(to: target + (now?.isPlaying == true ? late : 0))
         case .play:
             deck.setPlaying(true)

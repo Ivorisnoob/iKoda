@@ -182,19 +182,22 @@ public enum RoomStep: Equatable, Sendable {
 ///
 /// The client closes a small gap by playing up to 3% faster or slower, and a large one with a
 /// jump. On the iPhone a playing song's rate must not change (it can fall silent, see
-/// `Player.follow`), so there a gap large enough to hear that stays is closed by one short jump,
-/// with a rest after it: jumping at every answer would stutter.
+/// `Player.follow`), so there a gap large enough to hear that stays is closed by one short jump
+/// in each song. After it a gap is left alone until the client asks for a jump itself: hearing the
+/// song skip now and then is worse than being a little behind someone far away.
 public struct RoomPace: Sendable {
     /// Two phones in one room sound like an echo from about here.
     public static let audible: TimeInterval = 0.12
     /// From here on the client asks for a jump itself.
-    public static let large: TimeInterval = 0.5
+    public static let large: TimeInterval = 2
     /// Answers in a row that must say so, one a second: a single late sample isn't a gap.
     public static let patience = 3
-    public static let rest: TimeInterval = 15
 
     private var behind = 0
     private var lastJump: TimeInterval?
+    /// The song playing, and whether its one short jump is spent.
+    private var song: String?
+    private var hasJumped = false
     /// How much a jump falls short by here, the time it takes to sound again: learned from where
     /// the last one landed, and added to the next.
     private var lead: TimeInterval = 0
@@ -205,9 +208,15 @@ public struct RoomPace: Sendable {
 
     public init() {}
 
-    /// The step to take in place of `step`. `position` is where this player is and `expected`
-    /// where the room is, nil while either stands still; `now` a clock that only goes forward.
-    public mutating func adjust(_ step: RoomStep, position: TimeInterval, expected: TimeInterval?, canChangeRate: Bool, now: TimeInterval) -> RoomStep {
+    /// The step to take in place of `step`. `song` is the row playing, `position` where this
+    /// player is in it and `expected` where the room is, nil while either stands still; `now` a
+    /// clock that only goes forward.
+    public mutating func adjust(_ step: RoomStep, of song: String?, position: TimeInterval, expected: TimeInterval?, canChangeRate: Bool, now: TimeInterval) -> RoomStep {
+        if song != self.song {
+            self.song = song
+            behind = 0
+            hasJumped = false
+        }
         switch step {
         case .seek(let target):
             behind = 0
@@ -233,12 +242,13 @@ public struct RoomPace: Sendable {
             if abs(short) < Self.large { lead = min(max(lead + short, 0), 0.8) }
         }
         let gap = abs(position - expected)
-        guard gap >= Self.audible, gap <= Self.large else {
+        guard !hasJumped, gap >= Self.audible, gap <= Self.large else {
             behind = 0
             return .none
         }
         behind += 1
-        guard behind >= Self.patience, lastJump.map({ now - $0 >= Self.rest }) ?? true else { return .none }
+        guard behind >= Self.patience else { return .none }
+        hasJumped = true
         return jump(to: expected, now: now)
     }
 

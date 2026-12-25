@@ -79,31 +79,33 @@ import Testing
         #expect(RoomStep(answer: ["do": "from_the_future"]) == .none)
     }
 
-    @Test func aPlayerWhoseRateIsFixedJumpsOnceForAGapThatStays() {
+    @Test func aPlayerWhoseRateIsFixedJumpsOnceInASongForAGapThatStays() {
         var pace = RoomPace()
         // The client says a rate once, then nothing while the gap stays.
-        func step(_ gap: TimeInterval, at now: TimeInterval, _ said: RoomStep = .none) -> RoomStep {
-            pace.adjust(said, position: 60 - gap, expected: 60, canChangeRate: false, now: now)
+        func step(_ gap: TimeInterval, at now: TimeInterval, in song: String = "a", _ said: RoomStep = .none) -> RoomStep {
+            pace.adjust(said, of: song, position: 60 - gap, expected: 60, canChangeRate: false, now: now)
         }
         #expect(step(0.3, at: 0, .rate(1.018)) == .none && step(0.3, at: 1) == .none)
         #expect(step(0.3, at: 2) == .seek(60))
-        // It rests before jumping again, further by what the last jump fell short.
-        #expect((3..<17).allSatisfy { step(0.25, at: TimeInterval($0)) == .none })
-        #expect(step(0.25, at: 17) == .seek(60.25))
+        // Once in a song is enough.
+        #expect((3..<60).allSatisfy { step(0.25, at: TimeInterval($0)) == .none })
+        // The next song's jump goes further, by what the last one fell short.
+        #expect(step(1.5, at: 60, in: "b") == .none && step(1.5, at: 61, in: "b") == .none)
+        #expect(step(1.5, at: 62, in: "b") == .seek(60.25))
         // A gap nobody hears is left alone, and a large one is the client's to close.
-        #expect((40..<60).allSatisfy { step(0.06, at: TimeInterval($0)) == .none })
-        #expect((60..<80).allSatisfy { step(0.9, at: TimeInterval($0)) == .none })
+        #expect((70..<90).allSatisfy { step(0.06, at: TimeInterval($0), in: "c") == .none })
+        #expect((90..<110).allSatisfy { step(2.4, at: TimeInterval($0), in: "c") == .none })
     }
 
     @Test func aPlayerThatCanHoldsTheRateItWasToldAndSeeksPassThrough() {
         var pace = RoomPace()
-        #expect(pace.adjust(.rate(0.98), position: 1, expected: 1.2, canChangeRate: true, now: 0) == .rate(0.98))
+        #expect(pace.adjust(.rate(0.98), of: "a", position: 1, expected: 1.2, canChangeRate: true, now: 0) == .rate(0.98))
         // Said once: a player still starting then takes it at a later look, and playing anew ends it.
-        #expect(pace.adjust(.none, position: 2, expected: 2.2, canChangeRate: true, now: 1) == .rate(0.98))
-        #expect(pace.adjust(.play, position: 2, expected: nil, canChangeRate: true, now: 2) == .play)
-        #expect(pace.adjust(.none, position: 3, expected: 3, canChangeRate: true, now: 3) == .rate(1))
-        #expect(pace.adjust(.seek(9), position: 1, expected: 9, canChangeRate: true, now: 0) == .seek(9))
-        #expect(pace.adjust(.none, position: 1, expected: nil, canChangeRate: false, now: 0) == .none, "nothing to keep up with while paused")
+        #expect(pace.adjust(.none, of: "a", position: 2, expected: 2.2, canChangeRate: true, now: 1) == .rate(0.98))
+        #expect(pace.adjust(.play, of: "a", position: 2, expected: nil, canChangeRate: true, now: 2) == .play)
+        #expect(pace.adjust(.none, of: "a", position: 3, expected: 3, canChangeRate: true, now: 3) == .rate(1))
+        #expect(pace.adjust(.seek(9), of: "a", position: 1, expected: 9, canChangeRate: true, now: 0) == .seek(9))
+        #expect(pace.adjust(.none, of: "a", position: 1, expected: nil, canChangeRate: false, now: 0) == .none, "nothing to keep up with while paused")
     }
 
     // MARK: Blend samples

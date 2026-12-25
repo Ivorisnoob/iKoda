@@ -16,6 +16,8 @@ public enum FriendsEvent: Equatable, Sendable {
     case roomJoined(room: String)
     case roomChanged(room: String)
     case roomEnded(room: String, reason: String)
+    /// To the host: someone asked to come in and there was no space.
+    case roomFull(room: String, account: String, name: String)
     case roomHost(room: String, isHosting: Bool)
     /// The host carries it out, then says how the room is now.
     case roomCommand(RoomCommand, room: String, from: String)
@@ -52,6 +54,7 @@ public enum FriendsEvent: Equatable, Sendable {
         case "room_joined": self = .roomJoined(room: room)
         case "room_changed": self = .roomChanged(room: room)
         case "room_ended": self = .roomEnded(room: room, reason: json.string("reason"))
+        case "room_full": self = .roomFull(room: room, account: json.string("account_id"), name: name)
         case "room_host": self = .roomHost(room: room, isHosting: json.bool("hosting"))
         case "room_command":
             guard let command = RoomCommand(event: object) else { self = .changed; return }

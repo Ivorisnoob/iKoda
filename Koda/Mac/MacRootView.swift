@@ -115,6 +115,9 @@ struct MacRootView: View {
             detail
                 .routeDestinations()
         }
+        // The Mac's stack is only as tall as its page: one that is just a few words in the middle
+        // (an empty Sent to You) drew the player bar right under them, halfway up the window.
+        .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
         // Over whatever page is open, under the toolbar's field: what is typed shows where it was
         // typed, and clearing it gives the page back as it was.
         .overlay {

@@ -208,6 +208,8 @@ struct RoomView: View {
         .pickerStyle(.segmented)
         .labelsHidden()
         .padding(.vertical, 4)
+        // The Mac's list gives a header no margin of its own; the iPhone's does.
+        .padding(.horizontal, place == .column ? margin : 0)
     }
 
     // MARK: Up next

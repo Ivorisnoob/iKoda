@@ -368,12 +368,12 @@ final class FriendsUI {
 
     // MARK: Short words
 
-    func say(_ text: String, symbol: String = "checkmark.circle.fill") {
+    func say(_ text: String, symbol: String = "checkmark.circle.fill", for time: Duration = .seconds(2.6)) {
         toasting?.cancel()
         withAnimation(.spring(duration: 0.4, bounce: 0.2)) { toast = Toast(text: text, symbol: symbol) }
         AccessibilityNotification.Announcement(text).post()
         toasting = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(2.6))
+            try? await Task.sleep(for: time)
             guard !Task.isCancelled else { return }
             withAnimation(.smooth(duration: 0.3)) { self?.toast = nil }
         }
@@ -386,6 +386,9 @@ final class FriendsUI {
         case .ended(let title, let wasLost):
             let room = title.isEmpty ? "The room" : "“\(title)”"
             say(wasLost ? "\(room) was lost" : "\(room) has ended", symbol: "person.2.slash")
+        // Someone waited for this one, and it says what to do: a little longer to read.
+        case .full: say("The room is full. Try again when someone leaves", symbol: "person.2.slash", for: .seconds(4.5))
+        case .turnedAway(let name): say("\(name.firstName) couldn't join, the room is full", symbol: "person.2.slash", for: .seconds(4.5))
         case .nowHosting: say("You're the host now", symbol: "crown.fill")
         case .added(let title): say("Added “\(title)” for everyone", symbol: "text.line.last.and.arrowtriangle.forward")
         }

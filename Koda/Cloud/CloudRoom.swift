@@ -32,6 +32,10 @@ final class CloudRoom {
         /// Only the host can do what was asked.
         case hostOnly(host: String?)
         case ended(title: String, wasLost: Bool)
+        /// This device asked to come in, and there is no space.
+        case full
+        /// To the host: someone else did.
+        case turnedAway(name: String)
         case nowHosting
         case added(title: String)
     }
@@ -209,7 +213,13 @@ final class CloudRoom {
         case .roomHost(_, let isHosting):
             if isHosting { note = .nowHosting }
         case .roomEnded(_, let reason):
-            if reason != "left" { note = .ended(title: lastTitle, wasLost: reason == "lost") }
+            switch reason {
+            case "left": break
+            case "full": note = .full
+            default: note = .ended(title: lastTitle, wasLost: reason == "lost")
+            }
+        case .roomFull(_, _, let name):
+            note = .turnedAway(name: name)
         default:
             break
         }

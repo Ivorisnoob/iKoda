@@ -71,7 +71,9 @@ public enum CloudLibrary {
 
     /// What differs between the library and what was last synced, as changes to write; none
     /// for the collections in `skipping` (`playlists`, once own playlists sync through
-    /// `own_playlists`).
+    /// `own_playlists`). A saved album, playlist or artist with only a new cover isn't a change:
+    /// every account sync brings fresh links, and writing them would outrank a removal made on
+    /// another device.
     @MainActor
     public static func changes(in library: Library, since mirror: CloudMirror, skipping: Set<String> = []) -> [Pending] {
         var out: [Pending] = []
@@ -80,6 +82,7 @@ public enum CloudLibrary {
             let current = now[collection] ?? [:]
             let synced = mirror.values(of: collection)
             for (key, value) in current.sorted(by: { $0.key < $1.key }) where synced[key] != value {
+                if collection == "likes", !key.hasPrefix("song:"), let old = synced[key], differsOnlyInCover(old, value) { continue }
                 out.append(Pending(collection: collection, key: key, value: value))
             }
             for key in synced.keys.sorted() where current[key] == nil {
@@ -87,6 +90,16 @@ public enum CloudLibrary {
             }
         }
         return out
+    }
+
+    private static func differsOnlyInCover(_ a: Data, _ b: Data) -> Bool {
+        func uncovered(_ data: Data) -> NSDictionary? {
+            guard var item = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return nil }
+            item["artwork"] = nil
+            return NSDictionary(dictionary: item)
+        }
+        guard let a = uncovered(a), let b = uncovered(b) else { return false }
+        return a == b
     }
 
     /// A change as it goes in an op: `{"k": key, "v": item or null}`.

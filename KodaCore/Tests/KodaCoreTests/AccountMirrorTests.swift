@@ -17,6 +17,31 @@ import Testing
         #expect(mirror.liked == ["a", "b"])
     }
 
+    /// Issue #47: a playlist's photo has a signed link that stops working, so the one from the
+    /// first save can't be kept.
+    @Test func aSyncBringsFreshCoversToWhatIsAlreadyHere() {
+        func cover(_ name: String) -> Artwork { Artwork(url: URL(string: "https://i.ytimg.com/pl_c/\(name)")!) }
+        let library = Library(directory: nil)
+        var mirror = AccountMirror()
+        let old = PlaylistSummary(id: "PL1", title: "Mine", artwork: cover("old"))
+        let bare = PlaylistSummary(id: "PL2", title: "Other", artwork: cover("kept"))
+        library.reconcile(with: AccountLibrary(playlists: [old, bare]), mirror: &mirror)
+        library.pin(.playlist(old))
+
+        var fresh = old, coverless = bare
+        fresh.artwork = cover("new")
+        coverless.artwork = nil
+        library.reconcile(with: AccountLibrary(playlists: [coverless, fresh]), mirror: &mirror)
+        #expect(library.playlists.map(\.id) == ["PL1", "PL2"])
+        #expect(library.playlists.map(\.artwork) == [cover("new"), cover("kept")])
+        #expect(library.pins.first?.artwork == cover("new"))
+
+        fresh.artwork = cover("page")
+        library.refreshCover(playlist: fresh)
+        #expect(library.playlists.first?.artwork == cover("page"))
+        #expect(library.pins.first?.artwork == cover("page"))
+    }
+
     @Test func somethingRemovedOnTheAccountLeavesHereToo() {
         let library = Library(directory: nil)
         library.toggleLike(c)

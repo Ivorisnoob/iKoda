@@ -377,6 +377,8 @@ public final class Library {
     /// Bring in what a signed-in account holds, without telling `onChange`: it came from there.
     /// What the account has and the library lacks is added in the account's order ahead of the
     /// rest; nothing here is removed, so a like made offline and not yet sent isn't lost.
+    /// Albums, playlists and artists already here take the account's cover: YouTube signs the
+    /// links to playlists' own photos and they stop working, so one kept from the first save dies.
     public func mergeAccount(liked accountLiked: [Song], albums accountAlbums: [AlbumSummary],
                              playlists accountPlaylists: [PlaylistSummary], artists accountArtists: [ArtistSummary],
                              at date: Date = Date()) {
@@ -384,9 +386,10 @@ public final class Library {
         for album in accountAlbums where !isSaved(album: album.id) { savedDates[Self.savedKey(album: album.id)] = date }
         for playlist in accountPlaylists where !isSaved(playlist: playlist.id) { savedDates[Self.savedKey(playlist: playlist.id)] = date }
         liked = Self.merged(accountLiked, into: liked)
-        albums = Self.merged(accountAlbums, into: albums)
-        playlists = Self.merged(accountPlaylists, into: playlists)
-        artists = Self.merged(accountArtists, into: artists)
+        albums = Self.merged(accountAlbums, into: Self.withFreshCovers(albums, from: accountAlbums, \.artwork))
+        playlists = Self.merged(accountPlaylists, into: Self.withFreshCovers(playlists, from: accountPlaylists, \.artwork))
+        artists = Self.merged(accountArtists, into: Self.withFreshCovers(artists, from: accountArtists, \.artwork))
+        refreshPinnedCovers(from: accountAlbums.map(Pin.album) + accountPlaylists.map(Pin.playlist) + accountArtists.map(Pin.artist))
         save()
     }
 
@@ -560,6 +563,42 @@ public final class Library {
     private static func merged<T: Identifiable>(_ incoming: [T], into list: [T]) -> [T] where T.ID == String {
         let known = Set(list.map(\.id))
         return incoming.filter { !known.contains($0.id) } + list
+    }
+
+    /// `list` with the covers `fresh` has for its items; an item without a fresh one keeps its own.
+    private static func withFreshCovers<T: Identifiable>(_ list: [T], from fresh: [T], _ cover: WritableKeyPath<T, Artwork?>) -> [T] where T.ID == String {
+        var covers: [String: Artwork] = [:]
+        for item in fresh { covers[item.id] = item[keyPath: cover] }
+        return list.map { item in
+            guard let artwork = covers[item.id] else { return item }
+            var item = item
+            item[keyPath: cover] = artwork
+            return item
+        }
+    }
+
+    /// Pins hold their own copy of what they pin, so they take the fresh covers too.
+    private func refreshPinnedCovers(from fresh: [Pin]) {
+        var covers: [String: Artwork] = [:]
+        for pin in fresh { covers[pin.id] = pin.artwork }
+        guard pins.contains(where: { covers[$0.id] != nil && covers[$0.id] != $0.artwork }) else { return }
+        // Pins are equal when they pin the same thing, so observation can take a new cover for
+        // no change; said outright, the tiles redraw.
+        withMutation(keyPath: \.pins) {
+            pins = pins.map { pin in covers[pin.id].map { pin.withArtwork($0) } ?? pin }
+        }
+    }
+
+    /// The cover a playlist's own page just gave, for one saved or pinned here: the only fresh
+    /// link for a playlist no account sync brings.
+    public func refreshCover(playlist fresh: PlaylistSummary) {
+        guard let artwork = fresh.artwork else { return }
+        let saved = playlists.firstIndex { $0.id == fresh.id }
+        let isStale = saved.map { playlists[$0].artwork != artwork } ?? false
+        guard isStale || isPinned(.playlist(fresh)) else { return }
+        if let saved, isStale { playlists[saved].artwork = artwork }
+        refreshPinnedCovers(from: [.playlist(fresh)])
+        save()
     }
 
     // MARK: The account's own playlists

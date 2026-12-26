@@ -243,6 +243,8 @@ struct PlaylistView: View {
             state = .loaded(page)
             // A signed-in page says whose the playlist is, which the library's list can't.
             if app.roster.active.isSignedIn { library.setOwned(playlist: summary.id, page.isEditable) }
+            // By the saved id: the page may write its own another way.
+            library.refreshCover(playlist: PlaylistSummary(id: summary.id, title: summary.title, artwork: page.playlist.artwork))
             if summary.artwork == nil { await palette.load(page.playlist.artwork) }
         } catch {
             state = .failed(error.friendlyMessage)

@@ -31,6 +31,37 @@ public enum Pin: Codable, Hashable, Sendable, Identifiable {
         }
     }
 
+    /// The cover kept with the pin; a playlist made here and Liked Songs draw their own.
+    var artwork: Artwork? {
+        switch self {
+        case .song(let song): song.artwork
+        case .album(let album): album.artwork
+        case .artist(let artist): artist.artwork
+        case .playlist(let playlist): playlist.artwork
+        case .userPlaylist, .liked: nil
+        }
+    }
+
+    /// The same pin with another cover.
+    func withArtwork(_ artwork: Artwork) -> Pin {
+        switch self {
+        case .song(var song):
+            song.artwork = artwork
+            return .song(song)
+        case .album(var album):
+            album.artwork = artwork
+            return .album(album)
+        case .artist(var artist):
+            artist.artwork = artwork
+            return .artist(artist)
+        case .playlist(var playlist):
+            playlist.artwork = artwork
+            return .playlist(playlist)
+        case .userPlaylist, .liked:
+            return self
+        }
+    }
+
     // Equal when they pin the same thing, whatever was known about it when pinned.
     public static func == (a: Pin, b: Pin) -> Bool { a.id == b.id }
     public func hash(into hasher: inout Hasher) { hasher.combine(id) }

@@ -56,6 +56,19 @@ import Testing
         #expect(phone.write().isEmpty)
     }
 
+    @Test func aFreshCoverAloneIsNotAChange() {
+        let phone = Device("phone")
+        var playlist = PlaylistSummary(id: "PL1", title: "Mix", artwork: Artwork(url: URL(string: "https://i.ytimg.com/pl_c/old")!))
+        phone.library.toggleSave(playlist)
+        #expect(phone.write().count == 1)
+        playlist.artwork = Artwork(url: URL(string: "https://i.ytimg.com/pl_c/new")!)
+        phone.library.refreshCover(playlist: playlist)
+        #expect(phone.library.playlists.first?.artwork == playlist.artwork)
+        #expect(phone.write().isEmpty)
+        phone.library.retitleAccountPlaylist("PL1", to: "Renamed")
+        #expect(phone.write().count == 1)
+    }
+
     @Test func theNewestChangeWinsWhateverTheOrder() {
         let phone = Device("phone"), mac = Device("mac")
         phone.library.setLiked(song, true)

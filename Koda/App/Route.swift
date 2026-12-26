@@ -157,6 +157,17 @@ extension Route {
         default: false
         }
     }
+
+    /// What ties a cover to the page it opens: the item's id alone, so a cover or title that
+    /// changes in Library while its page is open still takes the page back.
+    var zoomID: Route {
+        switch self {
+        case .album(let album): .album(AlbumSummary(id: album.id, title: "", artistLine: ""))
+        case .artist(let artist): .artist(ArtistSummary(id: artist.id, name: ""))
+        case .playlist(let playlist): .playlist(PlaylistSummary(id: playlist.id, title: ""))
+        default: self
+        }
+    }
 }
 
 private struct ZoomSource: ViewModifier {
@@ -169,7 +180,7 @@ private struct ZoomSource: ViewModifier {
     func body(content: Content) -> some View {
         #if os(iOS)
         if let route, route.zooms, let zoom {
-            content.matchedTransitionSource(id: route, in: zoom) { $0.clipShape(shape) }
+            content.matchedTransitionSource(id: route.zoomID, in: zoom) { $0.clipShape(shape) }
         } else {
             content
         }
@@ -184,7 +195,7 @@ private extension View {
     func zoomTransition(_ route: Route?, in zoom: Namespace.ID) -> some View {
         #if os(iOS)
         if let route {
-            navigationTransition(.zoom(sourceID: route, in: zoom))
+            navigationTransition(.zoom(sourceID: route.zoomID, in: zoom))
         } else {
             self
         }

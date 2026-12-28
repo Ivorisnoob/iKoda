@@ -471,8 +471,26 @@ public final class Player {
         resumeHere()
     }
 
+    /// Play, from the Lock Screen or headphones. Asked for while the song is already playing, the
+    /// system has it down as paused and would send play for every press; a new Now Playing entry
+    /// puts it right, so the next press pauses.
+    private func resumeForSystem() {
+        if wantsToPlay, avPlayer.timeControlStatus == .playing {
+            AutoMixLog.note("already playing at \(position().s1) s, rate \(avPlayer.rate): Now Playing restarted")
+            restartNowPlaying()
+        }
+        resume()
+    }
+
     private func resumeHere() {
         guard queue.current != nil else { return }
+        if wantsToPlay, phase == .ready, !isInterrupted, avPlayer.timeControlStatus != .paused {
+            // Already playing, or about to: `play` would change a stretched song's rate under it
+            // (see `follow`) or start a scheduled one early.
+            sampleTime()
+            updateNowPlaying()
+            return
+        }
         AutoMixLog.note("play at \(position().s1) s")
         wantsToPlay = true
         activateAudioSession()
@@ -506,6 +524,8 @@ public final class Player {
         AutoMixLog.note("paused at \(position().s1) s by \(source)")
         silentSince = nil
         wantsToPlay = false
+        // Paused during a call or another app's sound, the song stays paused when that ends.
+        resumeAfterInterruption = false
         endTransition()
         finishTail()
         cancelFadeIn()
@@ -1521,9 +1541,7 @@ public final class Player {
             // The same song again: iOS's Lock Screen keeps its own clock per song and, given the
             // same song with a new elapsed time, can stay at its end (-0:00). A fresh entry
             // makes it start over, as for a new song; `updateNowPlaying` below fills it.
-            MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
-            nowPlayingArtworkFor = nil
-            nowPlayingAnimatedFor = nil
+            restartNowPlaying()
             AutoMixLog.note("repeat one came round: Now Playing restarted")
         }
         trace("currentItemChanged fresh=\(startsFresh) loops=\(loops) queueMatches=\(queue.current?.id == id) t=\(avPlayer.currentTime().seconds)")
@@ -1930,7 +1948,7 @@ public final class Player {
         let center = MPRemoteCommandCenter.shared()
         center.playCommand.addTarget { @Sendable [weak self] _ in
             AutoMixLog.note("play asked by the system (Lock Screen, Control Center, headphones)")
-            Task { @MainActor in self?.resume() }
+            Task { @MainActor in self?.resumeForSystem() }
             return .success
         }
         center.pauseCommand.addTarget { @Sendable [weak self] _ in
@@ -1982,6 +2000,13 @@ public final class Player {
         center.changeRepeatModeCommand.currentRepeatType = switch queue.repeatMode { case .off: .off; case .all: .all; case .one: .one }
     }
 
+    /// Empties the Now Playing entry, so the next `updateNowPlaying` makes a new one.
+    private func restartNowPlaying() {
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+        nowPlayingArtworkFor = nil
+        nowPlayingAnimatedFor = nil
+    }
+
     private func updateNowPlaying() {
         let infoCenter = MPNowPlayingInfoCenter.default()
         guard let song = queue.current?.song else {
@@ -2001,7 +2026,10 @@ public final class Player {
         info[MPMediaItemPropertyPlaybackDuration] = duration
         info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = position()
         info[MPNowPlayingInfoPropertyPlaybackRate] = timeAnchor.rate
-        info[MPNowPlayingInfoPropertyDefaultPlaybackRate] = 1.0
+        // The song's normal speed is the one it plays at, an AutoMix tempo match included. A rate
+        // above the default reads as fast-forwarding, and Bluetooth headphones then send play for
+        // every press, so the song can't be paused from them.
+        info[MPNowPlayingInfoPropertyDefaultPlaybackRate] = timeAnchor.rate > 0 ? timeAnchor.rate : 1.0
         info[MPNowPlayingInfoPropertyMediaType] = MPNowPlayingInfoMediaType.audio.rawValue
         infoCenter.nowPlayingInfo = info
         infoCenter.playbackState = wantsToPlay ? .playing : .paused

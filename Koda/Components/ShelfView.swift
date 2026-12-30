@@ -85,7 +85,8 @@ struct MoreShelves: View {
                     .onAppear { if index >= list.items.count - 2 { loadMore() } }
             }
             PagedListFooter(list: list)
-                .onAppear { if list.items.isEmpty { loadMore() } }
+                // Not after a failure: its message appearing is no reason to ask again.
+                .onAppear { if list.items.isEmpty, list.failure == nil { loadMore() } }
         }
         // Home loaded again is a new list: it starts over, and its foot asks again.
         .id(ObjectIdentifier(list))

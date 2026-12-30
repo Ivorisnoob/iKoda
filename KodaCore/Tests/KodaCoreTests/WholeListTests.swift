@@ -228,12 +228,18 @@ import Testing
         #expect(await pages.asked == ["p3", "p4"])
     }
 
-    @Test func askingTwiceAtOnceLoadsOnePage() async {
+    @MainActor final class Holder { var list: PagedList<Row>? }
+
+    @Test func askingWhileAPageIsOnItsWayLoadsOnePage() async {
         let pages = Pages([ListPage(items: rows(1...5), continuation: "b"), ListPage(items: rows(6...9))])
-        let list = list(pages)
-        async let first: Void = list.loadMore()
-        async let second: Void = list.loadMore()
-        _ = await (first, second)
+        let holder = Holder()
+        let list = PagedList<Row> { token in
+            // Another card appears before this page has come.
+            await holder.list?.loadMore()
+            return try await pages.next(token)
+        }
+        holder.list = list
+        await list.loadMore()
         #expect(list.items == rows(1...5))
         #expect(await pages.asked.count == 1)
     }

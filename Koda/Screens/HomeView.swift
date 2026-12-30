@@ -161,7 +161,9 @@ final class HomeModel {
             content.accountShelves = Self.offered(accountHome?.shelvesBesideQuickPicks ?? [], hidden: hidden)
             state = .loaded(content)
             if let accountHome, let continuation = accountHome.continuation {
-                moreShelves = PagedList(leavingOut: accountHome.shelves.map(\.id), from: continuation) { token in
+                // Both as YouTube sent them and as shown: a shelf goes by its first item, which may be hidden.
+                let shown = accountHome.shelves.map(\.id) + (content.accountShelves ?? []).map(\.id)
+                moreShelves = PagedList(leavingOut: shown, from: continuation) { token in
                     var page = try await music.homeMore(token ?? continuation)
                     page.items = HomeModel.offered(page.items, hidden: hidden)
                     return page
@@ -548,7 +550,8 @@ struct HomeView: View {
                 }
             }
         }
-        if let more = model.moreShelves { MoreShelves(list: more) }
+        // Signed out since, the account's Home has nothing more to give.
+        if let more = model.moreShelves, app.roster.active.isSignedIn { MoreShelves(list: more) }
     }
 
     private func play(_ song: Song) {

@@ -2,6 +2,7 @@ import AVFoundation
 import AVKit
 import KodaCore
 import MediaAccessibility
+import OSLog
 import SwiftUI
 #if os(macOS)
 import AppKit
@@ -1268,6 +1269,9 @@ struct FullScreenVideoView: View {
     @Environment(AppModel.self) private var app
     @Environment(CloudRoom.self) private var room
     @State private var size: CGSize = .zero
+    /// The way the screen is turned: wide until the picture says otherwise, as most are.
+    @State private var shape = FullScreenShape.sideways
+    @State private var turns = FullScreenTurns()
 
     private var showsRoom: Bool { app.friendsUI.showsRoomBesideVideo && (room.room != nil || room.joining != nil) }
 
@@ -1298,10 +1302,20 @@ struct FullScreenVideoView: View {
             .statusBarHidden()
             .persistentSystemOverlays(.hidden)
             .onAppear {
-                let size = playback.presentationSize
-                Orientation.allow(.allButUpsideDown, prefer: size.height > size.width ? .portrait : .landscapeRight)
                 // Its own claim on turning: the page under a cover counts as gone and lets go of its.
                 UIDevice.current.beginGeneratingDeviceOrientationNotifications()
+                let known = Self.shape(of: playback.presentationSize) ?? shape
+                shape = known
+                _ = turns.turned(to: UIDevice.current.orientation.phone, showing: known)
+                Orientation.turn(for: known)
+            }
+            // Asked again once the cover is up: iOS can pass over a turn asked for while it rises.
+            .background { WhenShown { Orientation.turn(for: shape) }.frame(width: 0, height: 0) }
+            // The next video in full screen may be the other way.
+            .onChange(of: playback.presentationSize) { _, size in
+                guard let known = Self.shape(of: size), known != shape else { return }
+                shape = known
+                Orientation.turn(for: known)
             }
             .onDisappear {
                 Orientation.allow(.portrait, prefer: .portrait)
@@ -1309,11 +1323,16 @@ struct FullScreenVideoView: View {
             }
             // Upright again with a landscape video: back to the page, the way it came.
             .onReceive(NotificationCenter.default.publisher(for: UIDevice.orientationDidChangeNotification)) { _ in
-                let size = playback.presentationSize
-                if UIDevice.current.orientation == .portrait, size.width > size.height { playback.isFullScreen = false }
+                if turns.turned(to: UIDevice.current.orientation.phone, showing: shape) { playback.isFullScreen = false }
             }
             #endif
     }
+
+    #if os(iOS)
+    private static func shape(of size: CGSize) -> FullScreenShape? {
+        FullScreenShape(width: size.width, height: size.height)
+    }
+    #endif
 }
 
 #if os(iOS)
@@ -1322,12 +1341,67 @@ struct FullScreenVideoView: View {
 enum Orientation {
     static var allowed: UIInterfaceOrientationMask = .portrait
 
+    nonisolated private static let log = Logger(subsystem: "Koda", category: "Orientation")
+
+    /// The screen's way for a full-screen video. A wide one allows sideways and nothing else: iOS
+    /// takes the turn asked for as a wish, and while upright is allowed too, a phone held upright
+    /// or with Portrait Orientation Lock on may go back to it (issue #34).
+    static func turn(for shape: FullScreenShape) {
+        switch shape {
+        case .sideways:
+            // The side the phone already lies on; the interface's left is the phone's right.
+            allow(.landscape, prefer: UIDevice.current.orientation == .landscapeRight ? .landscapeLeft : .landscapeRight)
+        case .upright:
+            allow(.allButUpsideDown, prefer: .portrait)
+        }
+    }
+
     static func allow(_ mask: UIInterfaceOrientationMask, prefer: UIInterfaceOrientationMask) {
         guard UIDevice.current.userInterfaceIdiom == .phone else { return }
         allowed = mask
         guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first(where: { $0.activationState == .foregroundActive }) else { return }
-        for window in scene.windows { window.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations() }
-        scene.requestGeometryUpdate(.iOS(interfaceOrientations: prefer)) { _ in }
+        for window in scene.windows {
+            // Down to the controller in front: iOS asks that one, the cover, not the root under it.
+            var controller = window.rootViewController
+            while let shown = controller {
+                shown.setNeedsUpdateOfSupportedInterfaceOrientations()
+                controller = shown.presentedViewController
+            }
+        }
+        scene.requestGeometryUpdate(.iOS(interfaceOrientations: prefer), errorHandler: refused())
+    }
+
+    /// Built outside the main actor, since nothing says where iOS calls it. The reason names what
+    /// was asked for and what was allowed.
+    nonisolated private static func refused() -> @Sendable (any Error) -> Void {
+        { error in log.error("Turning the screen was refused: \(error.localizedDescription, privacy: .public)") }
+    }
+}
+
+private extension UIDeviceOrientation {
+    var phone: FullScreenTurns.Phone {
+        switch self {
+        case .landscapeLeft, .landscapeRight: .sideways
+        case .portrait: .upright
+        default: .other
+        }
+    }
+}
+
+/// Runs `action` once what it is in has finished being presented.
+private struct WhenShown: UIViewControllerRepresentable {
+    let action: () -> Void
+
+    func makeUIViewController(context: Context) -> Controller { Controller() }
+    func updateUIViewController(_ controller: Controller, context: Context) { controller.action = action }
+
+    final class Controller: UIViewController {
+        var action: () -> Void = {}
+
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            action()
+        }
     }
 }
 

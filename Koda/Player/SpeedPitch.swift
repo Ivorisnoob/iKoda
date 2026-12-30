@@ -170,7 +170,8 @@ private struct SpeedSection: View {
             return new == 1 ? .impact(weight: .medium) : .selection
         }
         .task(id: asked) {
-            guard isEditing else { return }
+            // A step from the keyboard doesn't say it is editing.
+            guard asked != player.speed else { return }
             try? await Task.sleep(for: .milliseconds(250))
             if !Task.isCancelled { player.setSpeed(asked) }
         }

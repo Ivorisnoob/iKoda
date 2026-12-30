@@ -148,6 +148,8 @@ final class TransitionDSP: @unchecked Sendable {
             AutoMixLog.note("tap for \(label): no audio track")
             return nil
         }
+        // Asked for again while the track loaded: one channel each.
+        if let existing = of(item) { return existing }
         let dsp = TransitionDSP(label: label)
         guard let tap = makeTap(dsp) else {
             AutoMixLog.note("tap for \(label): MTAudioProcessingTapCreate failed")
@@ -202,8 +204,9 @@ final class TransitionDSP: @unchecked Sendable {
         lowPassStage = (0..<channels).map { _ in Biquad() }
         highPassOn = false
         lowPassOn = false
-        // Redesigned for this rate at the next block.
+        // Redesigned for this rate at the next block, and the new shifter told its pitch.
         equalizerVersion = -1
+        pitchVersion = -1
         // Songs are mono or stereo; anything else keeps its pitch.
         let shifts = isFloat && (1...2).contains(channels)
         dry?.deallocate()

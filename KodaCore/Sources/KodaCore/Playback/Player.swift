@@ -367,6 +367,8 @@ public final class Player {
     private var speedChange: Task<Void, Never>?
     /// Sees that a new pitch is heard soon.
     private var pitchCheck: Task<Void, Never>?
+    /// A pitch was set and the song hasn't sounded since, so nobody has checked it is heard.
+    private var isPitchUnheard = false
 
     /// The planned handover from the current occurrence to the standby one.
     private var autoMixPlan: (key: PlanKey, plan: TransitionPlan)?
@@ -535,6 +537,7 @@ public final class Player {
             let wasStretched = heardRate != restingRate
             startPlaying()
             if wasStretched { armCrossfade() }
+            if isPitchUnheard { checkPitch() }
         }
         updateNowPlaying()
     }
@@ -605,6 +608,7 @@ public final class Player {
         AutoMixLog.note("pitch \(wanted)")
         TransitionDSP.setPitch(semitones: wanted)
         if wanted == 0 { isPitchUnavailable = false } else { giveLoadedSongsChannels() }
+        isPitchUnheard = true
         checkPitch()
     }
 
@@ -617,7 +621,12 @@ public final class Player {
         guard phase == .ready, let item = avPlayer.currentItem else { return }
         pitchCheck = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(700))
+            // Buffering, it is heard later; paused, once it plays again (`resumeHere`).
+            while let self, !Task.isCancelled, self.wantsToPlay, !self.isSounding, self.avPlayer.currentItem === item {
+                try? await Task.sleep(for: .milliseconds(500))
+            }
             guard let self, !Task.isCancelled, self.isSounding, self.avPlayer.currentItem === item else { return }
+            self.isPitchUnheard = false
             let channel = TransitionDSP.of(item)?.meter
             if self.pitch != 0 || (channel?.blocks ?? 0) > 0 {
                 let ahead = channel.map { $0.blocks > 0 ? $0.time - item.currentTime().seconds : .infinity } ?? .infinity
@@ -839,7 +848,7 @@ public final class Player {
         discardStandby()
         applyEndAction()
         retimeTicks()
-        if role != nil || speed != 1, heardRate != restingRate, avPlayer.timeControlStatus == .playing {
+        if role != nil || speed != 1, heardRate != restingRate, phase == .ready, avPlayer.timeControlStatus != .paused {
             // A speed or an AutoMix tempo match nobody else would hear, or, on leaving, the
             // listener's speed again. From a standstill the song starts at the right one; its rate
             // is never changed while it plays (see `follow`).

@@ -79,6 +79,8 @@ final class AppModel {
     var playlistTarget: PlaylistTarget?
     /// The song the share sheet is finding on other services.
     var shareTarget: ShareTarget?
+    /// The speed and pitch sheet is asked for (`speedAndPitch(whenOnTop:)`).
+    var isAdjustingSpeed = false
     /// Finds songs on Spotify, Apple Music and the rest for the share sheet, and remembers
     /// what it found this run.
     let songLinks = SongLinkFinder(appVersion: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0")
@@ -266,7 +268,7 @@ final class AppModel {
         }
         player.onItemHeard = { [lastFM, player] item, seconds in
             let song = item.song
-            lastFM.heard(seconds, of: item.id, artist: song.scrobbleArtist, track: song.title, album: song.album?.title ?? "",
+            lastFM.heard(seconds, speed: player.restingRate, of: item.id, artist: song.scrobbleArtist, track: song.title, album: song.album?.title ?? "",
                          duration: song.duration ?? player.duration, isVideo: song.isVideo)
         }
         // Paused listening history keeps the song off Discord too, as it does Last.fm.

@@ -29,7 +29,7 @@ struct NowPlayingProvider: TimelineProvider {
             var stopped = snapshot
             stopped.isPlaying = false
             stopped.position = snapshot.duration
-            let end = snapshot.date.addingTimeInterval(max(0, snapshot.duration - snapshot.position) + 30)
+            let end = snapshot.span(asOf: snapshot.date).upperBound.addingTimeInterval(30)
             entries.append(NowPlayingEntry(date: max(end, Date().addingTimeInterval(1)), snapshot: stopped))
         }
         completion(Timeline(entries: entries, policy: .never))
@@ -283,8 +283,7 @@ struct NowPlayingWidgetView: View {
     private func ring(_ snapshot: NowPlayingSnapshot) -> some View {
         let position = snapshot.position(at: entry.date)
         if snapshot.isPlaying, snapshot.duration > 0, position < snapshot.duration {
-            let start = entry.date.addingTimeInterval(-position)
-            ProgressView(timerInterval: start...start.addingTimeInterval(snapshot.duration), countsDown: false) {
+            ProgressView(timerInterval: snapshot.span(asOf: entry.date), countsDown: false) {
                 EmptyView()
             } currentValueLabel: {
                 EmptyView()
@@ -316,8 +315,7 @@ struct NowPlayingWidgetView: View {
         if snapshot.duration > 0 {
             Group {
                 if snapshot.isPlaying, position < snapshot.duration {
-                    let start = entry.date.addingTimeInterval(-position)
-                    ProgressView(timerInterval: start...start.addingTimeInterval(snapshot.duration), countsDown: false) {
+                    ProgressView(timerInterval: snapshot.span(asOf: entry.date), countsDown: false) {
                         EmptyView()
                     } currentValueLabel: {
                         EmptyView()
@@ -338,11 +336,10 @@ struct NowPlayingWidgetView: View {
         let position = snapshot.position(at: entry.date)
         HStack {
             if snapshot.isPlaying, position < snapshot.duration {
-                let start = entry.date.addingTimeInterval(-position)
-                let end = start.addingTimeInterval(snapshot.duration)
-                Text(start, style: .timer)
+                let span = snapshot.span(asOf: entry.date)
+                Text(span.lowerBound, style: .timer)
                 Spacer(minLength: 0)
-                Text(timerInterval: entry.date...end, countsDown: true)
+                Text(timerInterval: entry.date...max(entry.date, span.upperBound), countsDown: true)
                     .multilineTextAlignment(.trailing)
             } else {
                 Text(Self.clock(position))

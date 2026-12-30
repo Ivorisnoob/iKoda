@@ -95,6 +95,7 @@ public final class DiscordPresence {
         self.init(isAllowed: isAllowed, nowPlaying: { [player] date in
             guard let song = player.current else { return nil }
             return DiscordNowPlaying(song: song, duration: player.duration, position: player.position(at: date),
+                                     speed: player.restingRate,
                                      isPlaying: player.wantsToPlay)
         }, connector: Self.discordApp)
     }

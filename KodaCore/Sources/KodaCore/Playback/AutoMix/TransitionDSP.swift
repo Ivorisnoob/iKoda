@@ -23,6 +23,8 @@ final class TransitionDSP: @unchecked Sendable {
         var lowPass: Float = 20_000
         /// Blocks rendered so far: none means the item's audio doesn't come through its channel.
         var blocks = 0
+        /// How far the sound runs behind the item, in item seconds: 0 but for a shifted song.
+        var delay: Double = 0
     }
 
     private struct Shared {
@@ -57,19 +59,21 @@ final class TransitionDSP: @unchecked Sendable {
     /// The song goes through the shifter. Once it does it stays there until it next jumps, back
     /// at its own pitch too: the shifter passes that through unchanged, and leaving it would skip.
     private var isShifting = false
-    /// The next block fades from the song as it was, which was already playing.
-    private var fadesIn = false
-    /// Frames in the shifter not taken yet, and how many of them are the song's rather than the
-    /// silence after its end.
+    /// Frames written to the shifter and not taken yet, and how many of them are the song's
+    /// rather than the silence after its end.
     private var waiting = 0
     private var waitingSong = 0
+    private var hasEnded = false
+    /// Shifted frames still to fade in over the song as it was, when it was already playing.
+    private var fadeLeft = 0
+    private static let fadeFrames = 1024
     /// The item time the audio read so far ends at, and how much of it one frame is.
     private var readTo = 0.0
     private var frameTime = 0.0
-    /// The most frames a block holds, and room for one of them a channel: a block as it was, to
-    /// fade the shifted one in over, and the memory shifted blocks are handed on in.
+    /// The most frames a block holds, and room for one a channel: as it leaves the shifter, and
+    /// to hand on when AVFoundation has no memory for it, after the song's end.
     private var blockFrames = 0
-    private var dry: UnsafeMutablePointer<Float>?
+    private var shifted: UnsafeMutablePointer<Float>?
     private var block: UnsafeMutablePointer<Float>?
 
     init(label: String) {
@@ -77,7 +81,7 @@ final class TransitionDSP: @unchecked Sendable {
     }
 
     deinit {
-        dry?.deallocate()
+        shifted?.deallocate()
         block?.deallocate()
     }
 
@@ -120,14 +124,6 @@ final class TransitionDSP: @unchecked Sendable {
     }
 
     // MARK: Pitch
-
-    /// Temporary, for TapReadAheadProbe.
-    static let trace = OSAllocatedUnfairLock(initialState: [String]())
-    private func trace(_ line: @autoclosure () -> String) {
-        guard label == "probe" else { return }
-        let line = line()
-        Self.trace.withLock { if $0.count < 60 { $0.append(line) } }
-    }
 
     /// One pitch for every channel, as the ratio every frequency moves by.
     private static let pitch = OSAllocatedUnfairLock(initialState: (ratio: 1.0, version: 0))
@@ -204,7 +200,6 @@ final class TransitionDSP: @unchecked Sendable {
     // MARK: Rendering
 
     private func prepare(_ format: AudioStreamBasicDescription, maxFrames: Int) {
-        trace("prepare max \(maxFrames)")
         sampleRate = format.mSampleRate > 0 ? format.mSampleRate : 44_100
         isFloat = format.mFormatID == kAudioFormatLinearPCM && format.mFormatFlags & kAudioFormatFlagIsFloat != 0
             && format.mBitsPerChannel == 32
@@ -218,21 +213,19 @@ final class TransitionDSP: @unchecked Sendable {
         pitchVersion = -1
         // Songs are mono or stereo; anything else keeps its pitch.
         let shifts = isFloat && (1...2).contains(channels)
-        dry?.deallocate()
+        shifted?.deallocate()
         block?.deallocate()
-        dry = nil
+        shifted = nil
         block = nil
         blockFrames = max(maxFrames, 1)
         if shifts {
-            dry = .allocate(capacity: blockFrames * channels)
-            dry?.initialize(repeating: 0, count: blockFrames * channels)
+            shifted = .allocate(capacity: blockFrames * channels)
+            shifted?.initialize(repeating: 0, count: blockFrames * channels)
             block = .allocate(capacity: blockFrames * channels)
             block?.initialize(repeating: 0, count: blockFrames * channels)
         }
         shifter = shifts ? PitchShifter(sampleRate: sampleRate, channels: channels, maxTake: blockFrames) : nil
         isShifting = false
-        waiting = 0
-        waitingSong = 0
         if !formatNoted {
             formatNoted = true
             let interleaved = format.mFormatFlags & kAudioFormatFlagIsNonInterleaved == 0
@@ -253,19 +246,22 @@ final class TransitionDSP: @unchecked Sendable {
             shifter?.ratio = fresh.ratio
         }
         var range = CMTimeRange()
-        guard MTAudioProcessingTapGetSourceAudio(tap, frames, list, flagsOut, &range, framesOut) == noErr else { return }
+        // Once a block and no more: AVFoundation hands a second read in the same block the same
+        // audio again, or fails and leaves the song silent. The player also never gives more
+        // than the block it asked for, so nothing can be read ahead of what is played.
+        if MTAudioProcessingTapGetSourceAudio(tap, frames, list, flagsOut, &range, framesOut) != noErr {
+            guard isShifting, hasEnded else { return }
+            framesOut.pointee = 0
+        }
         if flagsOut.pointee & MTAudioProcessingTapFlags(kMTAudioProcessingTapFlag_StartOfStream) != 0 {
             // The song starts, or jumped: nothing read before belongs with what comes now.
-            shifter?.reset()
             isShifting = false
-            waiting = 0
-            waitingSong = 0
             if pitchRatio != 1 { startShifting(fading: false) }
         } else if !isShifting, pitchRatio != 1 {
             startShifting(fading: true)
         }
-        if isShifting, let shifted = shift(tap, frames: Int(frames), list: list, first: range, framesOut: framesOut, flagsOut: flagsOut) {
-            range = shifted
+        if isShifting, let delayed = shift(list, frames: Int(frames), read: range, framesOut: framesOut, flagsOut: flagsOut) {
+            range = delayed
         }
         process(list, frames: Int(framesOut.pointee), range: range)
     }
@@ -274,89 +270,76 @@ final class TransitionDSP: @unchecked Sendable {
         guard let shifter else { return }
         shifter.reset()
         isShifting = true
-        fadesIn = fading
+        hasEnded = false
         waiting = 0
         waitingSong = 0
+        fadeLeft = fading ? Self.fadeFrames : 0
     }
 
-    /// The block in `list`, just read, goes into the shifter and as much shifted audio takes its
-    /// place. The shifter needs to see further than it plays, so more of the song is read, which
-    /// a tap may do; what comes out is then still in time with the item. Returns the item time of
-    /// what is now in the block.
-    private func shift(_ tap: MTAudioProcessingTap, frames: Int, list: UnsafeMutablePointer<AudioBufferList>, first: CMTimeRange,
+    /// The block in `list`, just read, goes into the shifter, and shifted audio takes its place.
+    /// The shifter has to hear `lookahead` frames past what it gives, and none can be had before
+    /// they are played, so the sound runs that far behind the item from here on (`Meter.delay`):
+    /// a song starts after that much silence, one already playing goes on as it was until the
+    /// shifted one is there. Returns the item time of what is now in the block, which the
+    /// automation goes by, so the moves stay with the music.
+    private func shift(_ list: UnsafeMutablePointer<AudioBufferList>, frames: Int, read: CMTimeRange,
                        framesOut: UnsafeMutablePointer<CMItemCount>, flagsOut: UnsafeMutablePointer<MTAudioProcessingTapFlags>) -> CMTimeRange? {
-        guard let shifter, let dry, let block, frames > 0, frames <= blockFrames else { return nil }
+        guard let shifter, let shifted, let block, frames > 0, frames <= blockFrames else { return nil }
         let end = MTAudioProcessingTapFlags(kMTAudioProcessingTapFlag_EndOfStream)
         let buffers = Self.buffers(of: list)
-        var got = Int(framesOut.pointee), asked = frames
-        var range = first
-        var flags = flagsOut.pointee
-        let fades = fadesIn && got == frames
-        fadesIn = false
-        if fades {
-            for c in 0..<shifter.channels {
-                guard let from = Self.channel(c, of: buffers) else { continue }
-                for i in 0..<frames { dry[c * blockFrames + i] = from.start[i * from.step] }
+        let got = min(frames, max(0, Int(framesOut.pointee)))
+        if flagsOut.pointee & end != 0 { hasEnded = true }
+        if got > 0, read.start.isNumeric, read.duration.isNumeric, read.duration.seconds > 0 {
+            frameTime = read.duration.seconds / Double(got)
+            readTo = read.start.seconds + read.duration.seconds
+        } else {
+            readTo += Double(got) * frameTime
+        }
+
+        var written = 0
+        while written < frames {
+            // Past the end silence follows, which brings out the last of the song.
+            let isSong = written < got
+            let count = min(shifter.maxWrite, (isSong ? got : frames) - written)
+            shifter.write(count) { c in
+                isSong ? Self.channel(c, of: buffers).map { (UnsafePointer($0.start + written * $0.step), $0.step) } : nil
+            }
+            written += count
+        }
+        waiting += frames
+        waitingSong += got
+
+        let ready = min(frames, max(0, waiting - shifter.lookahead))
+        let early = frames - ready
+        let start = readTo - Double(waitingSong + early) * frameTime
+        shifter.take(ready) { c in (shifted + c * blockFrames, 1) }
+        if buffers.contains(where: { $0.mData == nil }) { Self.point(buffers, at: block, each: blockFrames, frames: frames) }
+        let fades = fadeLeft > 0
+        for c in 0..<shifter.channels {
+            guard let to = Self.channel(c, of: buffers) else { continue }
+            let from = shifted + c * blockFrames
+            for i in 0..<frames {
+                let before: Float = fades && i < got ? to.start[i * to.step] : 0
+                guard i >= early else {
+                    to.start[i * to.step] = before
+                    continue
+                }
+                let left = Float(max(0, fadeLeft - (i - early))) / Float(Self.fadeFrames)
+                to.start[i * to.step] = from[i - early] * (1 - left) + before * left
             }
         }
-        let wanted = frames + shifter.lookahead
-        trace("render \(frames) max \(blockFrames) got \(got) flags \(flags) at \(range.start.seconds * 44_100)+\(range.duration.seconds * 44_100) waiting \(waiting)")
-        while true {
-            if got > 0 {
-                if range.start.isValid, range.duration.isValid, range.duration.seconds > 0 {
-                    frameTime = range.duration.seconds / Double(got)
-                    readTo = range.start.seconds + range.duration.seconds
-                } else {
-                    readTo += Double(got) * frameTime
-                }
-                var written = 0
-                while written < got {
-                    let count = min(shifter.maxWrite, got - written)
-                    shifter.write(count) { c in
-                        Self.channel(c, of: buffers).map { (UnsafePointer($0.start + written * $0.step), $0.step) }
-                    }
-                    written += count
-                }
-                waiting += got
-                waitingSong += got
-            }
-            // Less than asked for: the song's end, or nothing more yet.
-            guard got == asked, waiting < wanted else { break }
-            asked = min(frames, wanted - waiting)
-            Self.point(buffers, at: block, each: blockFrames, frames: asked)
-            var more = CMItemCount()
-            range = CMTimeRange()
-            let status = MTAudioProcessingTapGetSourceAudio(tap, asked, list, &flags, &range, &more)
-            trace("  more \(asked): status \(status) got \(more) flags \(flags) at \(range.start.seconds * 44_100)+\(range.duration.seconds * 44_100)")
-            guard status == noErr else { break }
-            got = Int(more)
-        }
-        // Past the end silence follows, which brings out the last of the song.
-        while waiting < wanted {
-            let count = min(shifter.maxWrite, wanted - waiting)
-            shifter.write(count) { _ in nil }
-            waiting += count
-        }
-        let start = readTo - Double(waitingSong) * frameTime
-        let out = min(frames, waitingSong)
-        Self.point(buffers, at: block, each: blockFrames, frames: frames)
-        waiting -= shifter.take(frames) { c in Self.channel(c, of: buffers) }
-        waitingSong -= out
-        if fades {
-            for c in 0..<shifter.channels {
-                guard let to = Self.channel(c, of: buffers) else { continue }
-                for i in 0..<frames {
-                    let rise = Float(i) / Float(frames)
-                    to.start[i * to.step] = dry[c * blockFrames + i] * (1 - rise) + to.start[i * to.step] * rise
-                }
-            }
-        }
-        framesOut.pointee = CMItemCount(out)
-        // Ended only once the last of what was read has been handed on.
-        flagsOut.pointee = waitingSong > 0 ? flagsOut.pointee & ~end : flagsOut.pointee | (flags & end)
-        guard frameTime > 0 else { return nil }
+        fadeLeft = max(0, fadeLeft - ready)
+
+        // Ended only once the last of the song has been handed on.
+        let song = min(ready, waitingSong)
+        waiting -= ready
+        waitingSong -= song
+        framesOut.pointee = CMItemCount(hasEnded ? early + song : frames)
+        if hasEnded { flagsOut.pointee = waitingSong > 0 ? flagsOut.pointee & ~end : flagsOut.pointee | end }
+        // Nothing shifted in it yet: the song as it was, still in time.
+        guard ready > 0, frameTime > 0 else { return nil }
         return CMTimeRange(start: CMTime(seconds: start, preferredTimescale: 1_000_000),
-                           duration: CMTime(seconds: Double(out) * frameTime, preferredTimescale: 1_000_000))
+                           duration: CMTime(seconds: Double(framesOut.pointee) * frameTime, preferredTimescale: 1_000_000))
     }
 
     /// The list's buffers sit inline after its count; read them in place (the CoreAudio
@@ -454,7 +437,8 @@ final class TransitionDSP: @unchecked Sendable {
         blocks += 1
         let meter = Meter(peak: peak, rms: (sumSquares / Float(samples)).squareRoot(), time: start,
                           gain: automation.gain(at: start), highPass: highPassOn ? lastHighPass : Automation.highPassOff,
-                          lowPass: lowPassOn ? lastLowPass : 20_000, blocks: blocks)
+                          lowPass: lowPassOn ? lastLowPass : 20_000, blocks: blocks,
+                          delay: isShifting && fadeLeft == 0 ? Double(waiting) * frameTime : 0)
         _ = shared.withLockIfAvailable { $0.meter = meter }
     }
 

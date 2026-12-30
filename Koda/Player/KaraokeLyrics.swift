@@ -82,7 +82,7 @@ struct SyncedLyrics: View {
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 0.1)) { context in
-            let time = player.position(at: context.date) + Self.lead - offset
+            let time = player.soundPosition(at: context.date) + Self.lead - offset
             let current = Lyrics.index(of: time, in: lines)
             let interlude = Interlude(lines: lines, current: current, time: time)
             ScrollViewReader { proxy in
@@ -440,7 +440,7 @@ private struct KaraokeLine: View {
 
     var body: some View {
         TimelineView(.animation(paused: !player.wantsToPlay)) { context in
-            let time = player.position(at: context.date) + SyncedLyrics.lead - offset
+            let time = player.soundPosition(at: context.date) + SyncedLyrics.lead - offset
             VStack(alignment: alignment, spacing: 6) {
                 WordFlow(alignment: alignment, spacing: style.spacing) {
                     ForEach(Array(line.words.enumerated()), id: \.offset) { _, word in

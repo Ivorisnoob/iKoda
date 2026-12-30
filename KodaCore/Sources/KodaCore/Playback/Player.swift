@@ -437,6 +437,13 @@ public final class Player {
         return duration > 0 ? min(value, duration) : value
     }
 
+    /// The moment of the song that is heard at `date`, for what must move with the sound: a
+    /// song whose pitch is changed sounds a little behind its playhead.
+    public func soundPosition(at date: Date = Date()) -> TimeInterval {
+        let delay = avPlayer.currentItem.flatMap { TransitionDSP.of($0) }?.meter.delay ?? 0
+        return max(0, position(at: date) - delay)
+    }
+
     // MARK: - Starting playback
 
     /// Replace the queue and play from `index`.

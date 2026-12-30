@@ -63,10 +63,71 @@ struct ItemShelf: View {
     var onPlay: (Song) -> Void
 
     var body: some View {
-        ShelfView(title: shelf.title, strapline: shelf.strapline, seeAll: shelf.items.count > 6 ? .shelf(shelf) : nil) {
+        ShelfView(title: shelf.title, strapline: shelf.strapline, seeAll: Route.seeAll(shelf)) {
             ForEach(shelf.items) { item in
                 ItemCard(item: item, onPlay: onPlay)
             }
+        }
+    }
+}
+
+/// The rest of the account's Home, after Koda's own rows: more of YouTube Music's shelves each
+/// time the last of them comes into view, until there are none. Lazy on its own, since the
+/// Mac's page is not: nothing is asked for until this is scrolled to.
+struct MoreShelves: View {
+    let list: PagedList<Shelf>
+    @Environment(Player.self) private var player
+
+    var body: some View {
+        LazyVStack(alignment: .leading, spacing: Platform.isMac ? MacMetrics.sectionSpacing : 30) {
+            ForEach(Array(list.items.enumerated()), id: \.element.id) { index, shelf in
+                row(shelf)
+                    .onAppear { if index >= list.items.count - 2 { loadMore() } }
+            }
+            PagedListFooter(list: list)
+                .onAppear { if list.items.isEmpty { loadMore() } }
+        }
+        // Home loaded again is a new list: it starts over, and its foot asks again.
+        .id(ObjectIdentifier(list))
+    }
+
+    @ViewBuilder
+    private func row(_ shelf: Shelf) -> some View {
+        if Platform.isMac {
+            MacItemShelf(shelf: shelf)
+        } else {
+            ItemShelf(shelf: shelf) { player.startRadio(from: $0) }
+        }
+    }
+
+    private func loadMore() {
+        // Not the view's own task: scrolling past would cancel a page already on its way.
+        Task { await list.loadMore() }
+    }
+}
+
+/// Under a list still being read: a spinner while there is more, or what went wrong, with a way
+/// to ask again. Nothing once the list is whole.
+struct PagedListFooter<Item: Identifiable & Sendable>: View where Item.ID: Sendable {
+    let list: PagedList<Item>
+
+    var body: some View {
+        if let failure = list.failure {
+            VStack(spacing: 10) {
+                Text("Couldn't Load More").font(.scaled(.headline))
+                Text(failure.friendlyMessage)
+                    .font(.scaled(.subheadline))
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                Button("Try Again") { Task { await list.loadMore() } }
+                    .buttonStyle(.glass)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(20)
+        } else if !list.isComplete {
+            ProgressView()
+                .frame(maxWidth: .infinity)
+                .padding(20)
         }
     }
 }

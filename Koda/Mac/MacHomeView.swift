@@ -171,6 +171,7 @@ struct MacHomeView: View {
                 ForEach(content.charts) { MacItemCard(item: .playlist($0)) }
             }
         }
+        if let more = model.moreShelves { MoreShelves(list: more) }
     }
 
     /// Your Mix and Quick picks side by side; stacked when the window is too narrow for both.

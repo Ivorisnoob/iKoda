@@ -65,6 +65,9 @@ final class HomeModel {
     private(set) var spotlight: Spotlight?
     /// In season, YouTube Music's Christmas playlists and the top artists' Christmas songs.
     private(set) var holiday: HolidayMusic.Picks?
+    /// Signed in, the rest of the account's Home, read as the end of Koda's comes into view. Not in
+    /// the snapshot: its tokens don't outlast the page they came with.
+    private(set) var moreShelves: PagedList<Shelf>?
     /// The present's Christmas Mix, from the listener's plays this year; empty until read, or
     /// when there aren't enough plays to make one.
     private(set) var christmasMix: [Song] = []
@@ -151,19 +154,21 @@ final class HomeModel {
             let explorePage = try await explore
             content.trending = trending(explorePage).filter { !hidden.hides($0) }
             content.charts = await charts ?? []
-            let (title, songs, accountShelves) = await picks
+            let (title, songs, accountHome) = await picks
             content.quickPicksTitle = title
             let offered = songs.filter { !hidden.hides($0) }
             content.quickPicks = offered.isEmpty ? content.trending : offered
-            content.accountShelves = accountShelves.compactMap { shelf in
-                var shelf = shelf
-                shelf.items = shelf.items.filter { item in
-                    if case .song(let song) = item { return !hidden.hides(song) }
-                    return true
-                }
-                return shelf.items.count >= 3 ? shelf : nil
-            }
+            content.accountShelves = Self.offered(accountHome?.shelvesBesideQuickPicks ?? [], hidden: hidden)
             state = .loaded(content)
+            if let accountHome, let continuation = accountHome.continuation {
+                moreShelves = PagedList(leavingOut: accountHome.shelves.map(\.id), from: continuation) { token in
+                    var page = try await music.homeMore(token ?? continuation)
+                    page.items = HomeModel.offered(page.items, hidden: hidden)
+                    return page
+                }
+            } else {
+                moreShelves = nil
+            }
             loadedAt = Date()
             if includesMix, mix == nil, taste.isEmpty, !content.trending.isEmpty {
                 mix = Mix(artists: Array(Set(content.trending.map(Taste.leadArtist))).sorted().prefix(3).map { $0 },
@@ -191,6 +196,19 @@ final class HomeModel {
             isFromSnapshot = false
             Snapshot.save(Saved(content: content, mix: mix, artistPhotos: artistPhotos, loadedAt: loadedAt,
                                 latestReleases: latestReleases, similar: similar, spotlight: spotlight, holiday: holiday), snapshotName)
+        }
+    }
+
+    /// The account's shelves without what the listener asked not to be offered, and without those
+    /// that leaves next to nothing in.
+    nonisolated private static func offered(_ shelves: [Shelf], hidden: NotInterested) -> [Shelf] {
+        shelves.compactMap { shelf in
+            var shelf = shelf
+            shelf.items = shelf.items.filter { item in
+                if case .song(let song) = item { return !hidden.hides(song) }
+                return true
+            }
+            return shelf.items.count >= 3 ? shelf : nil
         }
     }
 
@@ -323,17 +341,14 @@ final class HomeModel {
     /// Signed in, the account's Quick picks from YouTube Music's own Home, as Koda for Android
     /// takes them. Otherwise, or when that comes back short, songs like the last one played or,
     /// with nothing played yet, the newest liked; with neither, nothing (trending fills in).
-    /// The account's other shelves come back with them, from the same pages.
-    private func quickPicks(music: YouTubeMusic, recent: [Song], liked: [Song], signedIn: Bool) async -> (String, [Song], [Shelf]) {
-        var shelves: [Shelf] = []
-        if signedIn, let home = try? await music.home() {
-            shelves = home.shelvesBesideQuickPicks
-            let songs = home.quickPicks
-            if songs.count >= 3 { return ("Quick picks", Array(songs.prefix(20)), shelves) }
-        }
-        guard let seed = recent.first ?? liked.first, let radio = try? await music.radio(for: seed.id) else { return ("Quick picks", [], shelves) }
+    /// The account's Home comes back with them, for its other shelves.
+    private func quickPicks(music: YouTubeMusic, recent: [Song], liked: [Song], signedIn: Bool) async -> (String, [Song], ShelfPage?) {
+        var home: ShelfPage?
+        if signedIn { home = try? await music.home() }
+        if let songs = home?.quickPicks, songs.count >= 3 { return ("Quick picks", Array(songs.prefix(20)), home) }
+        guard let seed = recent.first ?? liked.first, let radio = try? await music.radio(for: seed.id) else { return ("Quick picks", [], home) }
         let songs = Array(radio.songs.filter { $0.id != seed.id }.prefix(20))
-        return ("Quick picks", songs, shelves)
+        return ("Quick picks", songs, home)
     }
 
     private func trending(_ explore: ShelfPage?) -> [Song] {
@@ -533,6 +548,7 @@ struct HomeView: View {
                 }
             }
         }
+        if let more = model.moreShelves { MoreShelves(list: more) }
     }
 
     private func play(_ song: Song) {

@@ -48,29 +48,99 @@ struct MoodView: View {
     }
 }
 
-/// Every item of a shelf, in a grid.
+/// Every item of a shelf, in a grid: its own cards at once, then the rest of the list YouTube
+/// keeps behind the shelf (an artist's whole discography), a page at a time as the end nears.
 struct ShelfGridView: View {
     let shelf: Shelf
+    @Environment(AppModel.self) private var app
     @Environment(Player.self) private var player
+    @State private var list: PagedList<MusicItem>?
+
+    private var items: [MusicItem] { list?.items ?? shelf.items }
+
+    /// Music videos and live performances keep their wide frames, and play as the list they are.
+    /// Told from the shelf, not from what has loaded, so the grid never changes shape.
+    private var showsVideos: Bool {
+        !shelf.items.isEmpty && shelf.items.allSatisfy { item in
+            if case .song(let song) = item { return song.isVideo }
+            return false
+        }
+    }
 
     var body: some View {
+        content
+            .navigationTitle(shelf.title)
+            .onAppear {
+                // Coming back from an album finds the list as it was left.
+                guard list == nil else { return }
+                let whole = PagedList(shelf, music: app.music)
+                list = whole
+                Task { await whole.loadMore() }
+            }
+    }
+
+    @ViewBuilder
+    private var content: some View {
         if Platform.isMac {
             MacPage(spacing: 24) {
                 MacPageTitle(title: shelf.title, subtitle: shelf.strapline)
-                MacGrid(items: shelf.items) { item, side in MacItemCard(item: item, width: side) }
+                MacGrid(items: items, minimum: showsVideos ? CGFloat(240).scaled : MacMetrics.card) { item, side in
+                    card(item, width: side)
+                }
+                footer
             }
-            .navigationTitle(shelf.title)
         } else {
             ScrollView {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 150, maximum: 200), spacing: 16, alignment: .top)], spacing: 20) {
-                    ForEach(shelf.items) { item in
-                        ItemCard(item: item, width: 160) { player.startRadio(from: $0) }
+                VStack(spacing: 0) {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 150, maximum: 200), spacing: 16, alignment: .top)], spacing: 20) {
+                        ForEach(items) { card($0, width: 160) }
                     }
+                    .padding(20)
+                    footer
                 }
-                .padding(20)
             }
-            .navigationTitle(shelf.title)
         }
+    }
+
+    @ViewBuilder
+    private var footer: some View {
+        if let list { PagedListFooter(list: list) }
+    }
+
+    private func card(_ item: MusicItem, width: CGFloat) -> some View {
+        cover(item, width: width)
+            .onAppear { if items.suffix(10).contains(where: { $0.id == item.id }) { loadMore() } }
+    }
+
+    @ViewBuilder
+    private func cover(_ item: MusicItem, width: CGFloat) -> some View {
+        if showsVideos, case .song(let video) = item {
+            MusicVideoCard(video: video, width: width) { play(video) }
+        } else if Platform.isMac {
+            MacItemCard(item: item, width: width, subtitle: releaseLine(item))
+        } else {
+            ItemCard(item: item, width: width, subtitle: releaseLine(item)) { player.startRadio(from: $0) }
+        }
+    }
+
+    /// On an artist's own list, a release's year: it is what one is looked for by.
+    private func releaseLine(_ item: MusicItem) -> String? {
+        guard shelf.artist != nil, case .album(let album) = item else { return nil }
+        return album.releaseLine
+    }
+
+    private func play(_ video: Song) {
+        let videos = items.compactMap { item -> Song? in
+            if case .song(let song) = item { return song }
+            return nil
+        }
+        player.play(videos, startAt: videos.firstIndex { $0.id == video.id } ?? 0)
+    }
+
+    private func loadMore() {
+        guard let list else { return }
+        // Not the view's own task: opening an album would cancel a page already on its way.
+        Task { await list.loadMore() }
     }
 }
 

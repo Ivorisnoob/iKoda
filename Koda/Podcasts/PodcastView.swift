@@ -30,6 +30,16 @@ struct PodcastView: View {
         return library.podcasts.resumePoint(of: episodes[next]) > 0 ? "Resume" : "Play"
     }
 
+    /// The header's button. An episode already loaded carries on where it is, in its queue.
+    private func playNext() {
+        guard episodes.indices.contains(next) else { return }
+        if player.current?.id == episodes[next].id {
+            player.resume()
+        } else {
+            player.play(episodes, startAt: next)
+        }
+    }
+
     var body: some View {
         if Platform.isMac { macBody } else { phoneBody }
     }
@@ -44,7 +54,7 @@ struct PodcastView: View {
                 accent: palette.palette.accent,
                 playTitle: playTitle,
                 canPlay: !episodes.isEmpty,
-                play: { player.play(episodes, startAt: next) },
+                play: playNext,
                 shuffle: nil
             ) { side in
                 ArtworkView(artwork: podcast.artwork, size: side, cornerRadius: 12)
@@ -77,7 +87,7 @@ struct PodcastView: View {
                     description: state.value?.description,
                     accent: palette.palette.accent,
                     playTitle: playTitle,
-                    play: { if !episodes.isEmpty { player.play(episodes, startAt: next) } },
+                    play: playNext,
                     shuffle: nil)
 
                 AsyncContent(state: state, retry: load, placeholder: .placeholder(summary)) { page in

@@ -885,15 +885,17 @@ final class CloudLive {
             return
         }
         let songs = await resolve(entries.map(\.1), around: entries.firstIndex { $0.0 == currentID }, current: currentSong)
+        // A podcast episode comes over as a plain song; looked up, it is an episode again.
+        let playing = songs[currentSong.id].flatMap { $0.isEpisode ? $0 : nil } ?? currentSong
         var items: [QueueItem] = []
         for (id, video) in entries {
             if id == currentID {
-                items.append(QueueItem(song: currentSong, id: id))
+                items.append(QueueItem(song: playing, id: id))
             } else if let song = songs[video] {
                 items.append(QueueItem(song: song, id: id))
             }
         }
-        if items.isEmpty { items = [QueueItem(song: currentSong, id: currentID ?? UUID())] }
+        if items.isEmpty { items = [QueueItem(song: playing, id: currentID ?? UUID())] }
         let order = (state["unshuffled_order"] as? [String] ?? []).compactMap { Self.uuid($0) }
         let kept = Set(items.map(\.id))
         let queue = PlayQueue(handedOff: items, current: currentID, unshuffled: state["shuffle"] as? Bool == true ? order.filter { kept.contains($0) } : [],
@@ -921,10 +923,11 @@ final class CloudLive {
     /// queue where it knows them, the rest from YouTube Music, in a window around the current
     /// song (what plays next matters most; far history is dropped).
     private func resolve(_ ids: [String], around current: Int?, current song: Song) async -> [String: Song] {
-        var known: [String: Song] = [song.id: song]
+        var known: [String: Song] = [:]
         for entry in player.queue.items { known[entry.song.id] = entry.song }
         for liked in library.liked { known[liked.id] = known[liked.id] ?? liked }
         for event in library.history.prefix(500) { known[event.song.id] = known[event.song.id] ?? event.song }
+        for (id, episode) in library.podcasts.progress { known[id] = episode.episode }
         let center = current ?? 0
         let wanted = ids.enumerated().filter { $0.offset >= center - 30 && $0.offset <= center + 300 }.map(\.element)
         let missing = Array(NSOrderedSet(array: wanted.filter { known[$0] == nil })) as? [String] ?? []
@@ -936,6 +939,7 @@ final class CloudLive {
                 for song in found { known[song.id] = song }
             }
         }
+        known[song.id] = known[song.id] ?? song
         return known
     }
 

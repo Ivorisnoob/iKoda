@@ -301,6 +301,15 @@ import Testing
         player.stop()
     }
 
+    @Test func previousGoesBackALittleInAnEpisodeRatherThanToTheTop() {
+        let player = player()
+        player.play([song, episode], startAt: 1)
+        player.previous()
+        #expect(player.current?.id == "episode")
+        #expect(player.position() > 1100)
+        player.stop()
+    }
+
     @Test func theLockScreenSkipsWithinAnEpisodeOnly() {
         let player = player()
         let commands = MPRemoteCommandCenter.shared()

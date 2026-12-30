@@ -146,12 +146,21 @@ struct EpisodeCard: View {
     private var episode: Song { progress.episode }
     private var left: String { "\(EpisodeText.length(progress.left)) left" }
 
+    /// The one already playing is played or paused where it is, keeping its queue.
+    private func play() {
+        if player.current?.id == episode.id {
+            player.togglePlayPause(from: "the episode's card")
+        } else {
+            player.play([episode])
+        }
+    }
+
     var body: some View {
-        Button { player.play([episode]) } label: {
+        Button(action: play) {
             VStack(alignment: .leading, spacing: 6) {
                 if Platform.isMac {
                     MacCoverCard(artwork: episode.artwork, title: episode.title, subtitle: episode.artistLine,
-                                 onPlay: { player.play([episode]) })
+                                 onPlay: play)
                 } else {
                     CoverCard(artwork: episode.artwork, title: episode.title, subtitle: episode.artistLine)
                 }

@@ -240,8 +240,9 @@ public final class Player {
 
     /// Called when a song starts playing.
     public var onSongStarted: ((Song) -> Void)?
-    /// A song heard long enough to count as a play (`ListeningLedger`; never a podcast episode,
-    /// which isn't music to look back on): the play's id, the song, when it started and how long it has been heard. For the listening history.
+    /// A song heard long enough to count as a play (`ListeningLedger`): the play's id, the song,
+    /// when it started and how long it has been heard. For the listening history, which is of
+    /// music: a podcast episode is never reported.
     public var onPlayCounted: ((_ play: UUID, _ song: Song, _ started: Date, _ heard: TimeInterval) -> Void)?
     /// A play handed over from another device (`carryOn`) heard long enough, all of it
     /// together, to count: as `onPlayCounted`, `started` being the exact moment it started there.
@@ -359,7 +360,8 @@ public final class Player {
     /// Crossfade or AutoMix: the next song waits on the standby player.
     private var usesStandby: Bool { room == nil && (crossfades || autoMix) }
     /// Whether the current song overlaps with `next`: never into or out of a podcast episode,
-    /// whose last words would be talked over.
+    /// whose last words would be talked over. It still waits on the standby player, and goes
+    /// straight on when the current one ends (`itemEnded`).
     private func blends(into next: QueueItem) -> Bool {
         usesStandby && !next.song.isEpisode && queue.current?.song.isEpisode != true
     }
@@ -567,7 +569,8 @@ public final class Player {
     public func previous() {
         guard !isRedirected(.previous) else { return }
         if position() > 3 || queue.history.isEmpty && queue.repeatMode == .off {
-            seek(to: 0)
+            // In an episode a stray press goes back a little, rather than losing the place at the top.
+            if queue.current?.song.isEpisode == true { skip(by: -Self.episodeSkipBack) } else { seek(to: 0) }
             return
         }
         let before = queue.current?.id
@@ -828,9 +831,10 @@ public final class Player {
 
     // MARK: - Loading
 
-    /// Make the queue's current song the one AVFoundation plays, from `start` (or when nil, the
-    /// top of a song and where an episode was left), fading it in over `fadeIn` seconds when a skip faded the last one out. `rolling`: the song is under
-    /// way elsewhere, so the time spent loading is skipped as well.
+    /// Make the queue's current song the one AVFoundation plays, from `start` (nil: the top of a
+    /// song, where an episode was left), fading it in over `fadeIn` seconds when a skip faded the
+    /// last one out. `rolling`: the song is under way elsewhere, so the time spent loading is
+    /// skipped as well.
     private func loadCurrent(at given: TimeInterval? = nil, fadeIn: TimeInterval = 0, rolling: Bool = false) {
         generation += 1
         let token = generation
@@ -849,6 +853,12 @@ public final class Player {
             return
         }
         let start = given ?? startPoint(of: item.song)
+        if item.song.isEpisode, !avPlayer.automaticallyWaitsToMinimizeStalling {
+            // AutoMix leaves the player it started on the clock not waiting for the network, and
+            // that can't be changed while it runs: a long episode gets a fresh one.
+            retireMain(fading: 0)
+            adopt(AVQueuePlayer())
+        }
         // A song shown as playing from the old position would jump; show the new one at once.
         phase = .loading
         isBuffering = wantsToPlay
@@ -939,8 +949,7 @@ public final class Player {
               let currentId = occurrences[ObjectIdentifier(currentItem)], currentId == queue.current?.id else { return }
         let wanted = queue.peekNext(automatic: true)
         let queued = avPlayer.items().dropFirst()
-        let overlaps = wanted.map(blends(into:)) ?? usesStandby
-        if overlaps {
+        if usesStandby {
             removeFromQueuePlayer(queued)
             if let wanted, standby?.id == wanted.id { return }
         } else {
@@ -963,7 +972,7 @@ public final class Player {
             Task { _ = try? await audio(for: wanted.song) }
             return
         }
-        let onStandby = overlaps
+        let onStandby = usesStandby
         let withMix = mixes
         let withChannel = usesChannels
         Task {
@@ -974,7 +983,7 @@ public final class Player {
             guard token == nextGeneration, queue.current?.id == currentId,
                   queue.peekNext(automatic: true)?.id == wanted.id,
                   let playing = avPlayer.currentItem, occurrences[ObjectIdentifier(playing)] == currentId,
-                  avPlayer.items().count == 1, standby == nil, self.blends(into: wanted) == onStandby, mixes == withMix else { return }
+                  avPlayer.items().count == 1, standby == nil, usesStandby == onStandby, mixes == withMix else { return }
             occurrences[ObjectIdentifier(item)] = wanted.id
             preloaded.insert(ObjectIdentifier(item))
             trace("preloaded \(wanted.song.title)\(onStandby ? " on standby" : "")")
@@ -983,7 +992,8 @@ public final class Player {
                 let player = AVQueuePlayer()
                 player.isMuted = isMuted
                 // AutoMix starts it at a set moment on the clock, which needs it not to wait on its own.
-                if withMix { player.automaticallyWaitsToMinimizeStalling = false }
+                // A podcast episode never mixes, and rides out network waits from the start.
+                if withMix, blends(into: wanted) { player.automaticallyWaitsToMinimizeStalling = false }
                 player.insert(item, after: nil)
                 standby = (player, item, wanted.id, stream)
                 if withMix { planAutoMix() }
@@ -1108,7 +1118,7 @@ public final class Player {
     private func crossfade(from id: UUID) {
         guard usesStandby, wantsToPlay, !stopsAtEndOfSong,
               let item = avPlayer.currentItem, occurrences[ObjectIdentifier(item)] == id, queue.current?.id == id,
-              let standby, standby.id == queue.peekNext(automatic: true)?.id else { return }
+              let standby, let next = queue.peekNext(automatic: true), standby.id == next.id, blends(into: next) else { return }
         if mixes { AutoMixLog.note("no plan in time for \(queue.current?.song.title ?? "?"): plain \(crossfadeDuration.s1) s crossfade") }
         let left = item.forwardPlaybackEndTime.seconds - item.currentTime().seconds
         let fade = min(crossfadeDuration, max(1, left))
@@ -1256,7 +1266,7 @@ public final class Player {
     private func planAutoMix() {
         guard mixes, phase == .ready, let item = avPlayer.currentItem,
               let fromId = occurrences[ObjectIdentifier(item)], let from = queue.current, from.id == fromId,
-              let next = standby, let to = queue.peekNext(automatic: true), to.id == next.id,
+              let next = standby, let to = queue.peekNext(automatic: true), to.id == next.id, blends(into: to),
               let fromStream = currentStream, fromStream.videoId == from.song.id else { return }
         let key = PlanKey(from: fromId, to: next.id, outgoingRate: heardRate)
         if autoMixPlan?.key == key || planning == key { return }

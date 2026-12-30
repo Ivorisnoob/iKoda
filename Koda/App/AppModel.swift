@@ -474,7 +474,8 @@ final class AppModel {
             do {
                 let episodes = try await music.podcast(podcast.id).episodes
                 guard !episodes.isEmpty else { return }
-                player.play(episodes, startAt: library.podcasts.next(among: episodes))
+                let next = library.podcasts.next(among: episodes)
+                if player.current?.id == episodes[next].id { player.resume() } else { player.play(episodes, startAt: next) }
             } catch {
                 linkError = error.friendlyMessage
             }

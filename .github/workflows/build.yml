@@ -10,32 +10,66 @@ concurrency:
   group: build-${{ github.ref }}
   cancel-in-progress: true
 
+# actions: write is for deleting the candidate builds once the best one is published.
+permissions:
+  contents: read
+  actions: write
+
+env:
+  GH_TOKEN: ${{ github.token }}
+
 jobs:
+  # GitHub often has no Apple silicon Mac free, and drops a job that waited 15 minutes for one. So
+  # three kinds of Mac each build both apps at once, and `publish` keeps the best build that worked.
+  # Three jobs and no more: an account gets 5 Mac jobs at a time, over all branches.
+  #   xcode-27        the iOS 27 SDK, which has the audio schemas the new Siri uses
+  #                   (Koda/Intents/SiriSchemas.swift); without it that file is left out
+  #   macos-latest    Xcode 26 on Apple silicon, the fastest
+  #   macos-26-intel  Xcode 26 on Intel: slow, but there has always been one
+  # The macos-15 images can't build Koda: KodaCore's tests need macOS 26.
   build:
-    # Xcode 27 (preview image): the iOS 27 SDK has the audio schemas the new Siri uses
-    # (Koda/Intents/SiriSchemas.swift). Without it that file is left out and the app still builds.
-    runs-on: xcode-27
-    timeout-minutes: 45
+    name: build on ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [xcode-27, macos-latest, macos-26-intel]
+    runs-on: ${{ matrix.runner }}
+    # One runner failing isn't the run failing: `publish` fails when none of them built an app.
+    continue-on-error: true
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v7
 
       - name: Show toolchain
         run: |
           xcodebuild -version
-          xcodebuild -showsdks | grep -i ios
+          xcodebuild -showsdks | grep -i -E 'ios|macos'
+
+      # A job that waited long for its Mac may find both apps already published.
+      - name: Is the Mac app still needed?
+        id: any
+        run: bash .github/ci/needed.sh "Koda-mac-${{ github.sha }}"
 
       - name: Test KodaCore
+        if: steps.any.outputs.yes == 'true'
         working-directory: KodaCore
         run: swift test
 
       # Koda Cloud's client (Rust, koda-cloud/client), linked in as a static library
       # (CloudFFI/README.md). Without it the app still builds, with Koda Cloud left out.
       - uses: actions/checkout@v7
+        if: steps.any.outputs.yes == 'true'
         with:
           repository: Ivorisnoob/koda-cloud
           path: koda-cloud
 
-      - name: Build the Koda Cloud client
+      - name: Is the iPhone app still needed?
+        if: steps.any.outputs.yes == 'true'
+        id: ios
+        run: bash .github/ci/needed.sh "Koda-${{ github.sha }}"
+
+      - name: Build the Koda Cloud client for iPhone
+        if: steps.ios.outputs.yes == 'true'
         run: |
           set -euo pipefail
           command -v rustup >/dev/null || curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
@@ -44,20 +78,22 @@ jobs:
           CloudFFI/build-client.sh "$PWD/koda-cloud" ios
 
       - name: Build unsigned app
+        if: steps.ios.outputs.yes == 'true'
         run: |
           # Without pipefail the job passes on tail's exit status even when the build fails.
           set -o pipefail
           xcodebuild -project Koda.xcodeproj -scheme Koda -configuration Release \
-            -destination 'generic/platform=iOS' -derivedDataPath build \
+            -destination 'generic/platform=iOS' -derivedDataPath build-ios \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             'SWIFT_INCLUDE_PATHS="$(SRCROOT)/CloudFFI/include"' 'LIBRARY_SEARCH_PATHS="$(SRCROOT)/CloudFFI/lib/ios"' \
             build 2>&1 | tee build.log | tail -n 40 \
             || { echo "::group::Errors"; grep -E "error:" build.log | sort -u | head -100; echo "::endgroup::"; exit 1; }
 
       - name: Check the Koda Cloud client is in the app
+        if: steps.ios.outputs.yes == 'true'
         run: |
           # One of the protocol's context strings: present only when the client is linked in.
-          grep -q "koda-cloud/v1/chain-link-hash" build/Build/Products/Release-iphoneos/Koda.app/Koda \
+          grep -q "koda-cloud/v1/chain-link-hash" build-ios/Build/Products/Release-iphoneos/Koda.app/Koda \
             || { echo "::error::the app was built without the Koda Cloud client"; exit 1; }
 
       # The app and its widgets share a folder (an App Group) so the Now Playing widget can show
@@ -66,9 +102,10 @@ jobs:
       # the entitlement and nothing else (AltStore and SideStore then make a group of the
       # installer's own and say which in ALTAppGroups; see Shared/WidgetShare.swift).
       - name: Declare the app group
+        if: steps.ios.outputs.yes == 'true'
         run: |
           set -euo pipefail
-          app=build/Build/Products/Release-iphoneos/Koda.app
+          app=build-ios/Build/Products/Release-iphoneos/Koda.app
           # Inside out: a bundle's signature covers the ones in it.
           codesign --force --sign - "$app/PlugIns/KodaShare.appex"
           codesign --force --sign - --entitlements Koda-iOS.entitlements "$app/PlugIns/KodaWidgets.appex"
@@ -81,37 +118,35 @@ jobs:
 
       # Not signed for any device: AltStore, SideStore and Sideloadly sign it with the installer's own Apple ID.
       - name: Package .ipa
+        if: steps.ios.outputs.yes == 'true'
         run: |
           mkdir -p Payload
-          cp -R build/Build/Products/Release-iphoneos/Koda.app Payload/
+          cp -R build-ios/Build/Products/Release-iphoneos/Koda.app Payload/
           zip -qry Koda.ipa Payload
           ls -lh Koda.ipa
 
       - uses: actions/upload-artifact@v7
+        if: steps.ios.outputs.yes == 'true'
         with:
-          name: Koda-${{ github.sha }}
+          name: candidate-ios-${{ matrix.runner }}
           path: Koda.ipa
-          retention-days: 30
+          retention-days: 1
+          overwrite: true
 
-  # The Mac app: SwiftUI on AppKit (target KodaMac), one binary for Apple silicon and Intel.
-  # Ad-hoc signed: Apple silicon refuses to run unsigned code, and without a Developer ID there
-  # is nothing better to sign with. Same bundle id as the Catalyst app it replaced, so it opens
-  # the same library, settings and Keychain items. macos-latest (macOS 26, Apple silicon), a
-  # different pool from the iPhone job's xcode-27 image, since a mac job on xcode-27 kept waiting
-  # the queue's whole 15 minutes for a machine while the iPhone job had one. It still builds both
-  # architectures, and the deployment target, not the runner, sets the oldest macOS the app runs on.
-  mac:
-    runs-on: macos-latest
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v7
+      # The Mac app: SwiftUI on AppKit (target KodaMac), one binary for Apple silicon and Intel.
+      # Ad-hoc signed: Apple silicon refuses to run unsigned code, and without a Developer ID there
+      # is nothing better to sign with. Same bundle id as the Catalyst app it replaced, so it opens
+      # the same library, settings and Keychain items. Every runner builds both architectures, and
+      # the deployment target, not the runner, sets the oldest macOS the app runs on.
+      # It is built even when the iPhone app failed, as long as the tests passed.
+      - name: Is the Mac app still needed now?
+        if: ${{ !cancelled() && steps.ios.outcome == 'success' }}
+        id: mac
+        run: bash .github/ci/needed.sh "Koda-mac-${{ github.sha }}"
 
-      - uses: actions/checkout@v7
-        with:
-          repository: Ivorisnoob/koda-cloud
-          path: koda-cloud
-
-      - name: Build the Koda Cloud client
+      - name: Build the Koda Cloud client for the Mac
+        if: ${{ !cancelled() && steps.mac.outputs.yes == 'true' }}
+        id: mac-client
         run: |
           set -euo pipefail
           command -v rustup >/dev/null || curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
@@ -120,27 +155,79 @@ jobs:
           CloudFFI/build-client.sh "$PWD/koda-cloud" mac
 
       - name: Build universal Mac app
+        if: ${{ !cancelled() && steps.mac-client.outcome == 'success' }}
+        id: mac-app
         run: |
           set -o pipefail
           xcodebuild -project Koda.xcodeproj -scheme KodaMac -configuration Release \
-            -destination 'generic/platform=macOS' -derivedDataPath build \
+            -destination 'generic/platform=macOS' -derivedDataPath build-mac \
             ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO \
             'SWIFT_INCLUDE_PATHS="$(SRCROOT)/CloudFFI/include"' 'LIBRARY_SEARCH_PATHS="$(SRCROOT)/CloudFFI/lib/mac"' \
             build 2>&1 | tee build.log | tail -n 40 \
             || { echo "::group::Errors"; grep -E "error:" build.log | sort -u | head -100; echo "::endgroup::"; exit 1; }
-          lipo -info build/Build/Products/Release/Koda.app/Contents/MacOS/Koda
-          grep -q "koda-cloud/v1/chain-link-hash" build/Build/Products/Release/Koda.app/Contents/MacOS/Koda \
+          lipo -info build-mac/Build/Products/Release/Koda.app/Contents/MacOS/Koda
+          grep -q "koda-cloud/v1/chain-link-hash" build-mac/Build/Products/Release/Koda.app/Contents/MacOS/Koda \
             || { echo "::error::the Mac app was built without the Koda Cloud client"; exit 1; }
 
       # The install window: Koda and Applications laid out on Packaging/dmg-background.tiff
       # by Finder, the disk wearing Koda's icon (see Packaging/make-dmg.sh).
       - name: Package .dmg
+        if: ${{ !cancelled() && steps.mac-app.outcome == 'success' }}
+        id: mac-dmg
         run: |
-          Packaging/make-dmg.sh build/Build/Products/Release/Koda.app Koda.dmg
+          Packaging/make-dmg.sh build-mac/Build/Products/Release/Koda.app Koda.dmg
           ls -lh Koda.dmg
 
       - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() && steps.mac-dmg.outcome == 'success' }}
+        with:
+          name: candidate-mac-${{ matrix.runner }}
+          path: Koda.dmg
+          retention-days: 1
+          overwrite: true
+
+  # Publishes one .ipa and one .dmg: from xcode-27 when it built them, else macos-latest, else Intel.
+  # It has no `needs`: it runs beside the builds, so the .ipa is out as soon as the choice is settled
+  # and not when the slowest Mac is done. The run's summary says which runner each app came from.
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    env:
+      RUNNERS: xcode-27 macos-latest macos-26-intel
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Pick the iPhone app
+        id: ios
+        run: bash .github/ci/pick.sh ios
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Koda-${{ github.sha }}
+          path: picked/Koda.ipa
+          if-no-files-found: error
+          retention-days: 30
+          overwrite: true
+
+      - name: Pick the Mac app
+        if: ${{ !cancelled() }}
+        id: mac
+        run: bash .github/ci/pick.sh mac
+
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() && steps.mac.outcome == 'success' }}
         with:
           name: Koda-mac-${{ github.sha }}
-          path: Koda.dmg
+          path: picked/Koda.dmg
+          if-no-files-found: error
           retention-days: 30
+          overwrite: true
+
+      # Any left over (a fork's pull request can't delete) go by themselves after a day.
+      - name: Delete the candidates
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" \
+            -q '.artifacts[] | select(.name | startswith("candidate-")) | .id' |
+            while read -r id; do gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$id"; done

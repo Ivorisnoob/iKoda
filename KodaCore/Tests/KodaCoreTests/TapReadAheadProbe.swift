@@ -40,7 +40,7 @@ extension SpeedAndPitchTests {
                     case "nil": buffers[i].mData = nil
                     default: buffers[i].mData = kept[i].mData
                     }
-                    buffers[i].mDataByteSize = memory == "nil" ? 0 : UInt32(count * 4 * Int(buffers[i].mNumberChannels))
+                    buffers[i].mDataByteSize = UInt32(count * 4 * Int(buffers[i].mNumberChannels))
                 }
                 var flags = MTAudioProcessingTapFlags(0), range = CMTimeRange(), got = CMItemCount()
                 let status = MTAudioProcessingTapGetSourceAudio(tap, count, list, &flags, &range, &got)

@@ -121,6 +121,14 @@ final class TransitionDSP: @unchecked Sendable {
 
     // MARK: Pitch
 
+    /// Temporary, for TapReadAheadProbe.
+    static let trace = OSAllocatedUnfairLock(initialState: [String]())
+    private func trace(_ line: @autoclosure () -> String) {
+        guard label == "probe" else { return }
+        let line = line()
+        Self.trace.withLock { if $0.count < 60 { $0.append(line) } }
+    }
+
     /// One pitch for every channel, as the ratio every frequency moves by.
     private static let pitch = OSAllocatedUnfairLock(initialState: (ratio: 1.0, version: 0))
 
@@ -196,6 +204,7 @@ final class TransitionDSP: @unchecked Sendable {
     // MARK: Rendering
 
     private func prepare(_ format: AudioStreamBasicDescription, maxFrames: Int) {
+        trace("prepare max \(maxFrames)")
         sampleRate = format.mSampleRate > 0 ? format.mSampleRate : 44_100
         isFloat = format.mFormatID == kAudioFormatLinearPCM && format.mFormatFlags & kAudioFormatFlagIsFloat != 0
             && format.mBitsPerChannel == 32
@@ -291,6 +300,7 @@ final class TransitionDSP: @unchecked Sendable {
             }
         }
         let wanted = frames + shifter.lookahead
+        trace("render \(frames) max \(blockFrames) got \(got) flags \(flags) at \(range.start.seconds * 44_100)+\(range.duration.seconds * 44_100) waiting \(waiting)")
         while true {
             if got > 0 {
                 if range.start.isValid, range.duration.isValid, range.duration.seconds > 0 {
@@ -316,7 +326,9 @@ final class TransitionDSP: @unchecked Sendable {
             Self.point(buffers, at: block, each: blockFrames, frames: asked)
             var more = CMItemCount()
             range = CMTimeRange()
-            guard MTAudioProcessingTapGetSourceAudio(tap, asked, list, &flags, &range, &more) == noErr else { break }
+            let status = MTAudioProcessingTapGetSourceAudio(tap, asked, list, &flags, &range, &more)
+            trace("  more \(asked): status \(status) got \(more) flags \(flags) at \(range.start.seconds * 44_100)+\(range.duration.seconds * 44_100)")
+            guard status == noErr else { break }
             got = Int(more)
         }
         // Past the end silence follows, which brings out the last of the song.

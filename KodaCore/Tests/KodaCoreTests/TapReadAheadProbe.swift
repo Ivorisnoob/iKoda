@@ -7,7 +7,7 @@ import Testing
 /// Temporary: what AVFoundation hands a tap that reads further than it plays. Removed once known.
 extension SpeedAndPitchTests {
 @Suite struct TapReadAheadProbe {
-    enum Way: String, CaseIterable { case twiceOwn, twiceNil, twiceSame, bigOwn, bigNil, bigThenRest }
+    enum Way: String, CaseIterable { case twiceOwn, twiceNil, twiceSame, bigOwn, bigNil, bigThenRest, always }
 
     final class Tap: @unchecked Sendable {
         let way: Way
@@ -47,12 +47,12 @@ extension SpeedAndPitchTests {
                 var heard = "none"
                 if got > 0, let data = buffers[0].mData?.assumingMemoryBound(to: Float.self) {
                     let step = Int(buffers[0].mNumberChannels)
-                    heard = "\(Int(data[0] * 1_048_576))...\(Int(data[(Int(got) - 1) * step] * 1_048_576))"
+                    heard = "\(data[0] * 1_048_576)...\(data[(Int(got) - 1) * step] * 1_048_576)"
                 }
-                return "[\(memory) \(count): status \(status) got \(got) flags \(flags) bytes \(buffers[0].mDataByteSize) samples \(heard) at \(Int(range.start.seconds * 44_100))+\(Int(range.duration.seconds * 44_100))]"
+                return "[\(memory) \(count): status \(status) got \(got) flags \(flags) bytes \(buffers[0].mDataByteSize) samples \(heard) at \(range.start.seconds * 44_100)+\(range.duration.seconds * 44_100)]"
             }
             var line = "\(way.rawValue) call \(n) frames \(frames) max \(most) buffers \(buffers.count)x\(kept.first?.mNumberChannels ?? 0): "
-            let isAhead = n == 0 || n == 5
+            let isAhead = n == 0 || n == 5 || way == .always
             switch way {
             case _ where !isAhead: line += read(frames, "sys")
             case .twiceOwn: line += read(frames, "sys") + read(frames, "own")
@@ -60,6 +60,7 @@ extension SpeedAndPitchTests {
             case .twiceSame: line += read(frames, "sys") + read(frames, "sys")
             case .bigOwn: line += read(frames + Self.ahead, "own")
             case .bigNil: line += read(frames + Self.ahead, "nil")
+            case .always: line += read(frames, "sys") + read(1024, "own")
             case .bigThenRest: line += read(min(frames, 256), "own") + read(1024, "own") + read(1024, "own")
             }
             for i in buffers.indices {
@@ -67,7 +68,7 @@ extension SpeedAndPitchTests {
                 if let data = kept[i].mData { memset(data, 0, Int(kept[i].mDataByteSize)) }
             }
             out.pointee = frames
-            if n < 8 { lines.withLock { [line] in $0.append(line) } }
+            if n < 12 { lines.withLock { [line] in $0.append(line) } }
         }
     }
 
@@ -93,6 +94,28 @@ extension SpeedAndPitchTests {
         return item
     }
 
+    private func say(_ lines: [String]) {
+        for line in lines { FileHandle.standardError.write(Data("PROBE \(line)\n".utf8)) }
+    }
+
+    /// The real channel, with what it was given each time.
+    @MainActor private func real(_ file: URL, semitones: Int) async throws {
+        TransitionDSP.trace.withLock { $0 = [] }
+        TransitionDSP.setPitch(semitones: semitones)
+        defer { TransitionDSP.setPitch(semitones: 0) }
+        let item = AVPlayerItem(url: file)
+        _ = await TransitionDSP.attach(to: item, label: "probe")
+        let track = try #require(try await item.asset.loadTracks(withMediaType: .audio).first)
+        let output = AVAssetReaderAudioMixOutput(audioTracks: [track], audioSettings: nil)
+        output.audioMix = item.audioMix
+        let reader = try AVAssetReader(asset: item.asset)
+        reader.add(output)
+        reader.startReading()
+        var frames = 0
+        while let sample = output.copyNextSampleBuffer() { frames += CMSampleBufferGetNumSamples(sample) }
+        say(["REAL \(semitones): \(frames) frames"] + TransitionDSP.trace.withLock { $0 })
+    }
+
     @MainActor @Test func whatATapIsGiven() async throws {
         let file = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).wav")
         let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 2))
@@ -103,6 +126,7 @@ extension SpeedAndPitchTests {
         defer { try? FileManager.default.removeItem(at: file) }
 
         var report: [String] = []
+        for _ in 0..<3 { try await real(file, semitones: 12) }
         for way in Way.allCases {
             let tap = Tap(way)
             let item = try await item(file, tap)
@@ -114,7 +138,8 @@ extension SpeedAndPitchTests {
             reader.startReading()
             var frames = 0
             while let sample = output.copyNextSampleBuffer() { frames += CMSampleBufferGetNumSamples(sample) }
-            report += ["READER \(way.rawValue): \(frames) frames, status \(reader.status.rawValue) \(String(describing: reader.error))"] + tap.lines.withLock { $0 }
+            report = ["READER \(way.rawValue): \(frames) frames, status \(reader.status.rawValue) \(String(describing: reader.error))"] + tap.lines.withLock { $0 }
+                say(report)
         }
         for way in Way.allCases {
             for rate in [Float(1), 1.5] {
@@ -126,11 +151,11 @@ extension SpeedAndPitchTests {
                 player.defaultRate = rate
                 player.play()
                 try await Task.sleep(for: .seconds(3))
-                report += ["PLAYER \(way.rawValue) at \(rate): \(player.timeControlStatus.rawValue) time \(item.currentTime().seconds) \(String(describing: item.error))"] + tap.lines.withLock { $0 }
+                report = ["PLAYER \(way.rawValue) at \(rate): \(player.timeControlStatus.rawValue) time \(item.currentTime().seconds) \(String(describing: item.error))"] + tap.lines.withLock { $0 }
+                say(report)
                 player.pause()
             }
         }
-        for line in report { print("PROBE", line) }
         Issue.record("the probe always stops the build")
     }
 }

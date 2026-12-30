@@ -1,0 +1,126 @@
+name: Runner test
+
+# Which GitHub Mac runners are free, and which of them can build Koda. Only for the
+# experiment/runners branch; never merge it.
+# An account gets 5 Mac jobs at once, so each round asks for exactly 5: one machine per label,
+# which builds both apps. macos-latest and macos-26 are the same image, so only one is here.
+on:
+  push:
+    branches: [experiment/runners]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: build ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: xcode-27, xcode: "" }
+          - { runner: macos-latest, xcode: "" }
+          - { runner: macos-15, xcode: /Applications/Xcode_26.3.app }
+          - { runner: macos-26-intel, xcode: "" }
+          - { runner: macos-15-intel, xcode: /Applications/Xcode_26.3.app }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          repository: Ivorisnoob/koda-cloud
+          path: koda-cloud
+
+      - name: Choose Xcode
+        if: matrix.xcode != ''
+        run: sudo xcode-select -s "${{ matrix.xcode }}"
+
+      - name: Show toolchain
+        run: sw_vers; uname -m; xcodebuild -version; xcodebuild -showsdks | grep -i -E 'ios|macos'
+
+      - name: Test KodaCore
+        id: tests
+        continue-on-error: true
+        timeout-minutes: 20
+        working-directory: KodaCore
+        run: swift test
+
+      - name: Build the Koda Cloud client
+        run: |
+          set -euo pipefail
+          command -v rustup >/dev/null || curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+          export PATH="$HOME/.cargo/bin:$PATH"
+          rustup target add aarch64-apple-ios aarch64-apple-darwin x86_64-apple-darwin
+          CloudFFI/build-client.sh "$PWD/koda-cloud" ios
+          CloudFFI/build-client.sh "$PWD/koda-cloud" mac
+
+      - name: Build iPhone app
+        id: ios
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          xcodebuild -project Koda.xcodeproj -scheme Koda -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath build-ios \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            'SWIFT_INCLUDE_PATHS="$(SRCROOT)/CloudFFI/include"' 'LIBRARY_SEARCH_PATHS="$(SRCROOT)/CloudFFI/lib/ios"' \
+            build 2>&1 | tee ios.log | tail -n 20 \
+            || { echo "::group::Errors"; grep -E "error:" ios.log | sort -u | head -60; echo "::endgroup::"; exit 1; }
+          app=build-ios/Build/Products/Release-iphoneos/Koda.app
+          grep -q "koda-cloud/v1/chain-link-hash" "$app/Koda"
+          codesign --force --sign - "$app/PlugIns/KodaShare.appex"
+          codesign --force --sign - --entitlements Koda-iOS.entitlements "$app/PlugIns/KodaWidgets.appex"
+          codesign --force --sign - --entitlements Koda-iOS.entitlements "$app"
+          codesign --verify --deep --strict "$app"
+          for bundle in "$app" "$app/PlugIns/KodaWidgets.appex"; do
+            codesign -d --entitlements - --xml "$bundle" 2>/dev/null | grep -q group.ivors.Koda
+          done
+          mkdir -p Payload && cp -R "$app" Payload/ && zip -qry Koda.ipa Payload && ls -lh Koda.ipa
+
+      - name: Upload .ipa
+        if: steps.ios.outcome == 'success'
+        uses: actions/upload-artifact@v7
+        with:
+          name: Koda-ios-${{ matrix.runner }}
+          path: Koda.ipa
+          retention-days: 7
+
+      - name: Build Mac app
+        id: mac
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          xcodebuild -project Koda.xcodeproj -scheme KodaMac -configuration Release \
+            -destination 'generic/platform=macOS' -derivedDataPath build-mac \
+            ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO \
+            'SWIFT_INCLUDE_PATHS="$(SRCROOT)/CloudFFI/include"' 'LIBRARY_SEARCH_PATHS="$(SRCROOT)/CloudFFI/lib/mac"' \
+            build 2>&1 | tee mac.log | tail -n 20 \
+            || { echo "::group::Errors"; grep -E "error:" mac.log | sort -u | head -60; echo "::endgroup::"; exit 1; }
+          lipo -info build-mac/Build/Products/Release/Koda.app/Contents/MacOS/Koda
+          grep -q "koda-cloud/v1/chain-link-hash" build-mac/Build/Products/Release/Koda.app/Contents/MacOS/Koda
+
+      - name: Result
+        if: always()
+        run: |
+          echo "RESULT ${{ matrix.runner }} tests=${{ steps.tests.outcome }} ios=${{ steps.ios.outcome }} mac=${{ steps.mac.outcome }}" | tee -a "$GITHUB_STEP_SUMMARY"
+          [ "${{ steps.ios.outcome }}" = success ] && [ "${{ steps.mac.outcome }}" = success ]
+
+  # Four more looks at the queue, spread over the next hour or two, after the builds are done
+  # with their machines. always(): a job that never got a machine must not end the test.
+  round-1:
+    needs: build
+    if: always()
+    uses: ./.github/workflows/runner-probe.yml
+    with: { wait-minutes: 1 }
+  round-2:
+    needs: round-1
+    if: always()
+    uses: ./.github/workflows/runner-probe.yml
+  round-3:
+    needs: round-2
+    if: always()
+    uses: ./.github/workflows/runner-probe.yml
+  round-4:
+    needs: round-3
+    if: always()
+    uses: ./.github/workflows/runner-probe.yml

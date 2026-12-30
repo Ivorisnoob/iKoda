@@ -1,0 +1,29 @@
+name: Runner probe
+
+# One round of the runner test: wait, then ask for one machine of each kind and do almost nothing
+# with it. How long each job sat in the queue is read afterwards from the API (created_at to
+# started_at). Called by runner-test.yml.
+on:
+  workflow_call:
+    inputs:
+      wait-minutes:
+        type: number
+        default: 15
+
+jobs:
+  wait:
+    runs-on: ubuntu-latest
+    steps:
+      - run: sleep $(( ${{ inputs.wait-minutes }} * 60 ))
+
+  probe:
+    needs: wait
+    name: probe ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [xcode-27, macos-latest, macos-15, macos-26-intel, macos-15-intel]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 5
+    steps:
+      - run: sw_vers -productVersion; uname -m

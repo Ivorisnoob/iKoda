@@ -7,7 +7,7 @@ import Testing
 /// Temporary: what AVFoundation hands a tap that reads further than it plays. Removed once known.
 extension SpeedAndPitchTests {
 @Suite struct TapReadAheadProbe {
-    enum Way: String, CaseIterable { case twiceOwn, twiceNil, twiceSame, bigOwn, bigNil, bigThenRest, always }
+    enum Way: String, CaseIterable { case mostOnce, mostAlways, doubleAlways, bigOwn, bigNil, twiceNil, lessThenRest }
 
     final class Tap: @unchecked Sendable {
         let way: Way
@@ -52,16 +52,15 @@ extension SpeedAndPitchTests {
                 return "[\(memory) \(count): status \(status) got \(got) flags \(flags) bytes \(buffers[0].mDataByteSize) samples \(heard) at \(range.start.seconds * 44_100)+\(range.duration.seconds * 44_100)]"
             }
             var line = "\(way.rawValue) call \(n) frames \(frames) max \(most) buffers \(buffers.count)x\(kept.first?.mNumberChannels ?? 0): "
-            let isAhead = n == 0 || n == 5 || way == .always
+            let isAhead = n == 0 || n == 5 || way == .mostAlways || way == .doubleAlways
             switch way {
             case _ where !isAhead: line += read(frames, "sys")
-            case .twiceOwn: line += read(frames, "sys") + read(frames, "own")
-            case .twiceNil: line += read(frames, "sys") + read(frames, "nil")
-            case .twiceSame: line += read(frames, "sys") + read(frames, "sys")
+            case .mostOnce, .mostAlways: line += read(most, "own")
+            case .doubleAlways: line += read(frames * 2, "nil")
             case .bigOwn: line += read(frames + Self.ahead, "own")
             case .bigNil: line += read(frames + Self.ahead, "nil")
-            case .always: line += read(frames, "sys") + read(1024, "own")
-            case .bigThenRest: line += read(min(frames, 256), "own") + read(1024, "own") + read(1024, "own")
+            case .twiceNil: line += read(frames, "sys") + read(frames, "nil")
+            case .lessThenRest: line += read(frames / 2, "nil") + read(frames / 2, "nil") + read(frames, "nil")
             }
             for i in buffers.indices {
                 buffers[i] = kept[i]
@@ -72,22 +71,26 @@ extension SpeedAndPitchTests {
         }
     }
 
-    @MainActor private func item(_ file: URL, _ tap: Tap) async throws -> AVPlayerItem {
-        let item = AVPlayerItem(url: file)
+    private nonisolated static func make(_ tap: Tap) -> MTAudioProcessingTap? {
         var callbacks = MTAudioProcessingTapCallbacks(
             version: kMTAudioProcessingTapCallbacksVersion_0, clientInfo: Unmanaged.passRetained(tap).toOpaque(),
-            init: { _, info, storage in storage.pointee = info }, finalize: nil,
+            init: { _, info, storage in storage.pointee = info }, finalize: { _ in },
             prepare: { tap, most, _ in
                 Unmanaged<Tap>.fromOpaque(MTAudioProcessingTapGetStorage(tap)).takeUnretainedValue().most = Int(most)
-            }, unprepare: nil,
+            }, unprepare: { _ in },
             process: { tap, frames, _, list, out, flags in
                 Unmanaged<Tap>.fromOpaque(MTAudioProcessingTapGetStorage(tap)).takeUnretainedValue().render(tap, Int(frames), list, out, flags)
             })
         var made: MTAudioProcessingTap?
         MTAudioProcessingTapCreate(kCFAllocatorDefault, &callbacks, kMTAudioProcessingTapCreationFlag_PreEffects, &made)
+        return made
+    }
+
+    @MainActor private func item(_ file: URL, _ tap: Tap) async throws -> AVPlayerItem {
+        let item = AVPlayerItem(url: file)
         let track = try #require(try await item.asset.loadTracks(withMediaType: .audio).first)
         let parameters = AVMutableAudioMixInputParameters(track: track)
-        parameters.audioTapProcessor = made
+        parameters.audioTapProcessor = Self.make(tap)
         let mix = AVMutableAudioMix()
         mix.inputParameters = [parameters]
         item.audioMix = mix
@@ -126,7 +129,6 @@ extension SpeedAndPitchTests {
         defer { try? FileManager.default.removeItem(at: file) }
 
         var report: [String] = []
-        for _ in 0..<3 { try await real(file, semitones: 12) }
         for way in Way.allCases {
             let tap = Tap(way)
             let item = try await item(file, tap)

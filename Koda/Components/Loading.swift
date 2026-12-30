@@ -65,9 +65,11 @@ struct AsyncContent<Value, Content: View>: View {
 
 /// Play and Shuffle side by side, in clear glass so the page's colours show through without tinting them.
 struct PlayShuffleButtons: View {
+    var playTitle = "Play"
     var shuffleTitle = "Shuffle"
     let play: () -> Void
-    let shuffle: () -> Void
+    /// None where shuffling makes no sense, as for a podcast.
+    let shuffle: (() -> Void)?
     @State private var taps = 0
 
     var body: some View {
@@ -76,15 +78,17 @@ struct PlayShuffleButtons: View {
                 taps += 1
                 play()
             } label: {
-                Label("Play", systemImage: "play.fill")
+                Label(playTitle, systemImage: "play.fill")
                     .frame(maxWidth: .infinity)
             }
-            Button {
-                taps += 1
-                shuffle()
-            } label: {
-                Label(shuffleTitle, systemImage: shuffleTitle == "Shuffle" ? "shuffle" : "dot.radiowaves.left.and.right")
-                    .frame(maxWidth: .infinity)
+            if let shuffle {
+                Button {
+                    taps += 1
+                    shuffle()
+                } label: {
+                    Label(shuffleTitle, systemImage: shuffleTitle == "Shuffle" ? "shuffle" : "dot.radiowaves.left.and.right")
+                        .frame(maxWidth: .infinity)
+                }
             }
         }
         .font(.scaled(.body).weight(.semibold))

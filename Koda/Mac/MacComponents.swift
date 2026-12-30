@@ -179,6 +179,13 @@ struct MacItemCard: View {
             }
             .buttonStyle(.plain)
             .contextMenu { PinMenuItem(pin: .playlist(playlist)) }
+        case .podcast(let podcast):
+            NavigationLink(value: Route.podcast(podcast)) {
+                MacCoverCard(artwork: podcast.artwork, title: podcast.title, subtitle: podcast.author, width: width,
+                             onPlay: { app.playPodcast(podcast) })
+            }
+            .buttonStyle(.plain)
+            .contextMenu { CollectionMenuItems(item: item) }
         case .artist(let artist):
             MacArtistCard(artist: artist, width: width * 0.88)
         }
@@ -354,10 +361,11 @@ struct MacCollectionHeader<Cover: View, Actions: View>: View {
     var detail: String?
     var description: String?
     var accent: Color = .accentColor
+    var playTitle = "Play"
     var shuffleTitle = "Shuffle"
     var canPlay = true
     let play: () -> Void
-    let shuffle: () -> Void
+    let shuffle: (() -> Void)?
     /// Drawn at the side it is given: smaller in a narrow window.
     @ViewBuilder var cover: (CGFloat) -> Cover
     @ViewBuilder var actions: () -> Actions
@@ -434,7 +442,7 @@ struct MacCollectionHeader<Cover: View, Actions: View>: View {
                     }
                 }
                 HStack(spacing: 10) {
-                    MacPlayButtons(shuffleTitle: shuffleTitle, play: play, shuffle: shuffle)
+                    MacPlayButtons(playTitle: playTitle, shuffleTitle: shuffleTitle, play: play, shuffle: shuffle)
                         .disabled(!canPlay)
                     actions()
                 }
@@ -452,22 +460,25 @@ struct MacCollectionHeader<Cover: View, Actions: View>: View {
 /// Play and Shuffle (or Radio) at their natural width: a filled button for the main action,
 /// a glass one beside it.
 struct MacPlayButtons: View {
+    var playTitle = "Play"
     var shuffleTitle = "Shuffle"
     let play: () -> Void
-    let shuffle: () -> Void
+    let shuffle: (() -> Void)?
 
     var body: some View {
         HStack(spacing: 10) {
             Button(action: play) {
-                Label("Play", systemImage: "play.fill")
+                Label(playTitle, systemImage: "play.fill")
                     .padding(.horizontal, 10)
             }
             .buttonStyle(.glassProminent)
-            Button(action: shuffle) {
-                Label(shuffleTitle, systemImage: shuffleTitle == "Shuffle" ? "shuffle" : "dot.radiowaves.left.and.right")
-                    .padding(.horizontal, 6)
+            if let shuffle {
+                Button(action: shuffle) {
+                    Label(shuffleTitle, systemImage: shuffleTitle == "Shuffle" ? "shuffle" : "dot.radiowaves.left.and.right")
+                        .padding(.horizontal, 6)
+                }
+                .buttonStyle(.glass)
             }
-            .buttonStyle(.glass)
         }
         .font(.scaled(.body).weight(.semibold))
         .controlSize(.large)
@@ -700,7 +711,7 @@ private struct MacTrackRow: View {
             }
             HStack(spacing: 4) {
                 DownloadIndicator(song: song)
-                likeButton
+                if !song.isEpisode { likeButton }
             }
             .frame(width: 40, alignment: .trailing)
             if let people { people }

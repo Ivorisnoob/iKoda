@@ -92,7 +92,7 @@ struct SavedSongsView: View {
     private var songs: [Song] {
         switch source {
         case .recent: return library.recent
-        case .downloaded: return downloads.songs
+        case .downloaded: return downloads.tracks
         // Read when the page draws; downloads finishing redraw it.
         case .offline: return downloads.store.completeSongs
         case .liked: break

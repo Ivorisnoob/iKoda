@@ -6,6 +6,9 @@ enum Route: Hashable {
     case album(AlbumSummary)
     case artist(ArtistSummary)
     case playlist(PlaylistSummary)
+    /// A podcast and its episodes, and the page of all of them.
+    case podcast(PodcastSummary)
+    case podcasts
     case mood(Mood)
     /// A plain list of songs the app already holds: liked, recently played.
     case songs(title: String, source: SongSource)
@@ -68,6 +71,7 @@ enum Route: Hashable {
         case .album(let a): self = .album(a)
         case .artist(let a): self = .artist(a)
         case .playlist(let p): self = .playlist(p)
+        case .podcast(let p): self = .podcast(p)
         case .song: return nil
         }
     }
@@ -119,6 +123,10 @@ private struct RouteDestinations: ViewModifier {
         case .album(let album): AlbumView(summary: album)
         case .artist(let artist): ArtistView(summary: artist)
         case .playlist(let playlist): PlaylistView(summary: playlist)
+        case .podcast(let podcast): PodcastView(summary: podcast)
+        case .podcasts: PodcastsView()
+        // The Podcasts tile among Search's moods.
+        case .mood(let mood) where mood.browseId == YouTubeMusic.podcastsPage: PodcastsView()
         case .mood(let mood): MoodView(mood: mood)
         case .songs(let title, let source): SavedSongsView(title: title, source: source)
         case .shelf(let shelf): ShelfGridView(shelf: shelf)
@@ -153,7 +161,7 @@ extension Route {
     /// Pages that open out of a cover; the rest push as usual.
     var zooms: Bool {
         switch self {
-        case .album, .artist, .playlist, .userPlaylist: true
+        case .album, .artist, .playlist, .podcast, .userPlaylist: true
         default: false
         }
     }
@@ -165,6 +173,7 @@ extension Route {
         case .album(let album): .album(AlbumSummary(id: album.id, title: "", artistLine: ""))
         case .artist(let artist): .artist(ArtistSummary(id: artist.id, name: ""))
         case .playlist(let playlist): .playlist(PlaylistSummary(id: playlist.id, title: ""))
+        case .podcast(let podcast): .podcast(PodcastSummary(id: podcast.id, title: ""))
         default: self
         }
     }

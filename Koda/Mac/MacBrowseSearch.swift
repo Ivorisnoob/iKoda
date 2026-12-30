@@ -166,6 +166,8 @@ struct MacSearchResultsView: View {
         case .songs: MacTrackList(songs: found.songs + found.videos) { player.startRadio(from: (found.songs + found.videos)[$0]) }
         case .albums: MacGrid(items: found.albums) { album, side in MacItemCard(item: .album(album), width: side) }
         case .playlists: MacGrid(items: found.playlists) { playlist, side in MacItemCard(item: .playlist(playlist), width: side) }
+        case .podcasts: MacGrid(items: found.podcasts) { podcast, side in MacItemCard(item: .podcast(podcast), width: side) }
+        case .episodes: MacEpisodeList(episodes: found.episodes, showsShow: true) { player.play([found.episodes[$0]]) }
         case .artists: MacGrid(items: found.artists, minimum: MacMetrics.artistCard) { artist, side in MacArtistCard(artist: artist, width: side) }
         }
     }
@@ -210,6 +212,16 @@ struct MacSearchResultsView: View {
         }
         if !found.playlists.isEmpty {
             MacShelf(title: "Playlists") { ForEach(found.playlists) { MacItemCard(item: .playlist($0)) } }
+        }
+        if !found.podcasts.isEmpty {
+            MacShelf(title: "Podcasts") { ForEach(found.podcasts) { MacItemCard(item: .podcast($0)) } }
+        }
+        if !found.episodes.isEmpty {
+            VStack(alignment: .leading, spacing: 12) {
+                MacSectionTitle(title: "Episodes")
+                    .padding(.horizontal, MacMetrics.gutter)
+                MacEpisodeList(episodes: found.episodes, showsShow: true) { player.play([found.episodes[$0]]) }
+            }
         }
         if !found.videos.isEmpty {
             MacShelf(title: "Videos") { ForEach(found.videos) { MacItemCard(item: .song($0)) } }
@@ -269,7 +281,8 @@ private struct MacTopResult: View {
         case .artist(let a): ["Artist", a.subtitle].compactMap { $0 }.joined(separator: " · ")
         case .album(let a): a.cardSubtitle
         case .playlist(let p): ["Playlist", p.subtitle].compactMap { $0 }.joined(separator: " · ")
-        case .song(let s): ["Song", s.artistLine].joined(separator: " · ")
+        case .podcast(let p): ["Podcast", p.author].compactMap { $0 }.joined(separator: " · ")
+        case .song(let s): [s.isEpisode ? "Episode" : "Song", s.artistLine].joined(separator: " · ")
         }
     }
 }

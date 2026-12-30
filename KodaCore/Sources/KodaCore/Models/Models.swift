@@ -68,10 +68,13 @@ public struct Song: Identifiable, Hashable, Codable, Sendable {
     /// A music video or upload rather than the audio track itself.
     public var isVideo: Bool
     public var year: Int?
+    /// Set for a podcast episode, whose `artistLine` is then the show; nil for a song.
+    public var episode: EpisodeInfo?
 
     public init(
         id: String, title: String, artistLine: String, artists: [ArtistRef] = [], album: AlbumRef? = nil,
-        duration: TimeInterval? = nil, artwork: Artwork? = nil, isVideo: Bool = false, year: Int? = nil
+        duration: TimeInterval? = nil, artwork: Artwork? = nil, isVideo: Bool = false, year: Int? = nil,
+        episode: EpisodeInfo? = nil
     ) {
         self.id = id
         self.title = title
@@ -82,6 +85,7 @@ public struct Song: Identifiable, Hashable, Codable, Sendable {
         self.artwork = artwork
         self.isVideo = isVideo
         self.year = year
+        self.episode = episode
     }
 }
 
@@ -144,6 +148,7 @@ public enum MusicItem: Identifiable, Hashable, Codable, Sendable {
     case album(AlbumSummary)
     case artist(ArtistSummary)
     case playlist(PlaylistSummary)
+    case podcast(PodcastSummary)
 
     public var id: String {
         switch self {
@@ -151,6 +156,7 @@ public enum MusicItem: Identifiable, Hashable, Codable, Sendable {
         case .album(let a): "a:" + a.id
         case .artist(let a): "r:" + a.id
         case .playlist(let p): "p:" + p.id
+        case .podcast(let p): "c:" + p.id
         }
     }
 
@@ -160,6 +166,7 @@ public enum MusicItem: Identifiable, Hashable, Codable, Sendable {
         case .album(let a): a.title
         case .artist(let a): a.name
         case .playlist(let p): p.title
+        case .podcast(let p): p.title
         }
     }
 
@@ -169,6 +176,7 @@ public enum MusicItem: Identifiable, Hashable, Codable, Sendable {
         case .album(let a): a.artwork
         case .artist(let a): a.artwork
         case .playlist(let p): p.artwork
+        case .podcast(let p): p.artwork
         }
     }
 }
@@ -244,11 +252,11 @@ public struct ShelfPage: Sendable {
         }
     }
 
-    /// Every song on the page, in shelf order, each once.
+    /// Every song on the page, in shelf order, each once; podcast episodes aren't songs.
     public var songs: [Song] {
         var seen = Set<String>()
         return shelves.flatMap(\.items).compactMap { item in
-            guard case .song(let song) = item, !song.title.trimmingCharacters(in: .whitespaces).isEmpty,
+            guard case .song(let song) = item, !song.isEpisode, !song.title.trimmingCharacters(in: .whitespaces).isEmpty,
                   seen.insert(song.id).inserted else { return nil }
             return song
         }
@@ -312,16 +320,20 @@ public struct SearchResults: Sendable {
     public var artists: [ArtistSummary]
     public var playlists: [PlaylistSummary]
     public var videos: [Song]
+    /// Podcasts, and their episodes.
+    public var podcasts: [PodcastSummary] = []
+    public var episodes: [Song] = []
 
     public var isEmpty: Bool {
         top == nil && songs.isEmpty && albums.isEmpty && artists.isEmpty && playlists.isEmpty && videos.isEmpty
+            && podcasts.isEmpty && episodes.isEmpty
     }
 
     public static let empty = SearchResults(top: nil, topSongs: [], songs: [], albums: [], artists: [], playlists: [], videos: [])
 }
 
 public enum SearchFilter: String, CaseIterable, Sendable, Identifiable {
-    case all, songs, albums, artists, playlists
+    case all, songs, albums, artists, playlists, podcasts, episodes
 
     public var id: String { rawValue }
 
@@ -333,6 +345,8 @@ public enum SearchFilter: String, CaseIterable, Sendable, Identifiable {
         case .albums: "EgWKAQIYAWoSEAUQCRADEAoQBBAQEBUQDhAR"
         case .artists: "EgWKAQIgAWoSEAUQCRADEAoQBBAQEBUQDhAR"
         case .playlists: "EgeKAQQoADgBahIQBRAJEAMQChAEEBAQFRAOEBE%3D"
+        case .podcasts: "EgWKAQJQAWoSEAUQCRADEAoQBBAQEBUQDhAR"
+        case .episodes: "EgWKAQJIAWoSEAUQCRADEAoQBBAQEBUQDhAR"
         }
     }
 }

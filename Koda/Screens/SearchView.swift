@@ -39,6 +39,8 @@ final class SearchModel {
                 switch item {
                 case .playlist(let playlist): if let art = playlist.artwork { covers.append(art) }
                 case .album(let album): if let art = album.artwork { covers.append(art) }
+                case .podcast(let podcast): if let art = podcast.artwork { covers.append(art) }
+                case .song(let song) where song.isEpisode: if let art = song.artwork { covers.append(art) }
                 default: break
                 }
             }
@@ -334,6 +336,8 @@ struct SearchResultsView: View {
         case .albums: grid(found.albums.map(MusicItem.album))
         case .artists: artistList(found.artists)
         case .playlists: grid(found.playlists.map(MusicItem.playlist))
+        case .podcasts: grid(found.podcasts.map(MusicItem.podcast))
+        case .episodes: episodeList(found.episodes)
         }
     }
 
@@ -373,6 +377,20 @@ struct SearchResultsView: View {
                 }
             }
         }
+        if !found.podcasts.isEmpty {
+            ShelfView(title: "Podcasts") {
+                ForEach(found.podcasts) { podcast in
+                    ItemCard(item: .podcast(podcast), width: 140) { _ in }
+                }
+            }
+        }
+        if !found.episodes.isEmpty {
+            VStack(alignment: .leading, spacing: 4) {
+                SectionHeader(title: "Episodes")
+                    .padding(.horizontal, 20)
+                episodeList(found.episodes)
+            }
+        }
         if !found.videos.isEmpty {
             VStack(alignment: .leading, spacing: 4) {
                 SectionHeader(title: "Videos")
@@ -388,6 +406,15 @@ struct SearchResultsView: View {
         LazyVStack(spacing: 0) {
             ForEach(Array(songs.enumerated()), id: \.offset) { _, song in
                 SongRow(song: song) { player.startRadio(from: song) }
+            }
+        }
+        .padding(.horizontal, 20)
+    }
+
+    private func episodeList(_ episodes: [Song]) -> some View {
+        LazyVStack(spacing: 0) {
+            ForEach(episodes) { episode in
+                EpisodeRow(episode: episode, showsShow: true) { player.play([episode]) }
             }
         }
         .padding(.horizontal, 20)
@@ -457,6 +484,8 @@ extension SearchFilter {
         case .albums: "Albums"
         case .artists: "Artists"
         case .playlists: "Playlists"
+        case .podcasts: "Podcasts"
+        case .episodes: "Episodes"
         }
     }
 }
@@ -517,7 +546,8 @@ private struct TopResultCard: View {
         case .artist(let a): ["Artist", a.subtitle].compactMap { $0 }.joined(separator: " · ")
         case .album(let a): a.cardSubtitle
         case .playlist(let p): ["Playlist", p.subtitle].compactMap { $0 }.joined(separator: " · ")
-        case .song(let s): ["Song", s.artistLine].joined(separator: " · ")
+        case .podcast(let p): ["Podcast", p.author].compactMap { $0 }.joined(separator: " · ")
+        case .song(let s): [s.isEpisode ? "Episode" : "Song", s.artistLine].joined(separator: " · ")
         }
     }
 }

@@ -9,6 +9,12 @@ struct SongMenuItems: View {
     @Environment(Library.self) private var library
 
     var body: some View {
+        // An episode isn't liked, mixed or looked up on other music services.
+        if song.isEpisode { EpisodeMenuItems(episode: song) } else { songItems }
+    }
+
+    @ViewBuilder
+    private var songItems: some View {
         Section {
             Button("Play Next", systemImage: "text.line.first.and.arrowtriangle.forward") { player.playNext([song]) }
             Button("Add to Queue", systemImage: "text.line.last.and.arrowtriangle.forward") { player.addToQueue([song]) }

@@ -38,6 +38,17 @@ extension PlaylistPage {
     }
 }
 
+extension PodcastPage {
+    public static func placeholder(_ podcast: PodcastSummary) -> PodcastPage {
+        let episodes = Song.placeholders(8).map { song in
+            var song = song
+            song.episode = EpisodeInfo(showId: podcast.id, published: "Dec 21, 2026")
+            return song
+        }
+        return PodcastPage(podcast: podcast, episodes: episodes)
+    }
+}
+
 extension ArtistPage {
     public static func placeholder(_ artist: ArtistSummary) -> ArtistPage {
         ArtistPage(artist: artist, description: nil, banner: nil, topSongs: Song.placeholders(5), allSongsPlaylistId: nil,

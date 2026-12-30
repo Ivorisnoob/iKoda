@@ -58,6 +58,11 @@ extension YouTubeMusic {
         try await library("FEmusic_library_corpus_artists").compactMap { if case .artist(let a) = $0 { return a }; return nil }
     }
 
+    /// Podcasts the account follows, from the page Koda for Android reads them from.
+    public func libraryPodcasts() async throws -> [PodcastSummary] {
+        try await library("FEmusic_library_non_music_audio_list").compactMap { if case .podcast(let p) = $0 { return p }; return nil }
+    }
+
     /// A library page and its continuations.
     private func library(_ browseId: String, limit: Int = 5000) async throws -> [MusicItem] {
         var root = try await api.music("browse", ["browseId": browseId], signing: .required)

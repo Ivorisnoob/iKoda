@@ -106,6 +106,12 @@ struct ItemCard: View {
             }
             .buttonStyle(.plain)
             .contextMenu { CollectionMenuItems(item: item) } preview: { CollectionPreview(item: item, subtitle: subtitle) }
+        case .podcast(let podcast):
+            NavigationLink(value: Route.podcast(podcast)) {
+                CoverCard(artwork: podcast.artwork, title: podcast.title, subtitle: subtitle ?? podcast.author, width: width, zoom: .podcast(podcast))
+            }
+            .buttonStyle(.plain)
+            .contextMenu { CollectionMenuItems(item: item) } preview: { CollectionPreview(item: item, subtitle: subtitle) }
         case .artist(let artist):
             NavigationLink(value: Route.artist(artist)) {
                 ArtistCard(artist: artist, width: width * 0.8)
@@ -175,6 +181,17 @@ struct CollectionMenuItems: View {
                 SendToFriendButton(item: CloudSendItem(artist: artist))
                 SendToDeviceMenu(item: CloudSendItem(artist: artist))
             }
+        case .podcast(let podcast):
+            Section {
+                Button("Play", systemImage: "play") { app.playPodcast(podcast) }
+            }
+            Section {
+                let following = library.podcasts.isFollowing(podcast.id)
+                Button(following ? "Unfollow" : "Follow", systemImage: following ? "minus.circle" : "plus") {
+                    library.podcasts.toggleFollow(podcast)
+                }
+                ShareLink(item: podcast.link) { Label("Share", systemImage: "square.and.arrow.up") }
+            }
         case .song:
             EmptyView()
         }
@@ -210,6 +227,7 @@ struct CollectionPreview: View {
         case .album(let album): album.cardSubtitle
         case .playlist(let playlist): playlist.subtitle
         case .artist(let artist): artist.subtitle ?? "Artist"
+        case .podcast(let podcast): podcast.author ?? "Podcast"
         case .song(let song): song.artistLine
         }
     }

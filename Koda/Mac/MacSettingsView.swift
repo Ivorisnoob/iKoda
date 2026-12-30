@@ -846,7 +846,9 @@ private struct MacStoragePane: View {
         @Bindable var player = player
         @Bindable var settings = app.settings
         MacSettingsGroup(title: "Downloads", footer: "Downloaded songs play without a connection and stay until you remove them.") {
-            MacSettingsRow(title: "Downloaded songs", detail: "\(downloads.songs.count) songs · \(downloads.bytes.formatted(.byteCount(style: .file)))") {
+            let episodes = downloads.episodes.count
+            let counts = "\(downloads.tracks.count) songs" + (episodes == 0 ? "" : episodes == 1 ? " · 1 episode" : " · \(episodes) episodes")
+            MacSettingsRow(title: "Downloaded songs", detail: "\(counts) · \(downloads.bytes.formatted(.byteCount(style: .file)))") {
                 Button("Remove All…") { confirmsRemoveAll = true }.disabled(downloads.songs.isEmpty)
             }
         }

@@ -48,17 +48,19 @@ struct MiniPlayer: View {
             PlayPauseButton(size: 20)
             // A room's faces take its place; a swipe still skips.
             if !isInline, room.room == nil, room.joining == nil {
+                // In an episode it skips ahead, past an advert, rather than leaving it.
+                let isEpisode = player.current?.isEpisode == true
                 Button {
-                    player.next()
+                    if isEpisode { player.skip(by: Player.episodeSkipAhead) } else { player.next() }
                 } label: {
-                    Image(systemName: "forward.fill")
+                    Image(systemName: isEpisode ? "goforward.30" : "forward.fill")
                         .font(.scaledSystem(size: 18))
                         .frame(width: 36, height: 36)
                         .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
                 .disabled(player.current == nil)
-                .accessibilityLabel("Next")
+                .accessibilityLabel(isEpisode ? "Ahead 30 Seconds" : "Next")
             }
         }
         .padding(.leading, 6)

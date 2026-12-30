@@ -16,8 +16,11 @@ public final class Downloads {
         case downloaded
     }
 
-    /// Downloaded songs and those on their way, most recently added first.
+    /// Downloaded songs and podcast episodes, and those on their way, most recently added first.
     public private(set) var songs: [Song] = []
+    /// The two apart: songs are listed in Library's Downloads, episodes under Podcasts.
+    public var tracks: [Song] { songs.filter { !$0.isEpisode } }
+    public var episodes: [Song] { songs.filter(\.isEpisode) }
     /// Space downloads take, updated as each finishes.
     public private(set) var bytes: Int64 = 0
     private var states: [String: State] = [:]

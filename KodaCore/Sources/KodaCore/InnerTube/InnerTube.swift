@@ -344,6 +344,51 @@ public final class YouTubeMusic: Sendable {
         return (rows.map(\.song), rows.map(\.setVideoId), next == continuation ? nil : next)
     }
 
+    // MARK: Podcasts
+
+    /// A show: its own page and its playlist asked for together, either of them enough.
+    public func podcast(_ id: String) async throws -> PodcastPage {
+        try await page("podcast|\(id)") { try await self.fetchPodcast(id) }
+    }
+
+    private func fetchPodcast(_ id: String) async throws -> PodcastPage {
+        let playlistId = String(id.trimmingPrefix(PodcastSummary.prefix))
+        let showId = PodcastSummary.prefix + playlistId
+        async let show = try? api.music("browse", ["browseId": showId])
+        async let list = api.music("browse", ["browseId": "VL" + playlistId])
+        let shown = await show
+        var listed: JSON?
+        do {
+            listed = try await list
+        } catch {
+            if shown == nil { throw error }
+        }
+        guard let page = Pages.podcast(show: shown, list: listed, id: showId) else { throw MusicError.badResponse(200) }
+        return page
+    }
+
+    /// The next page of a show's episodes.
+    public func podcastMore(_ podcast: PodcastSummary, continuation: String) async throws -> (episodes: [Song], notes: [String: String], continuation: String?) {
+        let root = try await api.music("browse", ["continuation": continuation])
+        let page = Pages.podcastMore(root, of: podcast)
+        return (page.episodes, page.notes, page.continuation == continuation ? nil : page.continuation)
+    }
+
+    /// YouTube Music's Podcasts page, which Explore's Podcasts button opens.
+    public static let podcastsPage = "FEmusic_non_music_audio"
+
+    /// Shows and episodes to find something in: YouTube Music's Podcasts page, or when it has
+    /// nothing to give, the popular episodes on Explore.
+    public func podcastShelves() async throws -> [Shelf] {
+        try await page("podcasts") { [api] in
+            if let root = try? await api.music("browse", ["browseId": Self.podcastsPage]) {
+                let shelves = Pages.podcastShelves(Pages.shelves(root))
+                if !shelves.isEmpty { return shelves }
+            }
+            return Pages.podcastShelves(Pages.shelves(try await api.music("browse", ["browseId": "FEmusic_explore"])))
+        }
+    }
+
     /// Every track of a playlist, following continuations.
     func playlistSongs(_ browseId: String, limit: Int = 1000) async throws -> [Song] {
         let root = try await api.music("browse", ["browseId": browseId])

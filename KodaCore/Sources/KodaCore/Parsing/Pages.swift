@@ -20,7 +20,7 @@ enum Pages {
             // Told apart by layout, not title, which is in the listener's language.
             if quickPicks.isEmpty, entries.first?["musicResponsiveListItemRenderer"].exists == true {
                 quickPicks = shelf.items.compactMap { item in
-                    guard case .song(let song) = item, !song.title.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
+                    guard case .song(let song) = item, !song.isEpisode, !song.title.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
                     return song
                 }
             }
@@ -52,18 +52,25 @@ enum Pages {
             let titleRuns = title.runs
             let artwork = card["thumbnail"].bestThumbnail
             let subtitleRuns = card["subtitle"].runs
-            if let target = titleRuns.first?.link ?? card["onTap"].browseTarget {
+            let episodeId = titleRuns.first?["navigationEndpoint"]["watchEndpoint"]["videoId"].nonEmpty
+                ?? card["onTap"]["watchEndpoint"]["videoId"].nonEmpty
+            if let episodeId, Rows.isEpisode(subtitleRuns) {
+                results.top = .song(Rows.asEpisode(Song(id: episodeId, title: title.text, artistLine: "", artwork: artwork), subtitleRuns))
+            } else if let target = titleRuns.first?.link ?? card["onTap"].browseTarget {
                 let name = title.text
                 if target.isArtist {
                     results.top = .artist(ArtistSummary(id: target.id, name: name, subtitle: segmentAfterLabel(subtitleRuns), artwork: artwork))
                     let fallback = (line: name, artists: [ArtistRef(id: target.id, name: name)])
                     results.topSongs = card["contents"].array.compactMap { Rows.song(listRow: $0["musicResponsiveListItemRenderer"], fallbackArtist: fallback) }
+                        .filter { !$0.isEpisode }
                 } else if target.isAlbum {
                     let by = Rows.byline(subtitleRuns)
                     results.top = .album(AlbumSummary(id: target.id, title: name, artistLine: by.line, artists: by.artists,
                                                       year: Rows.year(subtitleRuns), kind: Rows.kind(subtitleRuns), artwork: artwork))
                 } else if target.isPlaylist {
                     results.top = .playlist(PlaylistSummary(id: String(target.id.trimmingPrefix("VL")), title: name, subtitle: segmentAfterLabel(subtitleRuns), artwork: artwork))
+                } else if target.isPodcast {
+                    results.top = .podcast(PodcastSummary(id: target.id, title: name, author: Rows.podcastAuthor(subtitleRuns), artwork: artwork))
                 }
             } else if let videoId = titleRuns.first?["navigationEndpoint"]["watchEndpoint"]["videoId"].nonEmpty {
                 let by = Rows.byline(subtitleRuns)
@@ -95,13 +102,19 @@ enum Pages {
         results.albums = dedupe(results.albums)
         results.artists = dedupe(results.artists)
         results.playlists = dedupe(results.playlists)
+        results.podcasts = dedupe(results.podcasts)
+        results.episodes = dedupe(results.episodes)
         return results
     }
 
     private static func add(_ item: MusicItem, row: JSON, to results: inout SearchResults) {
         switch item {
         case .song(let song):
-            // Podcast episodes link a non-music page from their title.
+            if song.isEpisode {
+                results.episodes.append(song)
+                return
+            }
+            // Anything else whose title links a page of its own isn't a song.
             if Rows.columns(row).first?.runs.contains(where: { $0.link != nil }) == true { return }
             if song.isVideo { results.videos.append(song) } else { results.songs.append(song) }
         case .album(let album): results.albums.append(album)
@@ -110,6 +123,7 @@ enum Pages {
             let label = Rows.columns(row).dropFirst().first.map { Rows.plainText($0.runs) } ?? ""
             if !label.hasPrefix("Profile") { results.artists.append(artist) }
         case .playlist(let playlist): results.playlists.append(playlist)
+        case .podcast(let podcast): results.podcasts.append(podcast)
         }
     }
 

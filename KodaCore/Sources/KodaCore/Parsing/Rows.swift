@@ -12,6 +12,9 @@ enum PageType: String {
     case userChannel = "MUSIC_PAGE_TYPE_USER_CHANNEL"
     case album = "MUSIC_PAGE_TYPE_ALBUM"
     case playlist = "MUSIC_PAGE_TYPE_PLAYLIST"
+    case podcast = "MUSIC_PAGE_TYPE_PODCAST_SHOW_DETAIL_PAGE"
+    /// An episode's own page (`MPED…`, the video id after it).
+    case episode = "MUSIC_PAGE_TYPE_NON_MUSIC_AUDIO_TRACK_PAGE"
 }
 
 struct BrowseTarget {
@@ -22,6 +25,8 @@ struct BrowseTarget {
     var isArtist: Bool { pageType == .artist || pageType == .userChannel || (pageType == nil && id.hasPrefix("UC")) }
     var isAlbum: Bool { pageType == .album || (pageType == nil && id.hasPrefix("MPRE")) }
     var isPlaylist: Bool { pageType == .playlist || (pageType == nil && id.hasPrefix("VL")) }
+    var isPodcast: Bool { pageType == .podcast || (pageType == nil && id.hasPrefix(PodcastSummary.prefix)) }
+    var isEpisode: Bool { pageType == .episode || (pageType == nil && id.hasPrefix("MPED")) }
 }
 
 extension JSON {
@@ -123,6 +128,79 @@ enum Rows {
         return type != "MUSIC_VIDEO_TYPE_ATV"
     }
 
+    // MARK: Podcast episodes
+
+    /// Whether a row is a podcast episode: it names the show it is from. YouTube's own mark isn't
+    /// enough. Labels upload songs into "podcasts" too, so Trending and New music videos have
+    /// songs marked as episodes, by an artist and with no show; those stay songs.
+    static func isEpisode(_ runs: [JSON]) -> Bool { runs.contains { $0.link?.isPodcast == true } }
+
+    /// The show and the date among an episode's fields. The show is the one that links a
+    /// podcast's page; YouTube's date is the unlinked text with a number in it that isn't a
+    /// count of views or a length ("Dec 21, 2026", "1d ago").
+    static func episode(_ runs: [JSON]) -> (show: String?, info: EpisodeInfo) {
+        let show = runs.first { $0.link?.isPodcast == true }
+        let published = segments(runs).lazy.filter { $0.allSatisfy { $0.link == nil } }.map(plainText).first { text in
+            text.contains(where: \.isNumber) && duration(text) == nil && spokenDuration(text) == nil
+                && !text.hasSuffix("views") && !text.hasSuffix("view") && !text.hasSuffix("plays")
+        }
+        return (show?["text"].string?.trimmingCharacters(in: .whitespaces),
+                EpisodeInfo(showId: show?.link?.id, published: published))
+    }
+
+    /// `song`, read as any row is, as the episode it is.
+    static func asEpisode(_ song: Song, _ runs: [JSON]) -> Song {
+        let (show, info) = episode(runs)
+        var song = song
+        song.episode = info
+        song.isVideo = false
+        song.album = nil
+        song.year = nil
+        if let show {
+            song.artistLine = show
+            song.artists = []
+        } else if song.artistLine == info.published {
+            // With no link among them, the date was the first text that read as a name.
+            song.artistLine = ""
+            song.artists = []
+        }
+        return song
+    }
+
+    /// "2 hr 37 min", "37 min", "45 sec": how an episode's card writes its length.
+    static func spokenDuration(_ text: String) -> TimeInterval? {
+        let words = text.replacingOccurrences(of: "•", with: " ").split(separator: " ")
+        guard !words.isEmpty, words.count.isMultiple(of: 2) else { return nil }
+        var total: TimeInterval = 0
+        for index in stride(from: 0, to: words.count, by: 2) {
+            guard let amount = Double(words[index]) else { return nil }
+            switch words[index + 1] {
+            case "hr", "hrs", "hour", "hours": total += amount * 3600
+            case "min", "mins", "minute", "minutes": total += amount * 60
+            case "sec", "secs", "second", "seconds": total += amount
+            default: return nil
+            }
+        }
+        return total
+    }
+
+    // MARK: musicMultiRowListItemRenderer (episodes on a show's page and in shelves of them)
+
+    static func episode(multiRow row: JSON) -> (song: Song, notes: String?)? {
+        let title = row["title"].text.trimmingCharacters(in: .whitespaces)
+        let page = row["title"].runs.lazy.compactMap(\.link).first { $0.isEpisode }?.id.trimmingPrefix("MPED")
+        guard !title.isEmpty,
+              let id = row["onTap"]["watchEndpoint"]["videoId"].nonEmpty
+                ?? row["overlay"].first("watchEndpoint")["videoId"].nonEmpty ?? page.map(String.init) else { return nil }
+        let separator = JSON(["text": " • "] as [String: Any])
+        let runs = row["subtitle"].runs + [separator] + row["secondTitle"].runs
+        let progress = row["playbackProgress"]["musicPlaybackProgressRenderer"]
+        let length = progress["durationText"].text
+        let song = Song(id: id, title: title, artistLine: "", duration: spokenDuration(length) ?? length.split(separator: " ").lazy.compactMap { duration(String($0)) }.first,
+                        artwork: row["thumbnail"].bestThumbnail)
+        return (asEpisode(song, runs), row["description"].text.nonEmptyString)
+    }
+
     // MARK: musicResponsiveListItemRenderer
 
     static func columns(_ row: JSON) -> [JSON] {
@@ -159,6 +237,9 @@ enum Rows {
                 let sub = subtitle.hasPrefix("Playlist • ") ? String(subtitle.dropFirst("Playlist • ".count)) : subtitle
                 return .playlist(PlaylistSummary(id: String(target.id.trimmingPrefix("VL")), title: title, subtitle: sub.isEmpty ? nil : sub, artwork: artwork))
             }
+            if target.isPodcast {
+                return .podcast(PodcastSummary(id: target.id, title: title, author: podcastAuthor(meta), artwork: artwork))
+            }
             return nil
         }
 
@@ -167,8 +248,15 @@ enum Rows {
         if by.line.isEmpty, let fallbackArtist { by = fallbackArtist }
         let fixed = row["fixedColumns"].array.map { $0["musicResponsiveListItemFixedColumnRenderer"]["text"].text }
         let length = (fixed + meta.compactMap { $0["text"].string }).lazy.compactMap(duration).first
-        return .song(Song(id: id, title: title, artistLine: by.line, artists: by.artists, album: album(meta),
-                          duration: length, artwork: artwork, isVideo: isVideo(row), year: year(meta)))
+        let song = Song(id: id, title: title, artistLine: by.line, artists: by.artists, album: album(meta),
+                        duration: length, artwork: artwork, isVideo: isVideo(row), year: year(meta))
+        return .song(isEpisode(meta) ? asEpisode(song, meta) : song)
+    }
+
+    /// Who makes a podcast, from its row's fields after the title: not its "Podcast" label or a
+    /// count of episodes.
+    static func podcastAuthor(_ runs: [JSON]) -> String? {
+        segments(runs).map(plainText).first { !$0.isEmpty && !typeLabels.contains($0) && $0.first?.isNumber != true }
     }
 
     static func song(listRow row: JSON, fallbackArtist: (line: String, artists: [ArtistRef])? = nil) -> Song? {
@@ -188,8 +276,9 @@ enum Rows {
 
         if let videoId = nav["watchEndpoint"]["videoId"].nonEmpty {
             let by = byline(subtitleRuns)
-            return .song(Song(id: videoId, title: title, artistLine: by.line, artists: by.artists, album: album(subtitleRuns),
-                              artwork: artwork, isVideo: isVideo(row)))
+            let song = Song(id: videoId, title: title, artistLine: by.line, artists: by.artists, album: album(subtitleRuns),
+                            artwork: artwork, isVideo: isVideo(row))
+            return .song(isEpisode(subtitleRuns) ? asEpisode(song, subtitleRuns) : song)
         }
         guard let target = nav.browseTarget else { return nil }
         if target.isAlbum {
@@ -203,6 +292,9 @@ enum Rows {
         if target.isPlaylist {
             return .playlist(PlaylistSummary(id: String(target.id.trimmingPrefix("VL")), title: title, subtitle: subtitle.isEmpty ? nil : subtitle, artwork: artwork))
         }
+        if target.isPodcast {
+            return .podcast(PodcastSummary(id: target.id, title: title, author: podcastAuthor(subtitleRuns), artwork: artwork))
+        }
         return nil
     }
 
@@ -215,15 +307,17 @@ enum Rows {
         let runs = panel["longBylineText"].runs
         var by = byline(runs)
         if by.line.isEmpty { by = byline(panel["shortBylineText"].runs) }
-        return Song(id: id, title: title, artistLine: by.line, artists: by.artists, album: album(runs),
-                    duration: duration(panel["lengthText"].text), artwork: panel["thumbnail"].bestThumbnail,
-                    isVideo: isVideo(panel), year: year(runs))
+        let song = Song(id: id, title: title, artistLine: by.line, artists: by.artists, album: album(runs),
+                        duration: duration(panel["lengthText"].text), artwork: panel["thumbnail"].bestThumbnail,
+                        isVideo: isVideo(panel), year: year(runs))
+        return isEpisode(runs) ? asEpisode(song, runs) : song
     }
 
     /// Any renderer wrapper found in a shelf's `contents`.
     static func item(entry: JSON) -> MusicItem? {
         if entry["musicTwoRowItemRenderer"].exists { return item(twoRow: entry["musicTwoRowItemRenderer"]) }
         if entry["musicResponsiveListItemRenderer"].exists { return item(listRow: entry["musicResponsiveListItemRenderer"]) }
+        if entry["musicMultiRowListItemRenderer"].exists { return episode(multiRow: entry["musicMultiRowListItemRenderer"]).map { .song($0.song) } }
         return nil
     }
 }

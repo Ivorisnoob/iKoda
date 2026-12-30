@@ -4,7 +4,7 @@ import SwiftUI
 /// A place in the Mac's sidebar.
 enum MacSection: Hashable {
     case home, radio, browse, search
-    case recent, history, liked, albums, playlists, artists, downloads, offline, stats
+    case recent, history, liked, albums, playlists, artists, podcasts, downloads, offline, stats
     case lastFM
     case userPlaylist(UUID)
     /// One of the YouTube Music account's own playlists, listed with Koda's own.
@@ -520,7 +520,8 @@ struct MacRootView: View {
             sidebarRow("Albums", "square.stack", .albums)
             sidebarRow("Playlists", "music.note.list", .playlists)
             sidebarRow("Artists", "music.mic", .artists)
-            sidebarRow("Downloads", "arrow.down.circle", .downloads, count: downloads.songs.count)
+            sidebarRow("Podcasts", "mic", .podcasts)
+            sidebarRow("Downloads", "arrow.down.circle", .downloads, count: downloads.tracks.count)
             sidebarRow("Ready Offline", "airplane", .offline)
             sidebarRow("Listening Stats", "chart.bar", .stats)
             sidebarRow("Last.fm", "dot.radiowaves.left.and.right", .lastFM)
@@ -719,6 +720,7 @@ struct MacRootView: View {
         case .albums: MacLibraryGrid(kind: .albums)
         case .playlists: MacLibraryGrid(kind: .playlists)
         case .artists: MacLibraryGrid(kind: .artists)
+        case .podcasts: PodcastsView().id(model.roster.activeID)
         case .stats: StatsView()
         case .history: HistoryView()
         case .lastFM: MacLastFMView()

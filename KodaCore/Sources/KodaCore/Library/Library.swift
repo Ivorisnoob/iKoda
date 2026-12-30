@@ -54,6 +54,9 @@ public final class Library {
     /// or a later one that repeats its history, never counts a play twice.
     private var androidPlaysImportedThrough: Date?
 
+    /// Podcasts followed and how far each episode has been heard, kept in a file of their own.
+    public let podcasts: PodcastLibrary
+
     /// Told about the listener's own likes and saves, not about ones `mergeAccount` brings in:
     /// for sending them to a signed-in account.
     @ObservationIgnored public var onChange: ((LibraryChange) -> Void)?
@@ -81,7 +84,9 @@ public final class Library {
 
     public init(directory: URL?) {
         self.directory = directory
+        podcasts = PodcastLibrary(directory: directory)
         load()
+        podcasts.onFollow = { [weak self] show, on in self?.onChange?(.podcast(show, on)) }
     }
 
     /// Switch to the library kept in `directory`, writing what the current one still holds first.
@@ -89,6 +94,7 @@ public final class Library {
         guard directory != self.directory else { return }
         flush(force: true)
         self.directory = directory
+        podcasts.open(directory: directory)
         apply(Snapshot())
         history = []
         load()
@@ -106,7 +112,8 @@ public final class Library {
     public func setLiked(_ song: Song, _ isLiked: Bool) {
         let index = liked.firstIndex { $0.id == song.id }
         switch (isLiked, index) {
-        case (true, nil): liked.insert(song, at: 0)
+        // A widget's or Siri's Like can ask it of an episode: Liked Songs is for songs.
+        case (true, nil) where !song.isEpisode: liked.insert(song, at: 0)
         case (false, let index?): liked.remove(at: index)
         default: return
         }
@@ -204,6 +211,7 @@ public final class Library {
     public func flush(force: Bool = false) {
         if pendingLibrary || hasUnsavedListening || force { writeLibrary(snapshot()) }
         plays?.flush()
+        podcasts.flush()
     }
 
     public func clearHistory() {
@@ -211,6 +219,7 @@ public final class Library {
         history = []
         watched = []
         videoProgress = [:]
+        podcasts.clearProgress()
         save()
         plays?.clear()
         playsVersion += 1
@@ -1003,6 +1012,8 @@ public final class Library {
         var exported: Date
         var library: Snapshot
         var history: [PlayEvent]?
+        /// Absent from backups made before Koda had podcasts.
+        var podcasts: PodcastLibrary.Snapshot?
     }
 
     /// Everything in the library as one JSON file, for keeping or moving to another device.
@@ -1013,7 +1024,8 @@ public final class Library {
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         encoder.dateEncodingStrategy = .iso8601
         let every = plays.map { Array($0.allNow().reversed()) } ?? history
-        return try? encoder.encode(Backup(format: Self.backupFormat, version: 3, exported: date, library: snapshot(), history: every))
+        return try? encoder.encode(Backup(format: Self.backupFormat, version: 3, exported: date, library: snapshot(), history: every,
+                                          podcasts: podcasts.snapshot))
     }
 
     /// Replace the library with a backup. Nothing changes unless the whole file reads as one.
@@ -1024,6 +1036,7 @@ public final class Library {
             throw BackupError.notABackup
         }
         apply(backup.library)
+        if let saved = backup.podcasts { podcasts.restore(saved) }
         // A version 1 backup has no dated history; the plays it knows of become one each, at their last play.
         let events = backup.history ?? backup.library.recent.compactMap { song in
             backup.library.songStats[song.id].map { PlayEvent(song: song, date: $0.lastPlayed) }
@@ -1043,9 +1056,10 @@ public enum LibraryChange: Codable, Hashable, Sendable {
     case album(AlbumSummary, Bool)
     case playlist(PlaylistSummary, Bool)
     case artist(ArtistSummary, Bool)
+    case podcast(PodcastSummary, Bool)
 
     public enum Kind: String, Codable, Sendable {
-        case liked, album, playlist, artist
+        case liked, album, playlist, artist, podcast
     }
 
     /// The item the change is about, whichever way it went.
@@ -1060,13 +1074,14 @@ public enum LibraryChange: Codable, Hashable, Sendable {
         case .album(let album, _): Target(kind: .album, id: album.id)
         case .playlist(let playlist, _): Target(kind: .playlist, id: playlist.id)
         case .artist(let artist, _): Target(kind: .artist, id: artist.id)
+        case .podcast(let podcast, _): Target(kind: .podcast, id: podcast.id)
         }
     }
 
     /// Liked or saved, rather than undone.
     public var isOn: Bool {
         switch self {
-        case .liked(_, let on), .album(_, let on), .playlist(_, let on), .artist(_, let on): on
+        case .liked(_, let on), .album(_, let on), .playlist(_, let on), .artist(_, let on), .podcast(_, let on): on
         }
     }
 }

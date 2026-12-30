@@ -79,6 +79,7 @@ public actor MotionArtwork {
 
     /// The animated covers of the album `song` is on, or nil when it has none (most don't).
     public func covers(for song: Song, allowsCellular: Bool) async -> Covers? {
+        guard !song.isEpisode else { return nil }
         loadLookups()
         // Known by its id first: the same song can reach the player without its album (some
         // lists leave it out), and the answer found when it had one still holds.

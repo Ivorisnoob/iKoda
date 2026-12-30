@@ -17,7 +17,9 @@ import UIKit
 /// Mac: the window's toolbar as usual; a wide window puts Up Next in a column of its own.
 ///
 /// The page follows the player: when a video ends and Up Next starts by itself, the page becomes
-/// that video's, as YouTube's does.
+/// that video's, as YouTube's does. On the iPhone a video opened from the page takes it over the
+/// same way, so one swipe down (or back) returns to where watching began; the Mac opens it as the
+/// next page, with the toolbar's back button.
 struct VideoWatchView: View {
     @Environment(AppModel.self) private var app
     @Environment(CloudFriends.self) private var friends
@@ -31,6 +33,8 @@ struct VideoWatchView: View {
     /// The height under the iPhone's player, down to the screen's edge: where the comments and
     /// the queue rest as sheets, leaving the video in sight.
     @State private var spaceUnderPlayer: CGFloat = 0
+    /// The iPhone's details and Up Next, which start from the top again with each video.
+    @State private var scroll = ScrollPosition(edge: .top)
     /// The video's comments, made when its page loads and shared by the card and the sheet.
     @State private var comments: CommentsModel?
 
@@ -91,12 +95,12 @@ struct VideoWatchView: View {
         .onChange(of: spaceUnderPlayer, initial: true) { app.friendsUI.spaceUnderVideo = docked == nil ? nil : spaceUnderPlayer }
         .onAppear { app.friendsUI.spaceUnderVideo = docked == nil ? nil : spaceUnderPlayer }
         .onDisappear { app.friendsUI.spaceUnderVideo = nil }
-        // Up Next started by itself at the end: this page is now that video's.
-        .onChange(of: playback.autoplayed.map { [$0.from, $0.to.id] }) {
+        // Up Next started by itself at the end, or another video was opened from here: this page
+        // is now that video's.
+        .onChange(of: playback.autoplayed?.count) {
             guard let autoplayed = playback.autoplayed, autoplayed.from == video.id else { return }
-            playback.pageDisappeared(video.id)
             withAnimation(.smooth) { video = autoplayed.to }
-            playback.pageAppeared(autoplayed.to.id)
+            scroll.scrollTo(edge: .top)
         }
     }
 
@@ -116,6 +120,7 @@ struct VideoWatchView: View {
                 .padding(.top, 14)
                 .padding(.bottom, 32)
             }
+            .scrollPosition($scroll)
             .scrollEdgeEffectStyle(.soft, for: .top)
             // The queue where the thumb is: what's next, opening all of it.
             .safeAreaBar(edge: .bottom) {
@@ -260,6 +265,8 @@ struct VideoWatchView: View {
                 }
                 VideoDescription(page: page)
                     .richLinks(videoId: video.id)
+                    // Folded again for the next video.
+                    .id(page.video.id)
                 if !page.chapters.isEmpty {
                     ChapterList(chapters: page.chapters, video: shown, playback: playback)
                 }
@@ -398,8 +405,12 @@ struct VideoWatchView: View {
                 upNextHeader
                 LazyVStack(alignment: .leading, spacing: 14) {
                     ForEach(page.related.videos) { related in
-                        NavigationLink(value: Route.video(related)) {
-                            VideoRow(video: related, thumbnailWidth: Platform.isMac ? 168 : 156)
+                        Group {
+                            if Platform.isMac {
+                                NavigationLink(value: Route.video(related)) { VideoRow(video: related, thumbnailWidth: 168) }
+                            } else {
+                                Button { app.open(.video(related)) } label: { VideoRow(video: related, thumbnailWidth: 156) }
+                            }
                         }
                         .buttonStyle(.plain)
                         .contextMenu { VideoMenuItems(video: related) }

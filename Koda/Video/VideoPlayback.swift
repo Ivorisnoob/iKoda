@@ -66,12 +66,20 @@ final class VideoPlayback {
     var upNext: Video? { queue.first ?? suggested }
     /// Seconds until `upNext` starts, counting down after the end; nil when nothing is counting.
     private(set) var autoplayCountdown: Int?
-    /// The last move to the next video that the player made by itself, so the page showing the
-    /// one before follows it.
-    private(set) var autoplayed: (from: String, to: Video)?
+    /// The last move to another video made without opening a page for it (Up Next, the queue, a
+    /// room, a video tapped on the watch page), so the page showing the one before follows it.
+    private(set) var autoplayed: PageTurn?
     /// The id of the watch page on screen, if any: with the playing video's page showing, the
     /// mini player steps away.
     private(set) var pageOnScreen: String?
+
+    /// `count` tells two turns between the same videos apart: opened again later, the same tap
+    /// has to turn the page again.
+    struct PageTurn {
+        let from: String
+        let to: Video
+        let count: Int
+    }
 
     let player = AVPlayer()
     static let speeds: [Float] = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2]
@@ -569,7 +577,7 @@ final class VideoPlayback {
         guard !isRedirected(.fromQueue(video)) else { return }
         guard let from = current?.id, from != video.id else { return play(video) }
         play(video)
-        autoplayed = (from, video)
+        followPage(from: from, to: video)
     }
 
     func isQueued(_ video: Video) -> Bool {
@@ -612,10 +620,32 @@ final class VideoPlayback {
 
     /// The watch page on screen becomes `video`'s, as at the end of Up Next: a room moves on
     /// without a page for every video. False when no watch page is on screen.
+    @discardableResult
     func turnPage(to video: Video) -> Bool {
         guard let from = pageOnScreen else { return false }
-        if from != video.id { autoplayed = (from, video) }
+        if from != video.id { followPage(from: from, to: video) }
         return true
+    }
+
+    /// `video` opened from a watch page takes that page over and starts there, so leaving the page
+    /// goes back to where watching began rather than through every video since. A room somebody
+    /// else runs is asked first, and the page turns when the room does. False when no watch page
+    /// is on screen.
+    func openInPage(_ video: Video) -> Bool {
+        guard pageOnScreen != nil else { return false }
+        // The one already on (the mini player's) only needs its page.
+        let starts = video.id != current?.id
+        if starts, isRedirected(.start(video)) { return true }
+        turnPage(to: video)
+        if starts { play(video) }
+        return true
+    }
+
+    /// The page on screen counts as the new video's at once: between the two the mini player
+    /// would show for a moment.
+    private func followPage(from: String, to video: Video) {
+        autoplayed = PageTurn(from: from, to: video, count: (autoplayed?.count ?? 0) + 1)
+        if pageOnScreen == from { pageAppeared(video.id) }
     }
 
     /// The playing video's own page is showing: no mini player.
@@ -658,7 +688,7 @@ final class VideoPlayback {
         countdown = nil
         autoplayCountdown = nil
         play(next)
-        autoplayed = (from, next)
+        followPage(from: from, to: next)
     }
 
     func cancelAutoplay() {
@@ -713,7 +743,7 @@ final class VideoPlayback {
             playing ? followPlay() : followPause()
         } else {
             begin(video, startingAt: position, rolling: Date())
-            if let from, from != video.id { autoplayed = (from, video) }
+            if let from, from != video.id { followPage(from: from, to: video) }
         }
         followQueue(next)
     }

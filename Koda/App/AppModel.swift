@@ -397,9 +397,11 @@ final class AppModel {
         watchLater = [:]
     }
 
-    /// Open a page from outside a navigation stack: closes Now Playing and pushes it on the current tab.
+    /// Open a page from outside a navigation stack: closes Now Playing and pushes it on the current
+    /// tab. On the iPhone a video opened with a watch page on screen takes that page over.
     func open(_ route: Route) {
         isNowPlayingPresented = false
+        if case .video(let video) = route, !Platform.isMac, videos.openInPage(video) { return }
         pendingRoute = route
     }
 
@@ -545,7 +547,8 @@ final class AppModel {
         if settings.videoModeEnabled, YouTubeLink.isVideoSite(url) {
             switch link {
             case .song(let videoId):
-                showVideoSide()
+                // With a watch page on screen the video opens there, whichever side it is on.
+                if Platform.isMac || videos.pageOnScreen == nil { showVideoSide() }
                 open(.video(Video(id: videoId, title: "")))
                 return true
             case .artist(let channelId):

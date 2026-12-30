@@ -1,4 +1,4 @@
-import AVFoundation
+@preconcurrency import AVFoundation
 import Foundation
 import os
 import Testing
@@ -71,7 +71,7 @@ extension SpeedAndPitchTests {
         }
     }
 
-    private func item(_ file: URL, _ tap: Tap) async throws -> AVPlayerItem {
+    @MainActor private func item(_ file: URL, _ tap: Tap) async throws -> AVPlayerItem {
         let item = AVPlayerItem(url: file)
         var callbacks = MTAudioProcessingTapCallbacks(
             version: kMTAudioProcessingTapCallbacksVersion_0, clientInfo: Unmanaged.passRetained(tap).toOpaque(),
@@ -86,7 +86,7 @@ extension SpeedAndPitchTests {
         MTAudioProcessingTapCreate(kCFAllocatorDefault, &callbacks, kMTAudioProcessingTapCreationFlag_PreEffects, &made)
         let track = try #require(try await item.asset.loadTracks(withMediaType: .audio).first)
         let parameters = AVMutableAudioMixInputParameters(track: track)
-        parameters.audioTapProcessor = try #require(made)
+        parameters.audioTapProcessor = made
         let mix = AVMutableAudioMix()
         mix.inputParameters = [parameters]
         item.audioMix = mix

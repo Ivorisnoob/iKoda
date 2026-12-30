@@ -2,6 +2,14 @@ import Testing
 @testable import KodaCore
 
 @Suite struct VideoFullScreenTests {
+    /// Whether each move of the phone, in order, leaves full screen.
+    func leaves(_ moves: [FullScreenTurns.Phone], showing shape: FullScreenShape) -> [Bool] {
+        var turns = FullScreenTurns()
+        var answers: [Bool] = []
+        for phone in moves { answers.append(turns.turned(to: phone, showing: shape)) }
+        return answers
+    }
+
     @Test func thePictureDecidesTheWay() {
         #expect(FullScreenShape(width: 1920, height: 1080) == .sideways)
         #expect(FullScreenShape(width: 1080, height: 1920) == .upright)
@@ -11,19 +19,12 @@ import Testing
     }
 
     @Test func uprightLeavesOnlyAfterSideways() {
-        var turns = FullScreenTurns()
         // Opened with the button, the phone in an upright hand and put down for a moment.
-        #expect(!turns.turned(to: .upright, showing: .sideways))
-        #expect(!turns.turned(to: .other, showing: .sideways))
-        #expect(!turns.turned(to: .upright, showing: .sideways))
-        #expect(!turns.turned(to: .sideways, showing: .sideways))
-        #expect(!turns.turned(to: .other, showing: .sideways))
-        #expect(turns.turned(to: .upright, showing: .sideways))
+        #expect(leaves([.upright, .other, .upright], showing: .sideways) == [false, false, false])
+        #expect(leaves([.upright, .sideways, .other, .upright], showing: .sideways) == [false, false, false, true])
     }
 
     @Test func aTallVideoStaysWhenThePhoneTurns() {
-        var turns = FullScreenTurns()
-        #expect(!turns.turned(to: .sideways, showing: .upright))
-        #expect(!turns.turned(to: .upright, showing: .upright))
+        #expect(leaves([.sideways, .upright], showing: .upright) == [false, false])
     }
 }

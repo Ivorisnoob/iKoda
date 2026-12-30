@@ -68,6 +68,27 @@ public enum Lyrics: Sendable, Equatable {
         }
     }
 
+    /// Lines a service sent, as synced lyrics when their times say when each is sung, and as
+    /// plain text when they don't; nil when there are none. Words without timing can come in
+    /// the same shape as timed ones, with every line at 0: followed as synced lyrics, every
+    /// line has started as the song does, and the last one counts as the one being sung (issue #32).
+    static func timed(_ lines: [LyricLine]) -> Lyrics? {
+        guard !lines.isEmpty else { return nil }
+        guard !hasTimes(lines) else { return .synced(lines) }
+        let text = lines.map(\.text).filter { !$0.isEmpty }.joined(separator: "\n")
+        return text.isEmpty ? nil : .plain(text)
+    }
+
+    /// Whether the lines are spread over the song. A few starting together is normal (credits at
+    /// 0, a line and its translation, two singers); more than half of them within a quarter of a
+    /// second isn't singing.
+    static func hasTimes(_ lines: [LyricLine]) -> Bool {
+        guard lines.count > 1 else { return true }
+        let times = lines.map(\.time).sorted()
+        let half = times.count / 2
+        return !(0..<(times.count - half)).contains { times[$0 + half] - times[$0] < 0.25 }
+    }
+
     /// The line playing at `time`: the last one that has started.
     public static func index(of time: TimeInterval, in lines: [LyricLine]) -> Int? {
         var low = 0, high = lines.count - 1, found: Int?

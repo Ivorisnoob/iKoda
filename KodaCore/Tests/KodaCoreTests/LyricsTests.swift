@@ -26,6 +26,103 @@ import Testing
     }
 }
 
+/// Words that came without times are plain text: followed as synced lyrics, a song opened on
+/// its last line (issue #32).
+@Suite struct UntimedLyricsTests {
+    private func lines(_ times: [TimeInterval]) -> [LyricLine] {
+        times.enumerated().map { LyricLine(id: $0, time: $1, text: "Line \($0 + 1)") }
+    }
+
+    private func youLyPlus(_ times: [Int]) throws -> JSON {
+        let items = times.enumerated().map { ["time": $1, "duration": 0, "text": "Line \($0 + 1)", "syllabus": [Any]()] as [String: Any] }
+        return try JSON(data: JSONSerialization.data(withJSONObject: ["type": "Line", "lyrics": items]))
+    }
+
+    @Test func linesAllAtZeroArePlain() throws {
+        let sent = try #require(Lyrics.parseYouLyPlus(try youLyPlus([0, 0, 0, 0])))
+        // What went wrong: every line has started as soon as the song has.
+        #expect(Lyrics.index(of: 0, in: sent) == 3)
+        #expect(Lyrics.timed(sent) == .plain("Line 1\nLine 2\nLine 3\nLine 4"))
+    }
+
+    @Test func everyFormatIsChecked() throws {
+        #expect(Lyrics.parseAny("[00:00.00]One\n[00:00.00]Two\n[00:00.00]Three") == .plain("One\nTwo\nThree"))
+        let ttml = #"<tt xmlns="http://www.w3.org/ns/ttml"><body><p begin="0" end="0">One</p><p begin="0" end="0">Two</p></body></tt>"#
+        #expect(Lyrics.parseAny(ttml) == .plain("One\nTwo"))
+        #expect(Lyrics.parseAny("[00:10.00]One\n[00:20.00]Two")?.quality == 1)
+    }
+
+    /// Times squeezed into the song's first moment (seconds read as milliseconds) are no times either.
+    @Test func timesTooCloseToSingArePlain() {
+        let squeezed = lines((0..<40).map { 0.01 + Double($0) * 0.005 })
+        #expect(Lyrics.timed(squeezed)?.quality == 0)
+    }
+
+    @Test func linesThatStartTogetherStaySynced() {
+        // Credits at the start of the song, then the words.
+        #expect(Lyrics.hasTimes(lines([0, 0, 0, 12, 16, 21, 25])))
+        // Each line with its translation, or two singers, at one time.
+        #expect(Lyrics.hasTimes(lines([10, 10, 14, 14, 19, 19])))
+        #expect(Lyrics.hasTimes(lines([10, 10, 10, 14, 14, 14, 19, 19, 19])))
+        #expect(Lyrics.hasTimes(lines([0])))
+        #expect(Lyrics.hasTimes(lines([0, 4])))
+    }
+
+    @Test func partlyTimedLyricsNeedMostOfTheirTimes() throws {
+        let mostly = lines([0, 0, 10, 20, 30, 40])
+        #expect(Lyrics.timed(mostly) == .synced(mostly))
+        #expect(Lyrics.index(of: 0, in: mostly) == 1)
+        #expect(Lyrics.timed(lines([0, 0, 0, 0, 10, 20]))?.quality == 0)
+    }
+
+    @Test func realLyricsStaySynced() throws {
+        let sent = try #require(Lyrics.parseYouLyPlus(try fixture("lyrics-youlyplus")))
+        #expect(Lyrics.timed(sent) == .synced(sent))
+        #expect(Lyrics.index(of: 0, in: sent) == nil)
+    }
+
+    @Test func lrclibKeepsItsOwnPlainText() throws {
+        func answer(_ synced: String, _ plain: String?) throws -> Lyrics? {
+            var item = ["syncedLyrics": synced]
+            item["plainLyrics"] = plain
+            return LyricsClient.lrclibLyrics(from: try JSON(data: JSONSerialization.data(withJSONObject: item)))
+        }
+        let untimed = "[00:00.00]One\n[00:00.00]Two"
+        #expect(try answer(untimed, "One\n\nTwo") == .plain("One\n\nTwo"))
+        #expect(try answer(untimed, nil) == .plain("One\nTwo"))
+        #expect(try answer("[00:10.00]One\n[00:20.00]Two", "One\n\nTwo")?.quality == 1)
+    }
+
+    /// Untimed words from the first service used to beat another's timed ones, both counting as synced.
+    @Test func timedLyricsWinOverUntimedOnes() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [UntimedLyricsURLProtocol.self]
+        let client = LyricsClient(session: URLSession(configuration: configuration))
+        let song = Song(id: "untimed-lyrics-test", title: "A Song", artistLine: "Someone")
+        let found = await client.lyrics(for: song, sources: [.youLyPlus, .lrclib])
+        #expect(found == .synced(Lyrics.parseLRC("[00:10.00]One\n[00:20.00]Two")))
+        #expect(await client.lyrics(for: song, sources: [.youLyPlus]) == .plain("One\nTwo"))
+    }
+}
+
+/// YouLyPlus answering with words and no times, LRCLIB with the same words timed.
+private final class UntimedLyricsURLProtocol: URLProtocol, @unchecked Sendable {
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func stopLoading() {}
+
+    override func startLoading() {
+        guard let url = request.url,
+              let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil) else { return }
+        let body = url.host() == "lrclib.net"
+            ? #"{"syncedLyrics":"[00:10.00]One\n[00:20.00]Two"}"#
+            : #"{"type":"Line","lyrics":[{"time":0,"duration":0,"text":"One"},{"time":0,"duration":0,"text":"Two"}]}"#
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(body.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+}
+
 @Suite struct WordLyricsTests {
     private func text(_ name: String, _ ext: String) throws -> String {
         let url = try #require(Bundle.module.url(forResource: name, withExtension: ext, subdirectory: "Fixtures"))

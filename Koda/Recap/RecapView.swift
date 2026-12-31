@@ -79,10 +79,8 @@ struct RecapView: View {
         }
         .task { await model.refresh() }
         .task(id: selected?.id) { await load() }
-        .onChange(of: kind) {
-            selectedID = nil
-            recap = nil
-        }
+        // `recap` stays: `load` replaces it, and one already built has arrived by the time this runs.
+        .onChange(of: kind) { selectedID = nil }
         .recapStories($story)
         .sheet(item: $proof) { proof in
             RecapPlaysSheet(title: proof.title, plays: proof.plays).appEnvironment(app)

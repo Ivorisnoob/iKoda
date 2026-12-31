@@ -17,6 +17,8 @@ struct ArtistSongsView: View {
     @State private var state: LoadState<[Song]> = .loading
     @State private var query = ""
     @State private var isSearching = false
+    /// The field opened by itself, which it does once, not each time the page is back on screen.
+    @State private var hasOpenedSearch = false
     /// Theirs beyond the list, from YouTube Music's search for what is typed.
     @State private var found: [Song] = []
     /// Nothing has the words typed: `found` is what YouTube thinks was meant.
@@ -68,9 +70,11 @@ struct ArtistSongsView: View {
         #endif
         .task { if state.value == nil { await load() } }
         .task {
-            guard searching, query.isEmpty else { return }
+            guard searching, !hasOpenedSearch else { return }
             // Asked for while the page still slides in, the field ignores it.
             try? await Task.sleep(for: .milliseconds(450))
+            guard !Task.isCancelled else { return }
+            hasOpenedSearch = true
             isSearching = true
         }
         .task(id: typed) { await look() }

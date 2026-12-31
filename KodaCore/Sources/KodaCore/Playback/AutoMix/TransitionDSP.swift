@@ -21,8 +21,8 @@ final class TransitionDSP: @unchecked Sendable {
         var gain: Float = 1
         var highPass: Float = Automation.highPassOff
         var lowPass: Float = 20_000
-        /// Blocks rendered so far: none means the item's audio doesn't come through its channel.
-        var blocks = 0
+        /// Frames rendered so far: none means the item's audio doesn't come through its channel.
+        var rendered = 0
         /// How far the sound runs behind the item, in item seconds: 0 but for a shifted song.
         var delay: Double = 0
     }
@@ -51,7 +51,7 @@ final class TransitionDSP: @unchecked Sendable {
     private var equalizerVersion = -1
     private var equalizer: Equalizer.Design?
     private var equalizerStages: [[Biquad]] = []
-    private var blocks = 0
+    private var rendered = 0
     private var pitchVersion = -1
     private var pitchRatio = 1.0
     /// Made as the channel is prepared, so turning a pitch on allocates nothing while rendering.
@@ -434,10 +434,10 @@ final class TransitionDSP: @unchecked Sendable {
         var samples = 0
         for buffer in buffers { samples += Int(buffer.mDataByteSize) / MemoryLayout<Float>.size }
         samples = max(1, samples)
-        blocks += 1
+        rendered += frames
         let meter = Meter(peak: peak, rms: (sumSquares / Float(samples)).squareRoot(), time: start,
                           gain: automation.gain(at: start), highPass: highPassOn ? lastHighPass : Automation.highPassOff,
-                          lowPass: lowPassOn ? lastLowPass : 20_000, blocks: blocks,
+                          lowPass: lowPassOn ? lastLowPass : 20_000, rendered: rendered,
                           delay: isShifting && fadeLeft == 0 ? Double(waiting) * frameTime : 0)
         _ = shared.withLockIfAvailable { $0.meter = meter }
     }

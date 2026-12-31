@@ -422,6 +422,7 @@ struct KodaCommands: Commands {
                 Text("One").tag(RepeatMode.one)
             }
             .disabled(!hasSong || player.room == .following)
+            SpeedPitchCommands(model: model)
             // As Music's: the playing song's album, or Now Playing for a song with none.
             Button("Go to Current Song") {
                 guard let song = player.current else { return }
@@ -504,12 +505,31 @@ struct KodaCommands: Commands {
         }
         #else
         CommandGroup(replacing: .appSettings) {
-            Button("Settings…") { model.isProfilePresented = true }
+            Button("Settings…") { model.open(.settings()) }
                 .keyboardShortcut(",", modifiers: .command)
         }
         // One window is the whole app; a second would play over the first.
         CommandGroup(replacing: .newItem) {}
         #endif
+    }
+}
+
+/// Controls → Playback Speed, the speeds videos offer, and the sheet for everything between and pitch.
+private struct SpeedPitchCommands: View {
+    let model: AppModel
+
+    var body: some View {
+        let player = model.player
+        Picker("Playback Speed", selection: Binding(get: { player.speed }, set: { player.setSpeed($0) })) {
+            ForEach(VideoPlayback.speeds.map { Double($0) }, id: \.self) { speed in
+                Text(speed == 1 ? "Normal" : Player.name(speed: speed)).tag(speed)
+            }
+        }
+        // Everyone in a room hears the same moment.
+        .disabled(player.room != nil)
+        Button("Speed and Pitch…") { model.isAdjustingSpeed = true }
+            .keyboardShortcut("s", modifiers: [.command, .option])
+            .disabled(player.current == nil)
     }
 }
 

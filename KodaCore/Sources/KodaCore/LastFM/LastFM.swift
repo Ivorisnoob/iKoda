@@ -273,11 +273,11 @@ public final class LastFM {
         clock.occurrence == occurrence && clock.isSubmitted
     }
 
-    /// `seconds` more of a song were heard.
-    public func heard(_ seconds: TimeInterval, of occurrence: UUID, artist: String, track: String, album: String,
+    /// `seconds` more of a song were heard, played at `speed`.
+    public func heard(_ seconds: TimeInterval, speed: Double = 1, of occurrence: UUID, artist: String, track: String, album: String,
                       duration: TimeInterval, isVideo: Bool) {
         guard canScrobble, Self.isScrobblable(artist: artist, track: track, isVideo: isVideo) else { return }
-        guard clock.add(seconds, to: occurrence, duration: duration, at: Date()), let startedAt = clock.startedAt else { return }
+        guard clock.add(seconds, speed: speed, to: occurrence, duration: duration, at: Date()), let startedAt = clock.startedAt else { return }
         enqueue(LastFMPlay(artist: artist, track: track, album: album, duration: duration, startedAt: startedAt))
     }
 

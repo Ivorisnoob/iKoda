@@ -114,6 +114,29 @@ public final class Player {
         }
     }
 
+    /// How fast songs play, 1 being as recorded, at their own pitch all the same. Kept from song
+    /// to song and between launches. In a room everyone hears the same moment, so there songs
+    /// play as recorded and this waits until it's left (`restingRate`).
+    public private(set) var speed: Double = 1
+    /// How far songs are moved up or down, in semitones; their speed stays as it is. Kept as
+    /// the speed is. A room hears nothing of it: it moves no moment, only how one sounds here.
+    public private(set) var pitch = 0
+    /// The playing song's audio can't be reached to change its pitch, so it plays as recorded.
+    public private(set) var isPitchUnavailable = false
+
+    public static let speeds: ClosedRange<Double> = 0.5...2
+    /// An octave either way: past that a voice is a cartoon, not a key change.
+    public static let pitches: ClosedRange<Int> = -12...12
+
+    /// To the nearest hundredth, within `speeds`.
+    public static func bounded(speed: Double) -> Double {
+        guard speed.isFinite else { return 1 }
+        return (min(speeds.upperBound, max(speeds.lowerBound, speed)) * 100).rounded() / 100
+    }
+
+    /// The speed a song started now plays at: the listener's, or a room's.
+    public var restingRate: Double { room == nil ? speed : 1 }
+
     /// Stream quality on Wi‑Fi and other unmetered networks.
     public var unmeteredQuality: StreamQuality = .high {
         didSet { persistSettings() }
@@ -174,10 +197,13 @@ public final class Player {
             return min(1, max(0, date.timeIntervalSince(started) / overlap))
         }
 
+        /// How fast the outgoing song plays.
+        public var fromRate: Double = 1
+
         /// The outgoing song's progress through itself at `date`.
         public func outgoingFraction(at date: Date) -> Double {
             guard fromDuration > 0 else { return 1 }
-            return min(1, (fromPosition + max(0, date.timeIntervalSince(started))) / fromDuration)
+            return min(1, (fromPosition + max(0, date.timeIntervalSince(started)) * fromRate) / fromDuration)
         }
     }
 
@@ -340,12 +366,20 @@ public final class Player {
         var to: UUID
         /// The rate the outgoing song plays at, which the plan's tempo match is made for.
         var outgoingRate: Double
+        /// The listener's speed, which the match is made around.
+        var speed: Double
     }
 
-    /// The rate the playing song was started at: not 1 after an AutoMix transition matched a
-    /// tempo, until the song next starts from a standstill (a playing player's rate is never
-    /// changed; see `follow`).
+    /// The rate the playing song was started at: not the listener's speed after an AutoMix
+    /// transition matched a tempo, until the song next starts from a standstill (a playing
+    /// player's rate is never changed on the iPhone; see `follow`).
     private var heardRate: Double = 1
+    /// Starts the song again at a new speed, a moment after it was stopped for it.
+    private var speedChange: Task<Void, Never>?
+    /// Sees that a new pitch is heard soon.
+    private var pitchCheck: Task<Void, Never>?
+    /// A pitch was set and the song hasn't sounded since, so nobody has checked it is heard.
+    private var isPitchUnheard = false
 
     /// The planned handover from the current occurrence to the standby one.
     private var autoMixPlan: (key: PlanKey, plan: TransitionPlan)?
@@ -367,8 +401,8 @@ public final class Player {
     }
     /// AutoMix is on and nothing stands in its way.
     private var mixes: Bool { autoMix && room == nil }
-    /// Songs play through a mixer channel (`TransitionDSP`) for AutoMix's moves or the equalizer.
-    private var usesChannels: Bool { mixes || equalizer != .off }
+    /// Songs play through a mixer channel (`TransitionDSP`) for AutoMix's moves, the equalizer or a pitch.
+    private var usesChannels: Bool { mixes || equalizer != .off || pitch != 0 }
 
     public init(music: YouTubeMusic, storageDirectory: URL? = nil) {
         self.music = music
@@ -418,6 +452,13 @@ public final class Player {
         let elapsed = timeAnchor.rate > 0 ? date.timeIntervalSince(timeAnchor.date) * timeAnchor.rate : 0
         let value = timeAnchor.position + max(0, elapsed)
         return duration > 0 ? min(value, duration) : value
+    }
+
+    /// The moment of the song that is heard at `date`, for what must move with the sound: a
+    /// song whose pitch is changed sounds a little behind its playhead.
+    public func soundPosition(at date: Date = Date()) -> TimeInterval {
+        let delay = avPlayer.currentItem.flatMap { TransitionDSP.of($0) }?.meter.delay ?? 0
+        return max(0, position(at: date) - delay)
     }
 
     // MARK: - Starting playback
@@ -517,14 +558,127 @@ public final class Player {
             loadCurrent(at: timeAnchor.position)
         } else {
             restoreStallWaiting()
-            // From a standstill it plays at its own tempo again (`play` is rate 1), which is safe
-            // where changing it while playing isn't; the coming transition is planned anew for it.
-            let wasStretched = heardRate != 1
-            heardRate = 1
-            avPlayer.play()
+            // From a standstill it plays at the listener's speed again, which is safe where
+            // changing it while playing isn't; the coming transition is planned anew for it.
+            let wasStretched = heardRate != restingRate
+            startPlaying()
             if wasStretched { armCrossfade() }
+            if isPitchUnheard { checkPitch() }
         }
         updateNowPlaying()
+    }
+
+    /// Start the main player at the listener's speed.
+    private func startPlaying() {
+        heardRate = restingRate
+        // An item loaded while songs played as recorded has the stretching meant for a voice.
+        for item in avPlayer.items() where item.audioTimePitchAlgorithm != .spectral && timePitch(for: song(of: item)) == .spectral {
+            item.audioTimePitchAlgorithm = .spectral
+        }
+        avPlayer.defaultRate = Float(heardRate)
+        avPlayer.play()
+    }
+
+    // MARK: - Speed and pitch
+
+    /// Play songs faster or slower, from this moment of the one playing.
+    public func setSpeed(_ asked: Double) {
+        let wanted = Self.bounded(speed: asked)
+        guard wanted != speed else { return }
+        speed = wanted
+        persistSettings()
+        // In a room it waits; `setRoom` starts it.
+        guard room == nil else { return }
+        AutoMixLog.note("speed \(wanted)")
+        guard phase == .ready, wantsToPlay, !isInterrupted, avPlayer.timeControlStatus != .paused else {
+            // Stopped, it starts at the new speed; the ticks are told already.
+            retimeTicks()
+            return
+        }
+        if mixing != nil {
+            // The two songs' beats were matched at the old speed.
+            endTransition()
+            finishTail()
+        }
+        if Self.canChangeRate {
+            for item in avPlayer.items() { item.audioTimePitchAlgorithm = timePitch(for: song(of: item)) }
+            heardRate = restingRate
+            avPlayer.defaultRate = Float(heardRate)
+            avPlayer.rate = Float(heardRate)
+            retimeTicks()
+            sampleTime()
+            updateNowPlaying()
+            armCrossfade()
+            return
+        }
+        // On the iPhone a playing song's rate is never changed (see `follow`): it stops for a
+        // moment, as if paused and played.
+        avPlayer.pause()
+        retimeTicks()
+        let player = avPlayer, token = generation
+        speedChange?.cancel()
+        speedChange = Task {
+            try? await Task.sleep(for: .milliseconds(60))
+            guard !Task.isCancelled, wantsToPlay, !isInterrupted, avPlayer === player, generation == token,
+                  player.timeControlStatus == .paused else { return }
+            resumeHere()
+        }
+    }
+
+    /// Move songs up or down by `semitones`, from this moment of the one playing.
+    public func setPitch(_ semitones: Int) {
+        let wanted = min(Self.pitches.upperBound, max(Self.pitches.lowerBound, semitones))
+        guard wanted != pitch else { return }
+        pitch = wanted
+        persistSettings()
+        AutoMixLog.note("pitch \(wanted)")
+        TransitionDSP.setPitch(semitones: wanted)
+        if wanted == 0 { isPitchUnavailable = false } else { giveLoadedSongsChannels() }
+        isPitchUnheard = true
+        checkPitch()
+    }
+
+    /// A new pitch is heard once the audio rendered before it has played. That is a moment, but an
+    /// AirPlay speaker is sent minutes ahead: there, and for a song whose channel is new, what was
+    /// rendered is dropped by seeking to where the song is. A song whose audio never comes
+    /// through its channel can't be shifted, and `isPitchUnavailable` says so.
+    private func checkPitch() {
+        pitchCheck?.cancel()
+        guard phase == .ready, let item = avPlayer.currentItem else { return }
+        pitchCheck = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(700))
+            // Buffering, it is heard later; paused, once it plays again (`resumeHere`).
+            while let self, !Task.isCancelled, self.wantsToPlay, !self.isSounding, self.avPlayer.currentItem === item {
+                try? await Task.sleep(for: .milliseconds(500))
+            }
+            guard let self, !Task.isCancelled, self.isSounding, self.avPlayer.currentItem === item else { return }
+            self.isPitchUnheard = false
+            let channel = TransitionDSP.of(item)?.meter
+            if self.pitch != 0 || (channel?.rendered ?? 0) > 0 {
+                let ahead = channel.map { $0.rendered > 0 ? $0.time - item.currentTime().seconds : .infinity } ?? .infinity
+                if ahead > 3 {
+                    AutoMixLog.note("pitch: rendered \(ahead.isFinite ? ahead.s1 : "nothing") s ahead, seeking in place")
+                    self.seekHere(to: self.exactPosition ?? self.position())
+                }
+            }
+            guard self.pitch != 0 else { return }
+            try? await Task.sleep(for: .seconds(2))
+            guard !Task.isCancelled, self.isSounding, self.avPlayer.currentItem === item else { return }
+            self.isPitchUnavailable = (TransitionDSP.of(item)?.meter.rendered ?? 0) == 0
+            if self.isPitchUnavailable { AutoMixLog.note("pitch: the song's audio can't be reached") }
+        }
+    }
+
+    /// What stretches a song in time. Koda's own speeds and AutoMix's tempo matches, and following
+    /// a room on the Mac, are music's business; at rate 1 nothing is stretched, and a podcast
+    /// episode's voices sound better the other way.
+    private func timePitch(for song: Song?) -> AVAudioTimePitchAlgorithm {
+        if room == .following { return .spectral }
+        return song?.isEpisode != true && (mixes || restingRate != 1) ? .spectral : .timeDomain
+    }
+
+    private func song(of item: AVPlayerItem) -> Song? {
+        occurrences[ObjectIdentifier(item)].flatMap { id in queue.items.first { $0.id == id }?.song }
     }
 
     public func pause(from source: String = "unnamed caller") {
@@ -728,9 +882,11 @@ public final class Player {
         // The next song moves between the standby player, which only transitions use, and the queue player.
         discardStandby()
         applyEndAction()
-        if role != nil, heardRate != 1, avPlayer.timeControlStatus == .playing {
-            // An AutoMix tempo match nobody else would hear. From a standstill the song is back
-            // at its own speed; its rate is never changed while it plays (see `follow`).
+        retimeTicks()
+        if role != nil || speed != 1, heardRate != restingRate, phase == .ready, avPlayer.timeControlStatus != .paused {
+            // A speed or an AutoMix tempo match nobody else would hear, or, on leaving, the
+            // listener's speed again. From a standstill the song starts at the right one; its rate
+            // is never changed while it plays (see `follow`).
             avPlayer.pause()
             resumeHere()
         }
@@ -773,7 +929,7 @@ public final class Player {
             avPlayer.advanceToNextItem()
             if playing {
                 activateAudioSession()
-                avPlayer.play()
+                startPlaying()
             } else {
                 avPlayer.pause()
             }
@@ -842,7 +998,7 @@ public final class Player {
         disarmCrossfade()
         discardStandby()
         autoMixPlan = nil
-        heardRate = 1
+        heardRate = restingRate
         avPlayer.removeAllItems()
         occurrences = [:]
         preloaded = []
@@ -894,7 +1050,7 @@ public final class Player {
                 if fadeIn > 0 { startFadeIn(over: fadeIn) } else { cancelFadeIn() }
                 phase = .ready
                 restoreStallWaiting()
-                if wantsToPlay { avPlayer.play() }
+                if wantsToPlay { startPlaying() }
                 sampleTime()
                 updateNowPlaying()
                 prepareNext()
@@ -1055,9 +1211,7 @@ public final class Player {
             item.forwardPlaybackEndTime = CMTime(seconds: duration, preferredTimescale: 1000)
         }
         item.preferredForwardBufferDuration = 30
-        // AutoMix plays songs a few percent faster or slower to meet a tempo, as following a room
-        // on the Mac does to catch up; spectral keeps that clean.
-        item.audioTimePitchAlgorithm = (mixes && !song.isEpisode) || room == .following ? .spectral : .timeDomain
+        item.audioTimePitchAlgorithm = timePitch(for: song)
         return item
     }
 
@@ -1086,9 +1240,10 @@ public final class Player {
               let id = occurrences[ObjectIdentifier(item)], item.forwardPlaybackEndTime.isValid else { return }
         let end = item.forwardPlaybackEndTime.seconds
         if mixes {
-            if let entry = autoMixPlan, entry.key.from == id, standby?.id == entry.key.to, entry.key.outgoingRate == heardRate,
-               item.currentTime().seconds < entry.plan.cue - Self.autoMixLead {
-                let moment = max(0.1, entry.plan.cue - Self.autoMixLead)
+            let lead = Self.autoMixLead * heardRate
+            if let entry = autoMixPlan, entry.key == PlanKey(from: id, to: entry.key.to, outgoingRate: heardRate, speed: speed),
+               standby?.id == entry.key.to, item.currentTime().seconds < entry.plan.cue - lead {
+                let moment = max(0.1, entry.plan.cue - lead)
                 let at = NSValue(time: CMTime(seconds: moment, preferredTimescale: 600))
                 crossfadeObserver = avPlayer.addBoundaryTimeObserver(forTimes: [at], queue: .main) { [weak self] in
                     MainActor.assumeIsolated { self?.startAutoMix(from: id) }
@@ -1099,9 +1254,11 @@ public final class Player {
             // Until the plan is ready a plain crossfade stands in.
             planAutoMix()
         }
+        // As long as it is to the ear: more of the song when it plays faster.
+        let lead = crossfadeDuration * heardRate
         // A short song keeps most of itself unfaded.
-        guard end.isFinite, end > crossfadeDuration * 2 + 10 else { return }
-        let at = NSValue(time: CMTime(seconds: end - crossfadeDuration, preferredTimescale: 600))
+        guard end.isFinite, end > lead * 2 + 10 else { return }
+        let at = NSValue(time: CMTime(seconds: end - lead, preferredTimescale: 600))
         crossfadeObserver = avPlayer.addBoundaryTimeObserver(forTimes: [at], queue: .main) { [weak self] in
             MainActor.assumeIsolated { self?.crossfade(from: id) }
         }
@@ -1120,7 +1277,7 @@ public final class Player {
               let item = avPlayer.currentItem, occurrences[ObjectIdentifier(item)] == id, queue.current?.id == id,
               let standby, let next = queue.peekNext(automatic: true), standby.id == next.id, blends(into: next) else { return }
         if mixes { AutoMixLog.note("no plan in time for \(queue.current?.song.title ?? "?"): plain \(crossfadeDuration.s1) s crossfade") }
-        let left = item.forwardPlaybackEndTime.seconds - item.currentTime().seconds
+        let left = (item.forwardPlaybackEndTime.seconds - item.currentTime().seconds) / heardRate
         let fade = min(crossfadeDuration, max(1, left))
         trace("crossfade over \(fade)s")
         switchToStandby(fading: fade)
@@ -1132,15 +1289,13 @@ public final class Player {
         guard let next = standby else { return }
         standby = nil
         autoMixPlan = nil
-        // `play` below starts it at its own tempo.
-        heardRate = 1
         retireMain(fading: fade)
         adopt(next.player)
         currentStream = next.stream
         // A standby set up for a scheduled start goes back to riding out network waits.
         avPlayer.automaticallyWaitsToMinimizeStalling = true
         if fade > 0 { startFadeIn(over: fade) } else { cancelFadeIn() }
-        avPlayer.play()
+        startPlaying()
         // The new player's item was current from the start, so no change is observed; say it.
         currentItemChanged(ObjectIdentifier(next.item))
     }
@@ -1268,7 +1423,7 @@ public final class Player {
               let fromId = occurrences[ObjectIdentifier(item)], let from = queue.current, from.id == fromId,
               let next = standby, let to = queue.peekNext(automatic: true), to.id == next.id, blends(into: to),
               let fromStream = currentStream, fromStream.videoId == from.song.id else { return }
-        let key = PlanKey(from: fromId, to: next.id, outgoingRate: heardRate)
+        let key = PlanKey(from: fromId, to: next.id, outgoingRate: heardRate, speed: speed)
         if autoMixPlan?.key == key || planning == key { return }
         planning = key
         let analyzer = autoMixAnalyzer()
@@ -1287,7 +1442,7 @@ public final class Player {
                 return
             }
             guard let plan = TransitionPlanner.plan(from: a, to: b, context: .init(outgoingEnd: end, albumNeighbours: neighbours,
-                                                                                    outgoingRate: key.outgoingRate)) else {
+                                                                                    outgoingRate: key.outgoingRate / key.speed)) else {
                 AutoMixLog.note("plan \(from.song.title) → \(to.song.title): too short to mix, plain crossfade")
                 return
             }
@@ -1304,7 +1459,7 @@ public final class Player {
                 }
             }
             autoMixPlan = (key, plan)
-            if position() > plan.cue - Self.autoMixLead {
+            if position() > plan.cue - Self.autoMixLead * heardRate {
                 AutoMixLog.note("plan came after its cue (at \(position().s1) s); plain crossfade this time")
             }
             armCrossfade()
@@ -1317,7 +1472,7 @@ public final class Player {
         guard mixes, wantsToPlay, !stopsAtEndOfSong, let item = avPlayer.currentItem,
               occurrences[ObjectIdentifier(item)] == id, queue.current?.id == id,
               let next = standby, let to = queue.peekNext(automatic: true), next.id == to.id,
-              let entry = autoMixPlan, entry.key == PlanKey(from: id, to: next.id, outgoingRate: heardRate) else {
+              let entry = autoMixPlan, entry.key == PlanKey(from: id, to: next.id, outgoingRate: heardRate, speed: speed) else {
             AutoMixLog.note("cue reached but the queue moved on; no transition")
             return
         }
@@ -1378,7 +1533,7 @@ public final class Player {
             mixing = Mixing(style: plan.style, from: fromTitle, to: to.song.title, fromArtwork: fromArtwork, started: started,
                             overlap: overlap, fromPosition: plan.cue, fromDuration: fromDuration,
                             beat: plan.firstBeat.map { started.addingTimeInterval(($0 - plan.cue) / outgoingRate) },
-                            beatPeriod: plan.beatPeriod.map { $0 / outgoingRate })
+                            beatPeriod: plan.beatPeriod.map { $0 / outgoingRate }, fromRate: outgoingRate)
         }
         AutoMixLog.note("start \(fromTitle) → \(to.song.title): \(plan.style.rawValue) at rate \(String(format: "%.4f", playerRate)), "
             + (scheduled ? "scheduled on the clock in \(wait.s2) s" : "NOT scheduled (timebase \(item.timebase != nil), ready \(next.item.status == .readyToPlay), airplay \(next.player.isExternalPlaybackActive)); started by timer")
@@ -1464,7 +1619,7 @@ public final class Player {
             target = entry.plan.cue - lead
             AutoMixLog.note("jump to \(target.s1) s, \(lead.s1) s before the \(entry.plan.style.rawValue) cue")
         } else {
-            target = duration - crossfadeDuration - lead
+            target = duration - crossfadeDuration * heardRate - lead
             AutoMixLog.note("jump to \(target.s1) s; no AutoMix plan yet (planning \(planning != nil), standby \(standby != nil))")
         }
         seek(to: max(0, target))
@@ -1480,7 +1635,7 @@ public final class Player {
         } else if phase == .ready, queued.count == 2, occurrences[ObjectIdentifier(queued[1])] == item.id {
             occurrences[ObjectIdentifier(queued[0])] = nil
             avPlayer.advanceToNextItem()
-            avPlayer.play()
+            startPlaying()
             // currentItem's observer takes it from here.
         } else {
             loadCurrent(fadeIn: fadeOutForSkip())
@@ -1536,9 +1691,21 @@ public final class Player {
                 self.timeControlChanged(status)
             }
         })
-        timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 5, preferredTimescale: 600), queue: .main) { [weak self] _ in
+        addTicks(to: player)
+    }
+
+    /// Every five seconds to the ear, though AVFoundation counts them in the song's own time:
+    /// the listening clocks take a longer gap for the app having been suspended.
+    private func addTicks(to player: AVQueuePlayer) {
+        let interval = CMTime(seconds: 5 * restingRate, preferredTimescale: 600)
+        timeObserver = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.periodicTick() }
         }
+    }
+
+    private func retimeTicks() {
+        if let timeObserver { avPlayer.removeTimeObserver(timeObserver) }
+        addTicks(to: avPlayer)
     }
 
     private func detach(_ player: AVQueuePlayer) {
@@ -1591,6 +1758,9 @@ public final class Player {
         let previous = lastAVItem
         lastAVItem = avPlayer.currentItem
         watchStatus(of: avPlayer.currentItem, id: id)
+        // Loaded with a pitch on, a song has its channel by now, or its audio can't be reached.
+        let unreachable = pitch != 0 && avPlayer.currentItem.map { TransitionDSP.of($0) == nil } ?? false
+        if isPitchUnavailable != unreachable { isPitchUnavailable = unreachable }
         // AVQueuePlayer drops a song that fails and moves on to the preloaded one.
         // That is not the song finishing, so the queue must not follow it.
         if let previous, ObjectIdentifier(previous) != item,
@@ -2185,6 +2355,8 @@ public final class Player {
         UserDefaults.standard.set(crossfadeDuration, forKey: "koda.crossfadeDuration")
         UserDefaults.standard.set(autoMix, forKey: "koda.autoMix")
         UserDefaults.standard.set(equalizer.rawValue, forKey: "koda.equalizer")
+        UserDefaults.standard.set(speed, forKey: "koda.speed")
+        UserDefaults.standard.set(pitch, forKey: "koda.pitch")
         UserDefaults.standard.set(unmeteredQuality.rawValue, forKey: "koda.streaming.unmetered")
         UserDefaults.standard.set(meteredQuality.rawValue, forKey: "koda.streaming.metered")
     }
@@ -2202,6 +2374,10 @@ public final class Player {
         let savedEqualizer = defaults.string(forKey: "koda.equalizer").flatMap(EqualizerPreset.init(rawValue:))
         let savedUnmetered = defaults.string(forKey: "koda.streaming.unmetered").flatMap(StreamQuality.init(rawValue:))
         let savedMetered = defaults.string(forKey: "koda.streaming.metered").flatMap(StreamQuality.init(rawValue:))
+        let savedSpeed = defaults.object(forKey: "koda.speed") as? Double
+        let savedPitch = defaults.object(forKey: "koda.pitch") as? Int
+        if let savedSpeed { setSpeed(savedSpeed) }
+        if let savedPitch { setPitch(savedPitch) }
         if let savedEqualizer { equalizer = savedEqualizer }
         if let savedUnmetered { unmeteredQuality = savedUnmetered }
         if let savedMetered { meteredQuality = savedMetered }

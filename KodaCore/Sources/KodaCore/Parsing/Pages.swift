@@ -13,7 +13,7 @@ enum Pages {
             let entries = carousel["contents"].array
             let items = entries.compactMap(Rows.item(entry:))
             guard !items.isEmpty else { continue }
-            let shelf = Shelf(title: header["title"].text, strapline: header["strapline"].text.nonEmptyString, items: dedupe(items))
+            let shelf = Shelf(title: header["title"].text, strapline: header["strapline"].text.nonEmptyString, items: dedupe(items), more: more(carousel))
             shelves.append(shelf)
             // Quick picks is the one Home shelf drawn as rows of songs; the shelves around it
             // ("Listen again", mixes, albums) are cards, and their songs are ones already heard.
@@ -35,6 +35,48 @@ enum Pages {
             moods.append(Mood(title: button["buttonText"].text, browseId: target.id, params: target.params))
         }
         return ShelfPage(shelves: shelves, moods: moods, quickPicks: quickPicks)
+    }
+
+    // MARK: Whole lists (what a shelf's More opens)
+
+    /// Where a carousel's More button leads, when there is one and it opens a list.
+    static func more(_ carousel: JSON) -> ShelfMore? {
+        let header = carousel["header"]["musicCarouselShelfBasicHeaderRenderer"]
+        guard let target = header["moreContentButton"]["buttonRenderer"].link else { return nil }
+        // An artist's or an album's page isn't the rest of a list. A list on an artist's channel
+        // (live performances, their playlists) says which one in its params.
+        if target.isAlbum || (target.id.hasPrefix("UC") && target.params == nil) { return nil }
+        return ShelfMore(browseId: target.id, params: target.params)
+    }
+
+    /// One page of a whole list: a grid of cards (a discography, live performances) or a shelf of
+    /// rows, first page or continuation. Only the list's own token counts: the section around it
+    /// can carry one that leads to other shelves, and a discography's sort menu ones that start over.
+    static func list(_ root: JSON) -> (items: [MusicItem], continuation: String?) {
+        let kinds = ["gridRenderer", "musicShelfRenderer", "musicPlaylistShelfRenderer",
+                     "gridContinuation", "musicShelfContinuation", "musicPlaylistShelfContinuation",
+                     "appendContinuationItemsAction"]
+        let found = kinds.flatMap { root.objects($0) }
+        // A short discography can come as one more row of cards instead of a grid.
+        let lists = found.isEmpty ? Array(root.objects("musicCarouselShelfRenderer").prefix(1)) : found
+        let entries = lists.flatMap { $0["items"].array + $0["contents"].array + $0["continuationItems"].array }
+        var token: String?
+        for scope in lists where token == nil {
+            token = scope["continuations"].objects("nextContinuationData").first?["continuation"].nonEmpty
+        }
+        for entry in entries where token == nil {
+            token = entry["continuationItemRenderer"]["continuationEndpoint"]["continuationCommand"]["token"].nonEmpty
+        }
+        return (dedupe(entries.compactMap(Rows.item(entry:))), token)
+    }
+
+    /// Fills in what an artist's own lists leave out of their cards, as the artist page does for
+    /// its shelves: whose release it is, and that a card on Albums saying only a year is an album.
+    static func release(_ item: MusicItem, from shelf: Shelf) -> MusicItem {
+        guard let artist = shelf.artist, case .album(var album) = item else { return item }
+        if album.artistLine.isEmpty { album.artistLine = artist }
+        if album.kind == nil, shelf.title == ArtistPage.Section.albums.rawValue { album.kind = .album }
+        return .album(album)
     }
 
     static func dedupe<T: Identifiable>(_ items: [T]) -> [T] {
@@ -216,6 +258,7 @@ enum Pages {
 
         var albums: [AlbumSummary] = [], singles: [AlbumSummary] = [], featured: [PlaylistSummary] = [], similar: [ArtistSummary] = []
         var videos: [Song] = [], live: [Song] = [], playlists: [PlaylistSummary] = []
+        var more: [ArtistPage.Section: ShelfMore] = [:]
         func songs(_ items: [MusicItem]) -> [Song] {
             items.compactMap { if case .song(let song) = $0 { return song }; return nil }
         }
@@ -225,21 +268,28 @@ enum Pages {
             // "Playlists by The Weeknd": the channel's own playlists, named after it.
             if title.hasPrefix("Playlists by") {
                 playlists = items.compactMap { if case .playlist(let p) = $0 { return p }; return nil }
+                more[.playlists] = Self.more(carousel)
                 continue
             }
             switch title {
             case "Videos":
                 videos = songs(items)
+                more[.videos] = Self.more(carousel)
             case "Live performances":
                 live = songs(items)
+                more[.livePerformances] = Self.more(carousel)
             case "Albums":
                 albums = items.compactMap { if case .album(var a) = $0 { a.kind = a.kind ?? .album; if a.artistLine.isEmpty { a.artistLine = name }; return a }; return nil }
+                more[.albums] = Self.more(carousel)
             case "Singles & EPs", "Singles", "EPs":
                 singles = items.compactMap { if case .album(var a) = $0 { if a.artistLine.isEmpty { a.artistLine = name }; return a }; return nil }
+                more[.singles] = Self.more(carousel)
             case "Featured on":
                 featured = items.compactMap { if case .playlist(let p) = $0 { return p }; return nil }
+                more[.featuredOn] = Self.more(carousel)
             case "Fans might also like":
                 similar = items.compactMap { if case .artist(let a) = $0 { return a }; return nil }
+                more[.similar] = Self.more(carousel)
             default: break
             }
         }
@@ -247,7 +297,7 @@ enum Pages {
         return ArtistPage(artist: summary, description: header["description"].text.nonEmptyString, banner: banner,
                           topSongs: topSongs, allSongsPlaylistId: allSongs, albums: albums, singles: singles,
                           featuredOn: featured, similar: similar, subscribers: subscribers,
-                          videos: videos, livePerformances: live, playlists: playlists)
+                          videos: videos, livePerformances: live, playlists: playlists, more: more)
     }
 
     // MARK: Playlist

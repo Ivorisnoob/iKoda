@@ -168,7 +168,7 @@ struct ProfileToolbarButton: View {
             open()
         }
         .sensoryFeedback(.selection, trigger: switches)
-        .accessibilityLabel("Profile and Settings, \(app.roster.active.displayName)")
+        .accessibilityLabel("Profile, \(app.roster.active.displayName)")
         .accessibilityHint("Touch and hold to switch profile")
     }
 }

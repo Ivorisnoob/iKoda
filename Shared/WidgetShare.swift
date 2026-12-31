@@ -98,6 +98,8 @@ nonisolated struct NowPlayingSnapshot: Codable, Equatable, Sendable {
     var position: TimeInterval
     var date: Date
     var duration: TimeInterval
+    /// How fast it plays; nil, from an app before songs had a speed, is as recorded.
+    var rate: Double?
     /// The cover's colours, nine in reading order for a 3×3 mesh, deepened for white type.
     var colors: [WidgetColor]?
     var upNext: [WidgetSong]
@@ -108,7 +110,17 @@ nonisolated struct NowPlayingSnapshot: Codable, Equatable, Sendable {
     /// Where the song is at `moment`, going by when this was written.
     func position(at moment: Date) -> TimeInterval {
         guard isPlaying else { return position }
-        return min(max(duration, position), position + max(0, moment.timeIntervalSince(date)))
+        return min(max(duration, position), position + max(0, moment.timeIntervalSince(date)) * speed)
+    }
+
+    private var speed: Double { max(0.1, rate ?? 1) }
+
+    /// From when to when the song plays, as of `moment`: what the widget's bar and times run
+    /// through by themselves. A clock can't run faster, so at another speed these are the time
+    /// it takes to hear rather than the song's own.
+    func span(asOf moment: Date) -> ClosedRange<Date> {
+        let start = moment.addingTimeInterval(-position(at: moment) / speed)
+        return start...start.addingTimeInterval(max(duration, 0) / speed)
     }
 
     static func load() -> NowPlayingSnapshot? { SharedContainer.load(Self.self, from: fileName) }

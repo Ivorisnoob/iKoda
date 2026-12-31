@@ -153,6 +153,8 @@ extension MacCoverCard where Cover == ArtworkView {
 struct MacItemCard: View {
     let item: MusicItem
     var width: CGFloat = MacMetrics.card
+    /// In place of an album's usual line (an artist's own list shows its year).
+    var subtitle: String?
     @Environment(AppModel.self) private var app
     @Environment(Player.self) private var player
 
@@ -167,7 +169,7 @@ struct MacItemCard: View {
             .contextMenu { SongMenuItems(song: song) }
         case .album(let album):
             NavigationLink(value: Route.album(album)) {
-                MacCoverCard(artwork: album.artwork, title: album.title, subtitle: album.cardSubtitle, width: width,
+                MacCoverCard(artwork: album.artwork, title: album.title, subtitle: subtitle ?? album.cardSubtitle, width: width,
                              onPlay: { app.playCollection(.album(album)) })
             }
             .buttonStyle(.plain)
@@ -314,7 +316,7 @@ struct MacItemShelf: View {
     let shelf: Shelf
 
     var body: some View {
-        MacShelf(title: shelf.title, subtitle: shelf.strapline, seeAll: shelf.items.count > 8 ? .shelf(shelf) : nil) {
+        MacShelf(title: shelf.title, subtitle: shelf.strapline, seeAll: Route.seeAll(shelf)) {
             ForEach(shelf.items) { item in
                 MacItemCard(item: item)
             }

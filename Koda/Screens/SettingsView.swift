@@ -2,12 +2,17 @@ import KodaCore
 import SwiftUI
 import UniformTypeIdentifiers
 
+/// The iPhone's Settings, a page of its own (`Route.settings`), searched from the bottom as the
+/// Settings app is (`SettingsSearchResults`).
 struct SettingsView: View {
     @Environment(AppModel.self) private var app
     @Environment(Player.self) private var player
     @Environment(Library.self) private var library
-    @Environment(\.dismiss) private var dismiss
     @State private var tuningTaste = false
+    @State private var query = ""
+    @State private var isSearching = false
+    /// The setting on this page that search found last.
+    @State private var found: SettingsItem?
     /// The snow's switch shows only while it can snow, from 1 December to 6 January.
     private let isFestive = FestiveSeason.isSnowing(on: .now)
 
@@ -18,319 +23,343 @@ struct SettingsView: View {
     var body: some View {
         @Bindable var player = player
         @Bindable var settings = app.settings
-        NavigationStack {
-            Form {
-                Section {
-                    NavigationLink {
-                        CloudSettingsView()
+        Form {
+            Section {
+                NavigationLink(value: Route.settings(.cloud)) {
+                    LabeledContent {
+                        Text(app.cloud.hasAccount ? "On" : "Off")
                     } label: {
-                        LabeledContent {
-                            Text(app.cloud.hasAccount ? "On" : "Off")
-                        } label: {
-                            SettingLabel("Koda Cloud", systemImage: "cloud.fill", tint: .cyan)
-                        }
-                    }
-                } footer: {
-                    Text("Your library on every device, end-to-end encrypted.")
-                }
-
-                Section {
-                    Toggle(isOn: $player.autoplay) {
-                        SettingLabel("Autoplay", systemImage: "infinity", tint: .indigo)
-                    }
-                    Toggle(isOn: $player.normalizesVolume) {
-                        SettingLabel("Normalize Volume", systemImage: "speaker.wave.2.fill", tint: .pink)
-                    }
-                    Picker(selection: $player.transitions) {
-                        Text("AutoMix").tag(Player.Transitions.autoMix)
-                        Text("Crossfade").tag(Player.Transitions.crossfade)
-                        Text("Off").tag(Player.Transitions.off)
-                    } label: {
-                        SettingLabel("Song Transitions", systemImage: "wave.3.right", tint: .teal)
-                    }
-                    if player.transitions == .crossfade {
-                        VStack(alignment: .leading, spacing: 4) {
-                            LabeledContent("Overlap", value: "\(Int(player.crossfadeDuration)) s")
-                            Slider(value: $player.crossfadeDuration, in: 1...12, step: 1) {
-                                Text("Overlap")
-                            } minimumValueLabel: {
-                                Text("1 s")
-                            } maximumValueLabel: {
-                                Text("12 s")
-                            }
-                            .font(.scaled(.caption))
-                            .foregroundStyle(.secondary)
-                        }
-                    }
-                    NavigationLink {
-                        EqualizerSettingsView()
-                    } label: {
-                        LabeledContent {
-                            Text(player.equalizer.title)
-                        } label: {
-                            SettingLabel("Equalizer", systemImage: "slider.vertical.3", tint: .blue)
-                        }
-                    }
-                    NavigationLink {
-                        AudioQualitySettingsView()
-                    } label: {
-                        SettingLabel("Audio Quality", systemImage: "waveform", tint: .green)
-                    }
-                    Toggle(isOn: $settings.showsSkipButtons) {
-                        SettingLabel("Skip Buttons", systemImage: settings.skipInterval.forwardSymbol, tint: .orange)
-                    }
-                    if settings.showsSkipButtons {
-                        Picker(selection: $settings.skipInterval) {
-                            ForEach(AppSettings.SkipInterval.allCases) { Text($0.title).tag($0) }
-                        } label: {
-                            SettingLabel("Skip By", systemImage: "timer", tint: .gray)
-                        }
-                    }
-                } header: {
-                    Text("Playback")
-                } footer: {
-                    Text("Autoplay keeps the music going with songs like the last one when the queue ends. Normalize Volume plays loud masters at a similar level to everything else. AutoMix blends songs like a DJ, lining up beats and skipping silence; Crossfade overlaps the end of one song with the start of the next. Both give skips a short fade. Skip Buttons jump back or ahead within the song from Now Playing.")
-                }
-
-                Section {
-                    Toggle(isOn: $settings.videoModeEnabled) {
-                        SettingLabel("Video Mode", systemImage: "play.rectangle.fill", tint: .red)
-                    }
-                    if settings.videoModeEnabled {
-                        Picker(selection: $settings.videoQuality) {
-                            ForEach(AppSettings.videoQualities, id: \.self) { Text(VideoQualityName.long($0)).tag($0) }
-                        } label: {
-                            SettingLabel("Default Quality", systemImage: "sparkles.tv.fill", tint: .purple)
-                        }
-                        Picker(selection: Binding(get: { app.videoDownloads.defaultLines }, set: { app.videoDownloads.defaultLines = $0 })) {
-                            ForEach(VideoDownloads.qualityChoices, id: \.self) { Text(VideoQualityName.download($0)).tag($0) }
-                        } label: {
-                            SettingLabel("Download Quality", systemImage: "arrow.down.circle.fill", tint: .blue)
-                        }
-                        // On only once Koda may add to Photos; asked as it is turned on.
-                        Toggle(isOn: Binding(get: { app.settings.savesVideosToPhotos }, set: { on in
-                            let settings = app.settings
-                            if on {
-                                Task { settings.savesVideosToPhotos = await PhotosSaver.requestAccess() }
-                            } else {
-                                settings.savesVideosToPhotos = false
-                            }
-                        })) {
-                            SettingLabel("Save Downloads to Photos", systemImage: "photo.on.rectangle.angled", tint: .orange)
-                        }
-                        Toggle(isOn: $settings.autoplaysVideos) {
-                            SettingLabel("Autoplay Next Video", systemImage: "play.square.stack.fill", tint: .red)
-                        }
-                        Toggle(isOn: $settings.holdsToSpeedUp) {
-                            SettingLabel("Hold to Speed Up", systemImage: "forward.fill", tint: .blue)
-                        }
-                        Toggle(isOn: $settings.swipesForBrightness) {
-                            SettingLabel("Swipe for Brightness", systemImage: "sun.max.fill", tint: .yellow)
-                        }
-                        Toggle(isOn: $settings.skipsSponsors) {
-                            SettingLabel("Skip Sponsors", systemImage: "forward.end.fill", tint: .green)
-                        }
-                        Toggle(isOn: $settings.showsDislikes) {
-                            SettingLabel("Show Dislikes", systemImage: "hand.thumbsdown.fill", tint: .gray)
-                        }
-                    }
-                } header: {
-                    Text("Videos")
-                } footer: {
-                    if !settings.videoModeEnabled {
-                        Text("Video Mode adds YouTube itself beside your music: a Music and Video switch on Home, with videos, subscriptions and the video player.")
-                    } else {
-                        Text("Video Mode adds a Music and Video switch on Home. Each video starts at the Default Quality, or the best it has below it; Auto follows the connection. Download Quality is what the download sheet picks first; downloads go up to 1080p. Save Downloads to Photos also adds each downloaded video to your photo library as it finishes. The player's menu changes the quality of the video playing. Double-tap either side of a video to skip 10 seconds, and keep tapping to skip further. Hold to Speed Up plays at 2× while you hold, and sliding sideways changes the speed. Swipe up on a video for full screen and down to leave it; in full screen, Swipe for Brightness sets the screen from the left half, and pinching fills the screen. Skip Sponsors uses SponsorBlock and Show Dislikes uses Return YouTube Dislike, services run by volunteers: SponsorBlock is told only part of a fingerprint of each video's id, Return YouTube Dislike the id itself.")
+                        SettingLabel(.cloud)
                     }
                 }
+                .setting(.cloud)
+            } footer: {
+                Text("Your library on every device, end-to-end encrypted.")
+            }
 
-                Section {
-                    NavigationLink {
-                        LyricsSettingsView()
-                    } label: {
-                        SettingLabel("Lyrics", systemImage: "quote.bubble.fill", tint: .purple)
-                    }
-                    Picker(selection: $settings.theme) {
-                        ForEach(AppSettings.Theme.allCases) { Text($0.title).tag($0) }
-                    } label: {
-                        SettingLabel("Appearance", systemImage: "circle.lefthalf.filled", tint: .blue)
-                    }
-                    Toggle(isOn: $settings.animatesPlayerBackground) {
-                        SettingLabel("Moving Player Colours", systemImage: "wand.and.stars", tint: .orange)
-                    }
-                    Picker(selection: $settings.animatedArt) {
-                        ForEach(AppSettings.AnimatedArt.allCases) { Text($0.title).tag($0) }
-                    } label: {
-                        SettingLabel("Animated Art", systemImage: "sparkles.rectangle.stack.fill", tint: .pink)
-                    }
-                    #if os(iOS)
-                    // Out of season only while the Christmas icon is still on, to take it off.
-                    if !isFestive, AppIconPicker.isAlternate {
-                        AppIconPicker()
-                    }
-                    #endif
-                } header: {
-                    Text("Look and Feel")
-                } footer: {
-                    Text(lookAndFeelFooter)
+            Section {
+                Toggle(isOn: $player.autoplay) {
+                    SettingLabel(.autoplay)
                 }
-
-                if isFestive {
-                    Section {
-                        Toggle(isOn: $settings.festiveSnow) {
-                            SettingLabel("Snow", systemImage: "snowflake", tint: .cyan)
+                .setting(.autoplay)
+                Toggle(isOn: $player.normalizesVolume) {
+                    SettingLabel(.normalizeVolume)
+                }
+                .setting(.normalizeVolume)
+                Picker(selection: $player.transitions) {
+                    Text("AutoMix").tag(Player.Transitions.autoMix)
+                    Text("Crossfade").tag(Player.Transitions.crossfade)
+                    Text("Off").tag(Player.Transitions.off)
+                } label: {
+                    SettingLabel(.transitions)
+                }
+                .setting(.transitions)
+                if player.transitions == .crossfade {
+                    VStack(alignment: .leading, spacing: 4) {
+                        LabeledContent("Overlap", value: "\(Int(player.crossfadeDuration)) s")
+                        Slider(value: $player.crossfadeDuration, in: 1...12, step: 1) {
+                            Text("Overlap")
+                        } minimumValueLabel: {
+                            Text("1 s")
+                        } maximumValueLabel: {
+                            Text("12 s")
                         }
-                        Toggle(isOn: $settings.festiveLights) {
-                            SettingLabel("Fairy Lights", systemImage: "light.max", tint: .orange)
-                        }
-                        Toggle(isOn: $settings.festiveMusic) {
-                            SettingLabel("Christmas on Home", systemImage: "gift.fill", tint: .red)
-                        }
-                        #if os(iOS)
-                        AppIconPicker()
-                        #endif
-                    } header: {
-                        Text("Christmas")
-                    } footer: {
-                        Text("Until 6 January. Snow falls and settles on Home's covers and the player, drifting the way you tilt your phone; it rests with Reduce Motion or Low Power Mode on. Fairy Lights hang across Home and along the player in the playing song's colours, and flash on its beat once Koda has the whole song. Christmas on Home adds YouTube Music's holiday playlists, your artists' Christmas songs, a Christmas station on Radio and a present that opens on Christmas Eve. None of it shows over a video. With snow on, Koda puts on its Christmas icon once by itself if you use the usual one, and takes it off after 6 January; what you pick here stays.")
+                        .font(.scaled(.caption))
+                        .foregroundStyle(.secondary)
                     }
                 }
-
-                Section {
-                    if Platform.isMac {
-                        Button {
-                            app.isProfilePresented = false
-                            app.requestedMacSection = .lastFM
-                        } label: {
-                            HStack {
-                                SettingLabel("Last.fm", systemImage: "dot.radiowaves.left.and.right", tint: .red)
-                                Spacer()
-                                Text(app.lastFM.isConnected ? (app.lastFM.isEnabled ? "On" : "Off") : "Not Connected")
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                        .buttonStyle(.plain)
-                    } else {
-                        NavigationLink {
-                            LastFMSettingsView()
-                        } label: {
-                            LabeledContent {
-                                Text(app.lastFM.isConnected ? (app.lastFM.isEnabled ? "On" : "Off") : "Not Connected")
-                            } label: {
-                                SettingLabel("Last.fm", systemImage: "dot.radiowaves.left.and.right", tint: .red)
-                            }
-                        }
-                    }
-                } header: {
-                    Text("Scrobbling")
-                } footer: {
-                    Text("Keep a record of what you play on your Last.fm profile.")
-                }
-
-                Section {
-                    Button {
-                        tuningTaste = true
+                NavigationLink(value: Route.settings(.equalizer)) {
+                    LabeledContent {
+                        Text(player.equalizer.title)
                     } label: {
-                        SettingLabel("Your Taste", systemImage: "sparkles", tint: .pink)
+                        SettingLabel(.equalizer)
                     }
-                    .foregroundStyle(.primary)
-                    Toggle(isOn: $settings.showsMixOnHome) {
-                        SettingLabel("Your Mix", systemImage: "square.stack.3d.up.fill", tint: .purple)
-                    }
-                    Toggle(isOn: $settings.showsChartsOnHome) {
-                        SettingLabel("Charts on Home", systemImage: "chart.line.uptrend.xyaxis", tint: .red)
-                    }
-                } header: {
-                    Text("Home")
-                } footer: {
-                    Text("Your Taste is the artists, genres and songs Home starts from. Your Mix is a mix of radios from the artists you play most. Charts on Home adds YouTube Music's global and local charts to Home.")
                 }
+                .setting(.equalizer)
+                NavigationLink(value: Route.settings(.audioQuality)) {
+                    SettingLabel(.audioQuality)
+                }
+                .setting(.audioQuality)
+                Toggle(isOn: $settings.showsSkipButtons) {
+                    SettingLabel(.skipButtons, systemImage: settings.skipInterval.forwardSymbol)
+                }
+                .setting(.skipButtons)
+                if settings.showsSkipButtons {
+                    Picker(selection: $settings.skipInterval) {
+                        ForEach(AppSettings.SkipInterval.allCases) { Text($0.title).tag($0) }
+                    } label: {
+                        SettingLabel(.skipBy)
+                    }
+                    .setting(.skipBy)
+                }
+            } header: {
+                Text("Playback")
+            } footer: {
+                Text("Autoplay keeps the music going with songs like the last one when the queue ends. Normalize Volume plays loud masters at a similar level to everything else. AutoMix blends songs like a DJ, lining up beats and skipping silence; Crossfade overlaps the end of one song with the start of the next. Both give skips a short fade. Skip Buttons jump back or ahead within the song from Now Playing.")
+            }
 
-                Section {
-                    Toggle(isOn: $settings.showsRecapOnHome) {
-                        SettingLabel("Recap on Home", systemImage: "sparkles.rectangle.stack.fill", tint: .teal)
+            Section {
+                Toggle(isOn: $settings.videoModeEnabled) {
+                    SettingLabel(.videoMode)
+                }
+                .setting(.videoMode)
+                if settings.videoModeEnabled {
+                    Picker(selection: $settings.videoQuality) {
+                        ForEach(AppSettings.videoQualities, id: \.self) { Text(VideoQualityName.long($0)).tag($0) }
+                    } label: {
+                        SettingLabel(.videoQuality)
                     }
-                    Toggle(isOn: $settings.recapSound) {
-                        SettingLabel("Music in Stories", systemImage: "speaker.wave.2.fill", tint: .pink)
+                    .setting(.videoQuality)
+                    Picker(selection: Binding(get: { app.videoDownloads.defaultLines }, set: { app.videoDownloads.defaultLines = $0 })) {
+                        ForEach(VideoDownloads.qualityChoices, id: \.self) { Text(VideoQualityName.download($0)).tag($0) }
+                    } label: {
+                        SettingLabel(.videoDownloadQuality)
                     }
-                    // On only once notifications are allowed; asked as it is turned on.
-                    Toggle(isOn: Binding(get: { app.settings.notifiesRecap }, set: { on in
-                        let app = app
+                    .setting(.videoDownloadQuality)
+                    // On only once Koda may add to Photos; asked as it is turned on.
+                    Toggle(isOn: Binding(get: { app.settings.savesVideosToPhotos }, set: { on in
+                        let settings = app.settings
                         if on {
-                            Task {
-                                app.settings.notifiesRecap = await RecapNotifications.requestPermission()
-                                RecapNotifications.update(app: app)
-                            }
+                            Task { settings.savesVideosToPhotos = await PhotosSaver.requestAccess() }
                         } else {
-                            app.settings.notifiesRecap = false
-                            RecapNotifications.update(app: app)
+                            settings.savesVideosToPhotos = false
                         }
                     })) {
-                        SettingLabel("Monthly Recap", systemImage: "bell.badge.fill", tint: .red)
+                        SettingLabel(.videosToPhotos)
                     }
-                } header: {
-                    Text("Recap")
-                } footer: {
-                    Text("Recap on Home shows last month's Recap in the first week of each month, and the year so far in December. Monthly Recap sends a notification on the first of the month when last month's is ready.")
+                    .setting(.videosToPhotos)
+                    Toggle(isOn: $settings.autoplaysVideos) {
+                        SettingLabel(.autoplayVideos)
+                    }
+                    .setting(.autoplayVideos)
+                    Toggle(isOn: $settings.holdsToSpeedUp) {
+                        SettingLabel(.holdToSpeedUp)
+                    }
+                    .setting(.holdToSpeedUp)
+                    Toggle(isOn: $settings.swipesForBrightness) {
+                        SettingLabel(.swipeForBrightness)
+                    }
+                    .setting(.swipeForBrightness)
+                    Toggle(isOn: $settings.skipsSponsors) {
+                        SettingLabel(.skipSponsors)
+                    }
+                    .setting(.skipSponsors)
+                    Toggle(isOn: $settings.showsDislikes) {
+                        SettingLabel(.showDislikes)
+                    }
+                    .setting(.showDislikes)
                 }
-
-                Section {
-                    NavigationLink {
-                        PrivacySettingsView()
-                    } label: {
-                        SettingLabel("History and Privacy", systemImage: "hand.raised.fill", tint: .teal)
-                    }
-                    NavigationLink {
-                        StorageSettingsView()
-                    } label: {
-                        SettingLabel("Storage", systemImage: "internaldrive.fill", tint: .gray)
-                    }
-                    NavigationLink {
-                        BackupSettingsView()
-                    } label: {
-                        SettingLabel("Back Up and Restore", systemImage: "arrow.up.doc.fill", tint: .green)
-                    }
-                } header: {
-                    Text("Your Data")
-                } footer: {
-                    Text("Your library, history and stats stay on this iPhone.")
+            } header: {
+                Text("Videos")
+            } footer: {
+                if !settings.videoModeEnabled {
+                    Text("Video Mode adds YouTube itself beside your music: a Music and Video switch on Home, with videos, subscriptions and the video player.")
+                } else {
+                    Text("Video Mode adds a Music and Video switch on Home. Each video starts at the Default Quality, or the best it has below it; Auto follows the connection. Download Quality is what the download sheet picks first; downloads go up to 1080p. Save Downloads to Photos also adds each downloaded video to your photo library as it finishes. The player's menu changes the quality of the video playing. Double-tap either side of a video to skip 10 seconds, and keep tapping to skip further. Hold to Speed Up plays at 2× while you hold, and sliding sideways changes the speed. Swipe up on a video for full screen and down to leave it; in full screen, Swipe for Brightness sets the screen from the left half, and pinching fills the screen. Skip Sponsors uses SponsorBlock and Show Dislikes uses Return YouTube Dislike, services run by volunteers: SponsorBlock is told only part of a fingerprint of each video's id, Return YouTube Dislike the id itself.")
                 }
+            }
 
+            Section {
+                NavigationLink(value: Route.settings(.lyrics)) {
+                    SettingLabel(.lyrics)
+                }
+                .setting(.lyrics)
+                Picker(selection: $settings.theme) {
+                    ForEach(AppSettings.Theme.allCases) { Text($0.title).tag($0) }
+                } label: {
+                    SettingLabel(.appearance)
+                }
+                .setting(.appearance)
+                Toggle(isOn: $settings.animatesPlayerBackground) {
+                    SettingLabel(.playerColours)
+                }
+                .setting(.playerColours)
+                Picker(selection: $settings.animatedArt) {
+                    ForEach(AppSettings.AnimatedArt.allCases) { Text($0.title).tag($0) }
+                } label: {
+                    SettingLabel(.animatedArt)
+                }
+                .setting(.animatedArt)
+                #if os(iOS)
+                // Out of season only while the Christmas icon is still on, to take it off.
+                if !isFestive, AppIconPicker.isAlternate {
+                    AppIconPicker().setting(.appIcon)
+                }
+                #endif
+            } header: {
+                Text("Look and Feel")
+            } footer: {
+                Text(lookAndFeelFooter)
+            }
+
+            if isFestive {
                 Section {
-                    LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0")
-                    UpdateCheckRow()
+                    Toggle(isOn: $settings.festiveSnow) {
+                        SettingLabel(.snow)
+                    }
+                    .setting(.snow)
+                    Toggle(isOn: $settings.festiveLights) {
+                        SettingLabel(.fairyLights)
+                    }
+                    .setting(.fairyLights)
+                    Toggle(isOn: $settings.festiveMusic) {
+                        SettingLabel(.christmasOnHome)
+                    }
+                    .setting(.christmasOnHome)
                     #if os(iOS)
-                    NavigationLink("Widget Taps") { WidgetTapsView() }
+                    AppIconPicker().setting(.appIcon)
                     #endif
-                    Link(destination: URL(string: "https://github.com/Ivorisnoob/iKoda")!) {
-                        Label("Koda on GitHub", systemImage: "chevron.left.forwardslash.chevron.right")
-                    }
-                    Link(destination: URL(string: "https://github.com/Ivorisnoob/Koda")!) {
-                        Label("Koda for Android", systemImage: "iphone.gen3")
-                    }
                 } header: {
-                    Text("About")
+                    Text("Christmas")
                 } footer: {
-                    Text("Koda is an unofficial client and is not affiliated with YouTube or Google. Lyrics come from YouLyPlus, BetterLyrics and LRCLIB. App icon by sameerasw (github.com/sameerasw).")
+                    Text("Until 6 January. Snow falls and settles on Home's covers and the player, drifting the way you tilt your phone; it rests with Reduce Motion or Low Power Mode on. Fairy Lights hang across Home and along the player in the playing song's colours, and flash on its beat once Koda has the whole song. Christmas on Home adds YouTube Music's holiday playlists, your artists' Christmas songs, a Christmas station on Radio and a present that opens on Christmas Eve. None of it shows over a video. With snow on, Koda puts on its Christmas icon once by itself if you use the usual one, and takes it off after 6 January; what you pick here stays.")
                 }
             }
-            .navigationTitle("Settings")
-            // Its own sheets: Settings is itself a sheet, which one from the root can't cover.
-            .sheet(item: Binding(get: { app.updates.offered }, set: { if $0 == nil { app.updates.dismiss() } })) { release in
-                UpdateNoticeView(release: release).appEnvironment(app)
+
+            Section {
+                if Platform.isMac {
+                    Button {
+                        app.isProfilePresented = false
+                        app.requestedMacSection = .lastFM
+                    } label: {
+                        HStack {
+                            SettingLabel(.lastFM)
+                            Spacer()
+                            Text(app.lastFM.isConnected ? (app.lastFM.isEnabled ? "On" : "Off") : "Not Connected")
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .setting(.lastFM)
+                    .buttonStyle(.plain)
+                } else {
+                    NavigationLink(value: Route.settings(.lastFM)) {
+                        LabeledContent {
+                            Text(app.lastFM.isConnected ? (app.lastFM.isEnabled ? "On" : "Off") : "Not Connected")
+                        } label: {
+                            SettingLabel(.lastFM)
+                        }
+                    }
+                    .setting(.lastFM)
+                }
+            } header: {
+                Text("Scrobbling")
+            } footer: {
+                Text("Keep a record of what you play on your Last.fm profile.")
             }
-            .sheet(isPresented: $tuningTaste) {
-                OnboardingView(start: .taste, music: app.music, library: library).appEnvironment(app)
+
+            Section {
+                Button {
+                    tuningTaste = true
+                } label: {
+                    SettingLabel(.taste)
+                }
+                .setting(.taste)
+                .foregroundStyle(.primary)
+                Toggle(isOn: $settings.showsMixOnHome) {
+                    SettingLabel(.mix)
+                }
+                .setting(.mix)
+                Toggle(isOn: $settings.showsChartsOnHome) {
+                    SettingLabel(.charts)
+                }
+                .setting(.charts)
+            } header: {
+                Text("Home")
+            } footer: {
+                Text("Your Taste is the artists, genres and songs Home starts from. Your Mix is a mix of radios from the artists you play most. Charts on Home adds YouTube Music's global and local charts to Home.")
             }
-            .scrollEdgeEffectStyle(.soft, for: .all)
-            #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
-            #endif
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done", systemImage: "checkmark") { dismiss() }
+
+            Section {
+                Toggle(isOn: $settings.showsRecapOnHome) {
+                    SettingLabel(.recapOnHome)
+                }
+                .setting(.recapOnHome)
+                Toggle(isOn: $settings.recapSound) {
+                    SettingLabel(.recapMusic)
+                }
+                .setting(.recapMusic)
+                // On only once notifications are allowed; asked as it is turned on.
+                Toggle(isOn: Binding(get: { app.settings.notifiesRecap }, set: { on in
+                    let app = app
+                    if on {
+                        Task {
+                            app.settings.notifiesRecap = await RecapNotifications.requestPermission()
+                            RecapNotifications.update(app: app)
+                        }
+                    } else {
+                        app.settings.notifiesRecap = false
+                        RecapNotifications.update(app: app)
+                    }
+                })) {
+                    SettingLabel(.monthlyRecap)
+                }
+                .setting(.monthlyRecap)
+            } header: {
+                Text("Recap")
+            } footer: {
+                Text("Recap on Home shows last month's Recap in the first week of each month, and the year so far in December. Monthly Recap sends a notification on the first of the month when last month's is ready.")
+            }
+
+            Section {
+                NavigationLink(value: Route.settings(.privacy)) {
+                    SettingLabel(.privacy)
+                }
+                .setting(.privacy)
+                NavigationLink(value: Route.settings(.storage)) {
+                    SettingLabel(.storage)
+                }
+                .setting(.storage)
+                NavigationLink(value: Route.settings(.backup)) {
+                    SettingLabel(.backup)
+                }
+                .setting(.backup)
+            } header: {
+                Text("Your Data")
+            } footer: {
+                Text("Your library, history and stats stay on this iPhone.")
+            }
+
+            Section {
+                LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0")
+                    .setting(.version)
+                UpdateCheckRow()
+                    .setting(.updates)
+                #if os(iOS)
+                NavigationLink("Widget Taps", value: Route.settings(.widgetTaps))
+                    .setting(.widgetTaps)
+                #endif
+                Link(destination: URL(string: "https://github.com/Ivorisnoob/iKoda")!) {
+                    Label("Koda on GitHub", systemImage: "chevron.left.forwardslash.chevron.right")
+                }
+                Link(destination: URL(string: "https://github.com/Ivorisnoob/Koda")!) {
+                    Label("Koda for Android", systemImage: "iphone.gen3")
+                }
+            } header: {
+                Text("About")
+            } footer: {
+                Text("Koda is an unofficial client and is not affiliated with YouTube or Google. Lyrics come from YouLyPlus, BetterLyrics and LRCLIB. App icon by sameerasw (github.com/sameerasw).")
+            }
+        }
+        .highlightsSetting(found)
+        .overlay {
+            if isSearching {
+                SettingsSearchResults(query: query) { item in
+                    query = ""
+                    isSearching = false
+                    found = item
                 }
             }
+        }
+        .navigationTitle("Settings")
+        .searchable(text: $query, isPresented: $isSearching, prompt: "Search")
+        #if os(iOS)
+        // At the bottom and by itself, as in the Settings app.
+        .toolbar { DefaultToolbarItem(kind: .search, placement: .bottomBar) }
+        #endif
+        .onChange(of: isSearching) { if isSearching { found = nil } }
+        .scrollEdgeEffectStyle(.soft, for: .all)
+        .sheet(isPresented: $tuningTaste) {
+            OnboardingView(start: .taste, music: app.music, library: library).appEnvironment(app)
         }
     }
 }
@@ -340,6 +369,8 @@ struct SettingLabel: View {
     let title: String
     let systemImage: String
     let tint: Color
+    /// A smaller line under the name: where a search result is.
+    var detail = ""
 
     init(_ title: String, systemImage: String, tint: Color) {
         self.title = title
@@ -347,9 +378,20 @@ struct SettingLabel: View {
         self.tint = tint
     }
 
+    init(_ item: SettingsItem, systemImage: String? = nil, detail: String = "") {
+        let info = item.info
+        self.init(info.title, systemImage: systemImage ?? info.systemImage, tint: info.tint)
+        self.detail = detail
+    }
+
     var body: some View {
         Label {
-            Text(title)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title)
+                if !detail.isEmpty {
+                    Text(detail).font(.scaled(.footnote)).foregroundStyle(.secondary)
+                }
+            }
         } icon: {
             Image(systemName: systemImage)
                 .font(.scaled(.footnote).weight(.semibold))
@@ -389,9 +431,13 @@ struct LyricsSettingsView: View {
                 Picker("Text Size", selection: $settings.lyricsSize) {
                     ForEach(AppSettings.LyricsSize.allCases) { Text($0.title).tag($0) }
                 }
+                .setting(.lyricsSize)
                 Toggle("Word Motion", isOn: $settings.lyricsMotion)
+                    .setting(.wordMotion)
                 Toggle("Backing Vocals", isOn: $settings.showsBackingVocals)
+                    .setting(.backingVocals)
                 Toggle("Duet Sides", isOn: $settings.duetSides)
+                    .setting(.duetSides)
             } header: {
                 Text("Display")
             } footer: {
@@ -402,6 +448,7 @@ struct LyricsSettingsView: View {
                 Button("Look Up Lyrics Again") {
                     Task { await app.lyrics.clearCache() }
                 }
+                .setting(.lookUpLyrics)
             } footer: {
                 Text("Lyrics found earlier are kept until Koda closes. This forgets them, so the next song you open asks the sources again.")
             }
@@ -430,24 +477,28 @@ struct PrivacySettingsView: View {
         Form {
             Section {
                 Toggle("Save Listening History", isOn: $settings.savesListeningHistory)
+                    .setting(.saveHistory)
                 Toggle("Save Search History", isOn: $settings.savesSearchHistory)
+                    .setting(.saveSearches)
             } footer: {
                 Text("With listening history off, songs you play aren't added to Recently Played, Quick picks, Your Mix or your stats. What is already saved stays until you clear it.")
             }
             Section {
-                NavigationLink {
-                    SuggestLessView()
-                } label: {
+                NavigationLink(value: Route.settings(.suggestLess)) {
                     LabeledContent("Suggest Less", value: library.notInterested.isEmpty ? "" : "\(library.notInterested.songs.count + library.notInterested.artists.count)")
                 }
+                .setting(.suggestLess)
             }
             Section {
                 Button("Clear Listening History", role: .destructive) { confirm = .history }
                     .disabled(library.recent.isEmpty)
+                    .setting(.clearHistory)
                 Button("Clear Search History", role: .destructive) { confirm = .searches }
                     .disabled(library.searches.isEmpty)
+                    .setting(.clearSearches)
                 Button("Reset Listening Stats", role: .destructive) { confirm = .stats }
                     .disabled(library.songStats.isEmpty)
+                    .setting(.resetStats)
             }
         }
         .navigationTitle("History and Privacy")
@@ -510,8 +561,10 @@ struct StorageSettingsView: View {
             Section {
                 LabeledContent("Downloads", value: downloads.bytes.formatted(.byteCount(style: .file)))
                 Toggle("Download over Mobile Data", isOn: $downloads.allowsCellular)
+                    .setting(.mobileDownloads)
                 Button("Remove All Downloads", role: .destructive) { confirmsRemoveAll = true }
                     .disabled(downloads.songs.isEmpty)
+                    .setting(.removeDownloads)
             } header: {
                 Text("Downloads")
             } footer: {
@@ -519,9 +572,11 @@ struct StorageSettingsView: View {
             }
             Section {
                 Toggle("Keep Songs You Play", isOn: $player.cachesWhileStreaming)
+                    .setting(.keepSongs)
                 Picker("Up To", selection: $settings.cacheLimit) {
                     ForEach(AppSettings.CacheLimit.allCases) { Text($0.title).tag($0) }
                 }
+                .setting(.cacheLimit)
                 .onChange(of: settings.cacheLimit) { _, limit in
                     downloads.store.cacheLimit = limit.rawValue
                     Task { await measure() }
@@ -539,6 +594,7 @@ struct StorageSettingsView: View {
                     Task { await measure() }
                 }
                 .disabled((cacheBytes ?? 0) == 0)
+                .setting(.clearCache)
             } header: {
                 Text("Listening Cache")
             } footer: {
@@ -561,6 +617,7 @@ struct StorageSettingsView: View {
                     }
                 }
                 .disabled((artworkBytes ?? 0) == 0)
+                .setting(.clearArtwork)
             } footer: {
                 Text("Covers are kept so pages open quickly and work with a weak connection. Cleared, they download again as you browse. Koda never keeps more than 300 MB.")
             }
@@ -671,6 +728,7 @@ struct BackupSettingsView: View {
                 } label: {
                     Label("Back Up Library", systemImage: "square.and.arrow.up")
                 }
+                .setting(.backUpLibrary)
             } footer: {
                 Text("Saves liked songs, playlists you made, saved albums, playlists and artists, history, stats and lyric timings to one file you can keep in Files or iCloud Drive.")
             }
@@ -680,6 +738,7 @@ struct BackupSettingsView: View {
                 } label: {
                     Label("Restore from Backup", systemImage: "square.and.arrow.down")
                 }
+                .setting(.restoreLibrary)
             } footer: {
                 Text("Replaces everything in your library with what the backup holds.")
             }
@@ -692,6 +751,7 @@ struct BackupSettingsView: View {
                     Label("Import from Koda for Android", systemImage: "square.and.arrow.down.on.square")
                 }
                 .androidBackupImporter(isPresented: $importingAndroid, outcome: $outcome)
+                .setting(.importAndroid)
             } footer: {
                 Text(AndroidImportSummary.explanation)
             }

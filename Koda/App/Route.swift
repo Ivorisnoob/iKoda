@@ -9,6 +9,8 @@ enum Route: Hashable {
     /// A podcast and its episodes, and the page of all of them.
     case podcast(PodcastSummary)
     case podcasts
+    /// All of an artist's songs, by the playlist YouTube keeps them in (iPhone).
+    case artistSongs(ArtistSummary, playlistId: String, searching: Bool = false)
     case mood(Mood)
     /// A plain list of songs the app already holds: liked, recently played.
     case songs(title: String, source: SongSource)
@@ -57,6 +59,8 @@ enum Route: Hashable {
     case sharedPlaylist(String)
     /// One mix of what two friends play.
     case blend(String)
+    /// Settings, or a page of it, lighting up a setting that search found (iPhone).
+    case settings(SettingsPage = .main, highlighting: SettingsItem? = nil)
     /// The player, as a page of its own on the Mac, zooming out of the player bar's cover.
     case nowPlaying
 
@@ -74,6 +78,17 @@ enum Route: Hashable {
         case .podcast(let p): self = .podcast(p)
         case .song: return nil
         }
+    }
+
+    /// See All for a shelf: the whole list behind it on YouTube Music, or a grid of its own cards
+    /// when that is all there is but more than sits on screen at once. Nil for a short row.
+    static func seeAll(_ shelf: Shelf) -> Route? {
+        if let playlistId = shelf.more?.playlistId {
+            // As Top songs opens its own: songs to play, on a playlist's page.
+            let title = shelf.artist.map { "\($0): \(shelf.title)" } ?? shelf.title
+            return .playlist(PlaylistSummary(id: playlistId, title: title, artwork: shelf.items.first?.artwork))
+        }
+        return shelf.more != nil || shelf.items.count > (Platform.isMac ? 8 : 6) ? .shelf(shelf) : nil
     }
 
     /// The page of something a device or a friend sent; nil for a song or a video, which play.
@@ -127,6 +142,7 @@ private struct RouteDestinations: ViewModifier {
         case .podcasts: PodcastsView()
         // The Podcasts tile among Search's moods.
         case .mood(let mood) where mood.browseId == YouTubeMusic.podcastsPage: PodcastsView()
+        case .artistSongs(let artist, let id, let searching): ArtistSongsView(artist: artist, playlistId: id, searching: searching)
         case .mood(let mood): MoodView(mood: mood)
         case .songs(let title, let source): SavedSongsView(title: title, source: source)
         case .shelf(let shelf): ShelfGridView(shelf: shelf)
@@ -152,6 +168,7 @@ private struct RouteDestinations: ViewModifier {
         case .safetyCode(let id): SafetyCodeView(id: id)
         case .sharedPlaylist(let id): SharedPlaylistView(id: id)
         case .blend(let id): BlendView(id: id)
+        case .settings(let page, let item): SettingsDestination(page: page, highlighted: item)
         case .nowPlaying: NowPlayingPage()
         }
     }
@@ -164,6 +181,10 @@ extension Route {
         case .album, .artist, .playlist, .podcast, .userPlaylist: true
         default: false
         }
+    }
+
+    var isSettings: Bool {
+        if case .settings = self { true } else { false }
     }
 
     /// What ties a cover to the page it opens: the item's id alone, so a cover or title that

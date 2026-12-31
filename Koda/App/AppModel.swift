@@ -79,6 +79,8 @@ final class AppModel {
     var playlistTarget: PlaylistTarget?
     /// The song the share sheet is finding on other services.
     var shareTarget: ShareTarget?
+    /// The speed and pitch sheet is asked for (`speedAndPitch(whenOnTop:)`).
+    var isAdjustingSpeed = false
     /// Finds songs on Spotify, Apple Music and the rest for the share sheet, and remembers
     /// what it found this run.
     let songLinks = SongLinkFinder(appVersion: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0")
@@ -277,7 +279,7 @@ final class AppModel {
         player.onItemHeard = { [lastFM, player] item, seconds in
             let song = item.song
             guard !song.isEpisode else { return }
-            lastFM.heard(seconds, of: item.id, artist: song.scrobbleArtist, track: song.title, album: song.album?.title ?? "",
+            lastFM.heard(seconds, speed: player.restingRate, of: item.id, artist: song.scrobbleArtist, track: song.title, album: song.album?.title ?? "",
                          duration: song.duration ?? player.duration, isVideo: song.isVideo)
         }
         // Paused listening history keeps the song off Discord too, as it does Last.fm.
@@ -408,9 +410,11 @@ final class AppModel {
         watchLater = [:]
     }
 
-    /// Open a page from outside a navigation stack: closes Now Playing and pushes it on the current tab.
+    /// Open a page from outside a navigation stack: closes Now Playing and pushes it on the current
+    /// tab. On the iPhone a video opened with a watch page on screen takes that page over.
     func open(_ route: Route) {
         isNowPlayingPresented = false
+        if case .video(let video) = route, !Platform.isMac, videos.openInPage(video) { return }
         pendingRoute = route
     }
 
@@ -571,7 +575,8 @@ final class AppModel {
         if settings.videoModeEnabled, YouTubeLink.isVideoSite(url) {
             switch link {
             case .song(let videoId):
-                showVideoSide()
+                // With a watch page on screen the video opens there, whichever side it is on.
+                if Platform.isMac || videos.pageOnScreen == nil { showVideoSide() }
                 open(.video(Video(id: videoId, title: "")))
                 return true
             case .artist(let channelId):

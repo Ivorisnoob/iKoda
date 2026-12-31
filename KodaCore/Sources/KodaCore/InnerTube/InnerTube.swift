@@ -218,7 +218,14 @@ public final class YouTubeMusic: Sendable {
             root = try await api.music("browse", ["continuation": token])
             page.append(Pages.shelves(root))
         }
+        page.continuation = Pages.searchContinuation(root)
         return page
+    }
+
+    /// The next page of the account's Home, from `ShelfPage.continuation` on.
+    public func homeMore(_ continuation: String) async throws -> ListPage<Shelf> {
+        let root = try await api.music("browse", ["continuation": continuation])
+        return ListPage(items: Pages.shelves(root).shelves, continuation: Pages.searchContinuation(root))
     }
 
     /// How many more pages of Home are read looking for Quick picks and the account's shelves.
@@ -287,6 +294,24 @@ public final class YouTubeMusic: Sendable {
         await pages.removeAll()
     }
 
+    /// A page of the whole list behind a shelf's More: its first, or the one `continuation` names.
+    public func list(of shelf: Shelf, continuation: String? = nil) async throws -> ListPage<MusicItem> {
+        guard let more = shelf.more else { return ListPage(items: shelf.items) }
+        return try await page("list|\(more.browseId)|\(more.params ?? "")|\(continuation ?? "")") { [api] in
+            var payload: [String: Any] = [:]
+            if let continuation {
+                payload["continuation"] = continuation
+            } else {
+                payload["browseId"] = more.browseId
+                if let params = more.params { payload["params"] = params }
+            }
+            let list = Pages.list(try await api.music("browse", payload))
+            // A first page with nothing Koda can read isn't an empty list: the shelf had cards.
+            if continuation == nil, list.items.isEmpty { throw MusicError.badResponse(200) }
+            return ListPage(items: list.items.map { Pages.release($0, from: shelf) }, continuation: list.continuation)
+        }
+    }
+
     // MARK: Search
 
     public func search(_ query: String, filter: SearchFilter = .all) async throws -> SearchResults {
@@ -323,6 +348,22 @@ public final class YouTubeMusic: Sendable {
             guard let page = Pages.artist(root, id: id) else { throw MusicError.badResponse(200) }
             return page
         }
+    }
+
+    /// An artist's songs, most played first, from `ArtistPage.allSongsPlaylistId`: up to 150,
+    /// where YouTube's list stops, starting with the page's own top songs.
+    public func artistSongs(_ playlistId: String) async throws -> [Song] {
+        try await page("artist-songs|\(playlistId)") {
+            var seen = Set<String>()
+            let songs = try await self.playlistSongs("VL" + playlistId.trimmingPrefix("VL")).filter { seen.insert($0.id).inserted }
+            if songs.isEmpty { throw MusicError.badResponse(200) }
+            return songs
+        }
+    }
+
+    /// Songs `artist` is credited on that YouTube Music's search finds for `text`.
+    public func songs(by artist: ArtistSummary, matching text: String) async throws -> [Song] {
+        try await search("\(artist.name) \(text)", filter: .songs).songs.filter { $0.artists.contains { $0.id == artist.id } }
     }
 
     public func playlist(_ id: String) async throws -> PlaylistPage {

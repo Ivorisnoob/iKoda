@@ -49,6 +49,21 @@ struct RootView: View {
         return videos.current != nil && !videos.isOnItsPage && (model.settings.mode == .video || videos.isPlaying)
     }
 
+    /// The current tab is showing Settings, which has the bottom of the screen to itself.
+    private var isInSettings: Bool {
+        let path = switch model.selectedTab {
+        case .home: homePath
+        case .radio: radioPath
+        case .library: libraryPath
+        case .search: searchPath
+        case .videos: videosPath
+        case .subscriptions: subscriptionsPath
+        case .watched: watchedPath
+        case .videoSearch: videoSearchPath
+        }
+        return path.contains(where: \.isSettings)
+    }
+
     /// Nothing is in front: not the welcome, a profile, an update notice, Now Playing, a story,
     /// another device's controls, or any sheet or alert the root shows. A second sheet asked for
     /// while one is up is never shown, so it would wait unanswered.
@@ -56,7 +71,7 @@ struct RootView: View {
         model.onboarding == nil && !model.isProfilePresented && model.updates.offered == nil && !showsNowPlaying
             && recapStory == nil && model.recapStory == nil && remoteSheet == nil && !model.isAddingProfile
             && model.playlistTarget == nil && model.shareTarget == nil && model.videoDownloadTarget == nil
-            && model.spotifyTarget == nil && model.linkError == nil && model.sentOffer == nil
+            && model.spotifyTarget == nil && !model.isAdjustingSpeed && model.linkError == nil && model.sentOffer == nil
     }
 
     /// The splash due now, if nothing else is in front, in music mode (Recap is the music's).
@@ -120,7 +135,7 @@ struct RootView: View {
                 }
                 Tab("Library", systemImage: "square.stack.fill", value: AppTab.library) {
                     NavigationStack(path: $libraryPath) {
-                        LibraryView().routeDestinations()
+                        LibraryView().settingsButton().routeDestinations()
                     }
                 }
                 Tab(value: AppTab.search, role: .search) {
@@ -144,7 +159,7 @@ struct RootView: View {
                 }
                 Tab("Library", systemImage: "rectangle.stack.fill", value: AppTab.watched) {
                     NavigationStack(path: $watchedPath) {
-                        VideoLibraryView().routeDestinations()
+                        VideoLibraryView().settingsButton().routeDestinations()
                     }
                 }
                 Tab(value: AppTab.videoSearch, role: .search) {
@@ -166,7 +181,7 @@ struct RootView: View {
         // still playing in music mode, so it can always be stopped), else the songs' player,
         // which belongs to music mode.
         // A room with nothing on yet has a bar too: it is the way back to it.
-        .modifier(MiniPlayerAccessory(isEnabled: !model.isSelectingSongs
+        .modifier(MiniPlayerAccessory(isEnabled: !model.isSelectingSongs && !isInSettings
                                       && (showsVideoBar || showsRoomBar || ((player.current != nil || model.live.remote != nil) && model.settings.mode == .music))) {
             if showsVideoBar {
                 VideoMiniPlayer(playback: model.videos) {
@@ -201,13 +216,13 @@ struct RootView: View {
         .task(id: player.current?.artwork) { await model.nowPlayingPalette.load(player.current?.artwork) }
         .playlistPicker(whenOnTop: !showsNowPlaying)
         .songSharer(whenOnTop: !showsNowPlaying)
+        .speedAndPitch(whenOnTop: !showsNowPlaying)
         .videoDownloader(whenOnTop: !showsNowPlaying)
         .spotifyImporter(whenOnTop: !showsNowPlaying)
         .friendsLayer(whenOnTop: !showsNowPlaying && !model.videos.isFullScreen, isFree: isUncovered && recapSplash == nil)
         .modifier(FriendsRoot())
         .sheet(isPresented: $model.isProfilePresented) { ProfileView().appEnvironment(model) }
-        // A new release found by the daily check; never over the welcome or Settings, which
-        // shows it itself when asked from there.
+        // A new release found by the daily check, or asked for in Settings; never over the welcome.
         .sheet(item: Binding(get: { model.onboarding == nil && !model.isProfilePresented && recapSplash == nil && recapStory == nil
                                     ? model.updates.offered : nil },
                              set: { if $0 == nil { model.updates.dismiss() } })) { release in

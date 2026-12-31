@@ -41,7 +41,7 @@ final class FestiveLights {
     func pattern(at date: Date, reduceMotion: Bool) -> LightShow.Pattern {
         guard !reduceMotion, let player, let current = player.current, player.timeAnchor.rate > 0 else { return .resting }
         if let beats, beats.id == current.id,
-           let beat = LightShow.beat(in: beats.analysis, at: player.position(at: date)) {
+           let beat = LightShow.beat(in: beats.analysis, at: player.soundPosition(at: date)) {
             return .onBeat(index: beat.index, progress: beat.progress)
         }
         return .twinkling

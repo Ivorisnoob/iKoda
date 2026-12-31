@@ -13,6 +13,9 @@ public struct DiscordNowPlaying: Equatable, Sendable {
     /// Seconds; 0 while unknown.
     public var duration: TimeInterval
     public var position: TimeInterval
+    /// How fast it plays. Discord's clock can't, so at another speed the card's bar runs through
+    /// the time the song takes to hear.
+    public var speed: Double = 1
     /// The listener wants sound: true through loading and buffering, so a stall never flips the card.
     public var isPlaying: Bool
 
@@ -29,11 +32,12 @@ public struct DiscordNowPlaying: Equatable, Sendable {
         self.isPlaying = isPlaying
     }
 
-    public init(song: Song, duration: TimeInterval, position: TimeInterval, isPlaying: Bool) {
+    public init(song: Song, duration: TimeInterval, position: TimeInterval, speed: Double = 1, isPlaying: Bool) {
         self.init(songID: song.id, title: song.title, artist: song.artistLine,
                   artistChannelID: song.artists.first?.id, album: song.album?.title,
                   artwork: song.artwork?.url(pixels: DiscordActivity.artworkPixels),
                   duration: duration > 0 ? duration : song.duration ?? 0, position: position, isPlaying: isPlaying)
+        self.speed = max(0.1, speed)
     }
 }
 
@@ -116,7 +120,7 @@ struct DiscordActivity: Encodable, Equatable, Sendable {
         state = artist
         if artist != nil { stateURL = Self.artistURL(song) }
         if let end = Self.endTime(song, now: now) {
-            timestamps = Timestamps(start: Int64((end - song.duration).rounded()), end: Int64(end.rounded()))
+            timestamps = Timestamps(start: Int64((end - song.duration / song.speed).rounded()), end: Int64(end.rounded()))
         }
         // Discord fetches the image itself, so only a web URL will do.
         if let image = Self.link(song.artwork?.absoluteString, limit: Self.maxImage) {
@@ -153,7 +157,7 @@ struct DiscordActivity: Encodable, Equatable, Sendable {
     static func endTime(_ song: DiscordNowPlaying, now: Date) -> TimeInterval? {
         guard song.isPlaying, song.duration > 0 else { return nil }
         // A position past the end (a last tick before the next song) never pushes the bar back.
-        return now.timeIntervalSince1970 + song.duration - min(max(song.position, 0), song.duration)
+        return now.timeIntervalSince1970 + (song.duration - min(max(song.position, 0), song.duration)) / song.speed
     }
 
     /// The artist's channel when YouTube linked one; otherwise a search for the name.

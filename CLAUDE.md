@@ -7,7 +7,7 @@ This file holds what every session needs. How each area works lives in `.claude/
 | Rules file | Covers |
 |---|---|
 | `mac.md` | The `KodaMac` target, windows and menus, the sidebar, the side panel, window sizing, Interface Size |
-| `playback.md` | Streaming, crossfade, AutoMix, equalizer, audio quality, queue panel, lyrics extras, skip and volume |
+| `playback.md` | Streaming, crossfade, AutoMix, speed and pitch, equalizer, audio quality, queue panel, lyrics extras, skip and volume |
 | `motion-art.md` | Animated covers and Apple artist profiles from Apple Music's catalogue |
 | `screens.md` | Home, Radio, artist and album pages, Library, pins, playlists, selection, library search, history |
 | `accounts.md` | YouTube sign-in and two-way sync, profiles, onboarding and taste, YouTube history, Last.fm, Android import |
@@ -32,7 +32,7 @@ If you work in an area without having opened one of its files yet, read its rule
 ## How the app fits together
 
 - **Environment:** `AppModel` owns `Player`, `Library`, `Downloads`, `LastFM` and `settings`. Views read them with `@Environment(X.self)`. Anything presented (sheet, cover, popover) adds `.appEnvironment(model)`, so every presentation has the full environment.
-- **Settings:** add a property to `AppSettings` with a `didSet` that writes UserDefaults (`koda.*` keys), read it in `init`, then show it in both `Screens/SettingsView.swift` (iPhone Form) and `Mac/MacSettingsView.swift` (`MacSettingsGroup`/`MacSettingsToggle`/`MacSettingsRow`). Player-owned preferences (autoplay, normalize, cache while streaming, volume) live on `Player`.
+- **Settings:** add a property to `AppSettings` with a `didSet` that writes UserDefaults (`koda.*` keys), read it in `init`, then show it in both `Screens/SettingsView.swift` (iPhone Form) and `Mac/MacSettingsView.swift` (`MacSettingsGroup`/`MacSettingsToggle`/`MacSettingsRow`). On iPhone also add it to `SettingsItem` (`Screens/SettingsSearch.swift`: name, symbol, page, search words) and mark its row `.setting(.name)`, or search can't find it. Player-owned preferences (autoplay, normalize, cache while streaming, volume) live on `Player`.
 - **Navigation:** push with `NavigationLink(value: Route.…)`; from outside a stack use `model.open(route)`. The Mac keeps one path per sidebar section (`paths[MacSection]`); Now Playing on the Mac is `Route.nowPlaying` pushed with the zoom transition.
 - **Mac toolbar:** never hide or remove the toolbar or the sidebar toggle at runtime; change what the detail column shows instead (`docs/mac.md`).
 - **Loading:** pages use `LoadState` and draw their own layout redacted from a placeholder while loading (`.loadingPlaceholder()`).
@@ -48,7 +48,7 @@ KodaCore/          Swift package below the UI, with the tests (Swift Testing, fi
   InnerTube/         YouTubeMusic API, PageCache (10 min, per profile), StreamResolver, VisitorIdentity, Clients.swift (client versions)
   Parsing/           JSON → models (Pages, Rows, AccountPages)
   Models/            Song, Artwork, summaries, Shelf, MusicItem, Mood, YouTubeLink, Placeholders
-  Playback/          Player, PlayQueue, CachingLoader, Equalizer, NetworkPath, ListeningLedger, AutoMix/
+  Playback/          Player, PlayQueue, CachingLoader, Equalizer, PitchShifter, NetworkPath, ListeningLedger, AutoMix/
   Library/           Library (library.json, plays.jsonl), PlayLog, Taste, HomePicks, Pin, AccountMirror, TasteProfile, AndroidBackup,
                      LibrarySearch, and the Cloud* files (what Koda Cloud syncs)
   Storage/           AudioStore, Downloads, VideoDownloads, OfflineKeeper, ZipReader

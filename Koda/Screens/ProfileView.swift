@@ -75,7 +75,6 @@ struct ProfileView: View {
     @Environment(Library.self) private var library
     @Environment(\.dismiss) private var dismiss
     @State private var editing = false
-    @State private var showsSettings = false
 
     var body: some View {
         let summary = ListeningSummary(library: library, days: 7)
@@ -114,15 +113,11 @@ struct ProfileView: View {
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button("Settings", systemImage: "gearshape") { showsSettings = true }
-                }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done", systemImage: "checkmark") { dismiss() }
                 }
             }
             #endif
-            .sheet(isPresented: $showsSettings) { SettingsView().appEnvironment(app) }
             .sheet(isPresented: $editing) { ProfileEditorView(profileID: app.roster.activeID).appEnvironment(app) }
         }
     }

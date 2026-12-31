@@ -383,13 +383,14 @@ final class CloudFriends {
         var item: String?
         var isPlaying: Bool
         var position: TimeInterval
+        var rate: Double
         var at: Date
         var isPrivate: Bool
 
         /// `other` says nothing new: the same thing, where it would have got to by now.
         func covers(_ other: Shared) -> Bool {
-            guard item == other.item, isPlaying == other.isPlaying, isPrivate == other.isPrivate else { return false }
-            let expected = position + (isPlaying ? other.at.timeIntervalSince(at) : 0)
+            guard item == other.item, isPlaying == other.isPlaying, rate == other.rate, isPrivate == other.isPrivate else { return false }
+            let expected = position + (isPlaying ? other.at.timeIntervalSince(at) * rate : 0)
             return abs(expected - other.position) < 3
         }
     }
@@ -436,7 +437,7 @@ final class CloudFriends {
         let presence = isPrivate ? nil : live.friendsPresence(videos: videos)
         let position = Double((presence?["position_ms"] as? Int64) ?? 0) / 1000
         let now = Shared(item: (presence?["item"] as? [String: Any])?["youtube_id"] as? String, isPlaying: presence?["playing"] as? Bool ?? false,
-                         position: position, at: Date(), isPrivate: isPrivate)
+                         position: position, rate: Double((presence?["rate_permille"] as? Int) ?? 1000) / 1000, at: Date(), isPrivate: isPrivate)
         let isNewListener = !state.listeners.isSubset(of: sharedWith)
         guard again || isNewListener || shared?.covers(now) != true else { return }
         shared = now

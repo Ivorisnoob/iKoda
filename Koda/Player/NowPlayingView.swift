@@ -72,9 +72,10 @@ struct NowPlayingView: View {
         }
         .playlistPicker(whenOnTop: true)
         .songSharer(whenOnTop: true)
+        .speedAndPitch(whenOnTop: true)
         .spotifyImporter(whenOnTop: true)
         // The Mac's is a page of the window, which has its own.
-        .friendsLayer(whenOnTop: !Platform.isMac, isFree: app.playlistTarget == nil && app.shareTarget == nil && app.spotifyTarget == nil)
+        .friendsLayer(whenOnTop: !Platform.isMac, isFree: app.playlistTarget == nil && app.shareTarget == nil && app.spotifyTarget == nil && !app.isAdjustingSpeed)
     }
 
     /// The phone's player: one column, the cover giving way to lyrics or the queue.
@@ -193,13 +194,17 @@ struct NowPlayingView: View {
             Spacer()
             if room.room != nil || room.joining != nil {
                 HStack(spacing: 8) {
-                    RoomPill(style: app.sleepTimer.isActive ? .small : .capsule)
+                    RoomPill(style: app.sleepTimer.isActive || player.isAltered ? .small : .capsule)
                     if app.sleepTimer.isActive { SleepTimerPill() }
+                    if player.isAltered { SpeedPitchPill() }
                 }
                 .transition(.scale(scale: 0.8).combined(with: .opacity))
-            } else if app.sleepTimer.isActive {
-                SleepTimerPill()
-                    .transition(.scale(scale: 0.8).combined(with: .opacity))
+            } else if app.sleepTimer.isActive || player.isAltered {
+                HStack(spacing: 8) {
+                    if app.sleepTimer.isActive { SleepTimerPill() }
+                    if player.isAltered { SpeedPitchPill() }
+                }
+                .transition(.scale(scale: 0.8).combined(with: .opacity))
             } else {
                 // The phone's grab handle; on the Mac the player closes with its button or Esc.
                 if !Platform.isMac {
@@ -214,6 +219,7 @@ struct NowPlayingView: View {
                         Section { Button("Listen Together…", systemImage: "person.2.wave.2") { app.friendsUI.startRoom() } }
                     }
                     Section {
+                        SpeedPitchMenuItem()
                         SleepTimerMenu()
                         if panel == .lyrics { LyricsTimingMenu(songId: song.id) }
                     }
@@ -231,6 +237,7 @@ struct NowPlayingView: View {
         }
         .padding(.top, 8)
         .animation(.spring(response: 0.4, dampingFraction: 0.8), value: app.sleepTimer.isActive)
+        .animation(.spring(response: 0.4, dampingFraction: 0.8), value: player.isAltered)
         .animation(.spring(response: 0.4, dampingFraction: 0.8), value: room.room != nil || room.joining != nil)
     }
 

@@ -387,7 +387,11 @@ final class CloudRoom {
         case .next: return isOn(films) && control { command(.next) }
         case .seek(let seconds): return isOn(films) && seek(to: seconds)
         case .start(let video):
-            return start([CloudSendItem(video: video)], title: video.title) { [videos] in videos.play(video) }
+            return start([CloudSendItem(video: video)], title: video.title) { [videos] in
+                // Out of the room, a watch page still on the room's video goes along.
+                videos.turnPage(to: video)
+                videos.play(video)
+            }
         case .enqueue(let video, let next): return add([CloudSendItem(video: video)], next: next)
         case .fromQueue(let video):
             guard isOn(films), let entry = entry(of: video.id) else { return false }

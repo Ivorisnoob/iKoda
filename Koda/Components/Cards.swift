@@ -75,6 +75,12 @@ extension AlbumSummary {
     var cardSubtitle: String {
         [kind?.rawValue, artistLine.isEmpty ? year.map(String.init) : artistLine].compactMap { $0 }.joined(separator: " · ")
     }
+
+    /// Among one artist's releases, where their name goes without saying: "2020", "EP · 2024".
+    var releaseLine: String {
+        let type = kind == .album && year != nil ? nil : kind?.rawValue
+        return [type, year.map(String.init)].compactMap { $0 }.joined(separator: " · ")
+    }
 }
 
 /// Any music item as the card a shelf shows for it. Songs play; everything else opens, out of

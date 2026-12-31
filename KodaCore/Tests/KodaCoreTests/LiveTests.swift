@@ -75,6 +75,13 @@ struct LiveTests {
         #expect(explore.shelves.contains { $0.title == "New albums & singles" })
         let artist = try await music.artist("UClYV6hHlupm_S_ObS1W-DYw")
         #expect(artist.artist.name == "The Weeknd")
+        // The whole of a long discography, past the ten albums the page comes with.
+        let long = try await music.artist("UClYV6hHlupm_S_ObS1W-DYw").shelf(.singles)
+        let whole = await PagedList(long, music: music)
+        for _ in 0..<30 { await whole.loadMore() }
+        #expect(await whole.failure == nil)
+        #expect(await whole.isComplete)
+        #expect(await whole.items.count > long.items.count)
         let suggestions = try await music.suggestions("weeknd")
         #expect(!suggestions.isEmpty)
     }

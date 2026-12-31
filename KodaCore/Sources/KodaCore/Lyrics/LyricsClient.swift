@@ -102,7 +102,7 @@ public struct LyricsClient: Sendable {
         if let duration = query.duration, duration > 0 { parameters["duration"] = String(Int(duration.rounded())) }
         if let found = await race(Self.youLyPlusMirrors.map { $0 + "v2/lyrics/get" }, parameters, decode: { data in
             guard let json = try? JSON(data: data), let lines = Lyrics.parseYouLyPlus(json) else { return nil }
-            return .synced(lines)
+            return Lyrics.timed(lines)
         }) {
             return found
         }
@@ -175,12 +175,10 @@ public struct LyricsClient: Sendable {
     }
 
     static func lrclibLyrics(from item: JSON) -> Lyrics? {
-        if let synced = item["syncedLyrics"].nonEmpty {
-            let lines = Lyrics.parseLRC(synced)
-            if !lines.isEmpty { return .synced(lines) }
-        }
-        if let plain = item["plainLyrics"].nonEmpty { return .plain(plain) }
-        return nil
+        let synced = item["syncedLyrics"].nonEmpty.flatMap { Lyrics.timed(Lyrics.parseLRC($0)) }
+        if case .synced = synced { return synced }
+        // Its own plain text keeps the breaks between verses, which untimed lines have lost.
+        return item["plainLyrics"].nonEmpty.map(Lyrics.plain) ?? synced
     }
 
     // MARK: Network

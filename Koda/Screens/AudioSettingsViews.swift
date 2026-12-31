@@ -65,7 +65,9 @@ struct AudioQualitySettingsView: View {
         Form {
             Section {
                 picker("Wi‑Fi Streaming", selection: $player.unmeteredQuality)
+                    .setting(.wifiStreaming)
                 picker("Mobile Data Streaming", selection: $player.meteredQuality)
+                    .setting(.mobileStreaming)
             } header: {
                 Text("Streaming")
             } footer: {
@@ -73,6 +75,7 @@ struct AudioQualitySettingsView: View {
             }
             Section {
                 picker("Downloads", selection: $downloads.quality)
+                    .setting(.downloadQuality)
             } footer: {
                 Text("Data Saver downloads are about a third of the size and arrive faster. Songs already kept from listening are downloaded as they are.")
             }

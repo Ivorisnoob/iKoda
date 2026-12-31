@@ -501,7 +501,7 @@ struct KodaCommands: Commands {
         }
         #else
         CommandGroup(replacing: .appSettings) {
-            Button("Settings…") { model.isProfilePresented = true }
+            Button("Settings…") { model.open(.settings()) }
                 .keyboardShortcut(",", modifiers: .command)
         }
         // One window is the whole app; a second would play over the first.

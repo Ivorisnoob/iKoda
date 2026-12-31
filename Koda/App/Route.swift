@@ -54,6 +54,8 @@ enum Route: Hashable {
     case sharedPlaylist(String)
     /// One mix of what two friends play.
     case blend(String)
+    /// Settings, or a page of it, lighting up a setting that search found (iPhone).
+    case settings(SettingsPage = .main, highlighting: SettingsItem? = nil)
     /// The player, as a page of its own on the Mac, zooming out of the player bar's cover.
     case nowPlaying
 
@@ -144,6 +146,7 @@ private struct RouteDestinations: ViewModifier {
         case .safetyCode(let id): SafetyCodeView(id: id)
         case .sharedPlaylist(let id): SharedPlaylistView(id: id)
         case .blend(let id): BlendView(id: id)
+        case .settings(let page, let item): SettingsDestination(page: page, highlighted: item)
         case .nowPlaying: NowPlayingPage()
         }
     }
@@ -156,6 +159,10 @@ extension Route {
         case .album, .artist, .playlist, .userPlaylist: true
         default: false
         }
+    }
+
+    var isSettings: Bool {
+        if case .settings = self { true } else { false }
     }
 
     /// What ties a cover to the page it opens: the item's id alone, so a cover or title that

@@ -49,6 +49,14 @@ nonisolated public enum LibrarySearch {
             .map(\.2)
     }
 
+    /// Anything else searched the same way (Settings): `fields` gives an item's title and the
+    /// other text it can be found by.
+    public static func items<Item>(_ items: [Item], matching text: String, fields: (Item) -> (String, [String])) -> [Item] {
+        let words = words(text)
+        guard !words.isEmpty else { return [] }
+        return filter(items, words: words, fields: fields)
+    }
+
     /// Songs in a list the listener is looking through (Liked Songs, a playlist) that match.
     public static func songs(_ songs: [Song], matching text: String) -> [Song] {
         let words = words(text)

@@ -4,10 +4,10 @@ import MediaToolbox
 import ObjectiveC
 import os
 
-/// The mixer channel each song plays through with AutoMix or the equalizer on: an
-/// `MTAudioProcessingTap` on the item's audio that applies the equalizer's curve, then an
-/// `Automation` (gain, high-pass, low-pass) by the item's own time, sample by sample, so
-/// fades never step and filter sweeps never zipper.
+/// The mixer channel each song plays through with AutoMix, the equalizer or a pitch on: an
+/// `MTAudioProcessingTap` on the item's audio that moves its pitch, applies the equalizer's
+/// curve, then an `Automation` (gain, high-pass, low-pass) by the item's own time, sample by
+/// sample, so fades never step and filter sweeps never zipper.
 ///
 /// The render thread never waits: it takes the newest automation only when the lock is free
 /// and otherwise keeps the one it has. Levels it measures are left for the player to read
@@ -21,6 +21,10 @@ final class TransitionDSP: @unchecked Sendable {
         var gain: Float = 1
         var highPass: Float = Automation.highPassOff
         var lowPass: Float = 20_000
+        /// Blocks rendered so far: none means the item's audio doesn't come through its channel.
+        var blocks = 0
+        /// How far the sound runs behind the item, in item seconds: 0 but for a shifted song.
+        var delay: Double = 0
     }
 
     private struct Shared {
@@ -47,9 +51,38 @@ final class TransitionDSP: @unchecked Sendable {
     private var equalizerVersion = -1
     private var equalizer: Equalizer.Design?
     private var equalizerStages: [[Biquad]] = []
+    private var blocks = 0
+    private var pitchVersion = -1
+    private var pitchRatio = 1.0
+    /// Made as the channel is prepared, so turning a pitch on allocates nothing while rendering.
+    private var shifter: PitchShifter?
+    /// The song goes through the shifter. Once it does it stays there until it next jumps, back
+    /// at its own pitch too: the shifter passes that through unchanged, and leaving it would skip.
+    private var isShifting = false
+    /// Frames written to the shifter and not taken yet, and how many of them are the song's
+    /// rather than the silence after its end.
+    private var waiting = 0
+    private var waitingSong = 0
+    private var hasEnded = false
+    /// Shifted frames still to fade in over the song as it was, when it was already playing.
+    private var fadeLeft = 0
+    private static let fadeFrames = 1024
+    /// The item time the audio read so far ends at, and how much of it one frame is.
+    private var readTo = 0.0
+    private var frameTime = 0.0
+    /// The most frames a block holds, and room for one a channel: as it leaves the shifter, and
+    /// to hand on when AVFoundation has no memory for it, after the song's end.
+    private var blockFrames = 0
+    private var shifted: UnsafeMutablePointer<Float>?
+    private var block: UnsafeMutablePointer<Float>?
 
     init(label: String) {
         self.label = label
+    }
+
+    deinit {
+        shifted?.deallocate()
+        block?.deallocate()
     }
 
     func set(_ automation: Automation) {
@@ -90,6 +123,18 @@ final class TransitionDSP: @unchecked Sendable {
         }
     }
 
+    // MARK: Pitch
+
+    /// One pitch for every channel, as the ratio every frequency moves by.
+    private static let pitch = OSAllocatedUnfairLock(initialState: (ratio: 1.0, version: 0))
+
+    static func setPitch(semitones: Int) {
+        pitch.withLock {
+            $0.ratio = PitchShifter.ratio(semitones: semitones)
+            $0.version += 1
+        }
+    }
+
     // MARK: Attaching
 
     /// The channel of `item`, if it has one.
@@ -107,6 +152,8 @@ final class TransitionDSP: @unchecked Sendable {
             AutoMixLog.note("tap for \(label): no audio track")
             return nil
         }
+        // Asked for again while the track loaded: one channel each.
+        if let existing = of(item) { return existing }
         let dsp = TransitionDSP(label: label)
         guard let tap = makeTap(dsp) else {
             AutoMixLog.note("tap for \(label): MTAudioProcessingTapCreate failed")
@@ -131,16 +178,14 @@ final class TransitionDSP: @unchecked Sendable {
             finalize: { tap in
                 Unmanaged<TransitionDSP>.fromOpaque(MTAudioProcessingTapGetStorage(tap)).release()
             },
-            prepare: { tap, _, format in
-                Unmanaged<TransitionDSP>.fromOpaque(MTAudioProcessingTapGetStorage(tap)).takeUnretainedValue().prepare(format.pointee)
+            prepare: { tap, maxFrames, format in
+                Unmanaged<TransitionDSP>.fromOpaque(MTAudioProcessingTapGetStorage(tap)).takeUnretainedValue()
+                    .prepare(format.pointee, maxFrames: Int(maxFrames))
             },
             unprepare: nil,
             process: { tap, frames, _, buffers, framesOut, flagsOut in
-                var range = CMTimeRange()
-                let status = MTAudioProcessingTapGetSourceAudio(tap, frames, buffers, flagsOut, &range, framesOut)
-                guard status == noErr else { return }
                 Unmanaged<TransitionDSP>.fromOpaque(MTAudioProcessingTapGetStorage(tap)).takeUnretainedValue()
-                    .process(buffers, frames: Int(framesOut.pointee), range: range)
+                    .render(tap, frames: frames, into: buffers, framesOut: framesOut, flagsOut: flagsOut)
             }
         )
         var tap: MTAudioProcessingTap?
@@ -154,7 +199,7 @@ final class TransitionDSP: @unchecked Sendable {
 
     // MARK: Rendering
 
-    private func prepare(_ format: AudioStreamBasicDescription) {
+    private func prepare(_ format: AudioStreamBasicDescription, maxFrames: Int) {
         sampleRate = format.mSampleRate > 0 ? format.mSampleRate : 44_100
         isFloat = format.mFormatID == kAudioFormatLinearPCM && format.mFormatFlags & kAudioFormatFlagIsFloat != 0
             && format.mBitsPerChannel == 32
@@ -163,8 +208,24 @@ final class TransitionDSP: @unchecked Sendable {
         lowPassStage = (0..<channels).map { _ in Biquad() }
         highPassOn = false
         lowPassOn = false
-        // Redesigned for this rate at the next block.
+        // Redesigned for this rate at the next block, and the new shifter told its pitch.
         equalizerVersion = -1
+        pitchVersion = -1
+        // Songs are mono or stereo; anything else keeps its pitch.
+        let shifts = isFloat && (1...2).contains(channels)
+        shifted?.deallocate()
+        block?.deallocate()
+        shifted = nil
+        block = nil
+        blockFrames = max(maxFrames, 1)
+        if shifts {
+            shifted = .allocate(capacity: blockFrames * channels)
+            shifted?.initialize(repeating: 0, count: blockFrames * channels)
+            block = .allocate(capacity: blockFrames * channels)
+            block?.initialize(repeating: 0, count: blockFrames * channels)
+        }
+        shifter = shifts ? PitchShifter(sampleRate: sampleRate, channels: channels, maxTake: blockFrames) : nil
+        isShifting = false
         if !formatNoted {
             formatNoted = true
             let interleaved = format.mFormatFlags & kAudioFormatFlagIsNonInterleaved == 0
@@ -176,17 +237,145 @@ final class TransitionDSP: @unchecked Sendable {
     /// Coefficients and per-sample interpolation are refreshed every this many frames.
     private static let chunk = 32
 
+    /// One block: the song's audio as it is, or shifted, then the equalizer and the automation.
+    private func render(_ tap: MTAudioProcessingTap, frames: CMItemCount, into list: UnsafeMutablePointer<AudioBufferList>,
+                        framesOut: UnsafeMutablePointer<CMItemCount>, flagsOut: UnsafeMutablePointer<MTAudioProcessingTapFlags>) {
+        if let fresh = Self.pitch.withLockIfAvailable({ $0.version == pitchVersion ? nil : $0 }), let fresh {
+            pitchVersion = fresh.version
+            pitchRatio = fresh.ratio
+            shifter?.ratio = fresh.ratio
+        }
+        var range = CMTimeRange()
+        // Once a block and no more: AVFoundation hands a second read in the same block the same
+        // audio again, or fails and leaves the song silent. The player also never gives more
+        // than the block it asked for, so nothing can be read ahead of what is played.
+        if MTAudioProcessingTapGetSourceAudio(tap, frames, list, flagsOut, &range, framesOut) != noErr {
+            guard isShifting, hasEnded else { return }
+            framesOut.pointee = 0
+        }
+        if flagsOut.pointee & MTAudioProcessingTapFlags(kMTAudioProcessingTapFlag_StartOfStream) != 0 {
+            // The song starts, or jumped: nothing read before belongs with what comes now.
+            isShifting = false
+            if pitchRatio != 1 { startShifting(fading: false) }
+        } else if !isShifting, pitchRatio != 1 {
+            startShifting(fading: true)
+        }
+        if isShifting, let delayed = shift(list, frames: Int(frames), read: range, framesOut: framesOut, flagsOut: flagsOut) {
+            range = delayed
+        }
+        process(list, frames: Int(framesOut.pointee), range: range)
+    }
+
+    private func startShifting(fading: Bool) {
+        guard let shifter else { return }
+        shifter.reset()
+        isShifting = true
+        hasEnded = false
+        waiting = 0
+        waitingSong = 0
+        fadeLeft = fading ? Self.fadeFrames : 0
+    }
+
+    /// The block in `list`, just read, goes into the shifter, and shifted audio takes its place.
+    /// The shifter has to hear `lookahead` frames past what it gives, and none can be had before
+    /// they are played, so the sound runs that far behind the item from here on (`Meter.delay`):
+    /// a song starts after that much silence, one already playing goes on as it was until the
+    /// shifted one is there. Returns the item time of what is now in the block, which the
+    /// automation goes by, so the moves stay with the music.
+    private func shift(_ list: UnsafeMutablePointer<AudioBufferList>, frames: Int, read: CMTimeRange,
+                       framesOut: UnsafeMutablePointer<CMItemCount>, flagsOut: UnsafeMutablePointer<MTAudioProcessingTapFlags>) -> CMTimeRange? {
+        guard let shifter, let shifted, let block, frames > 0, frames <= blockFrames else { return nil }
+        let end = MTAudioProcessingTapFlags(kMTAudioProcessingTapFlag_EndOfStream)
+        let buffers = Self.buffers(of: list)
+        let got = min(frames, max(0, Int(framesOut.pointee)))
+        if flagsOut.pointee & end != 0 { hasEnded = true }
+        if got > 0, read.start.isNumeric, read.duration.isNumeric, read.duration.seconds > 0 {
+            frameTime = read.duration.seconds / Double(got)
+            readTo = read.start.seconds + read.duration.seconds
+        } else {
+            readTo += Double(got) * frameTime
+        }
+
+        var written = 0
+        while written < frames {
+            // Past the end silence follows, which brings out the last of the song.
+            let isSong = written < got
+            let count = min(shifter.maxWrite, (isSong ? got : frames) - written)
+            shifter.write(count) { c in
+                isSong ? Self.channel(c, of: buffers).map { (UnsafePointer($0.start + written * $0.step), $0.step) } : nil
+            }
+            written += count
+        }
+        waiting += frames
+        waitingSong += got
+
+        let ready = min(frames, max(0, waiting - shifter.lookahead))
+        let early = frames - ready
+        let start = readTo - Double(waitingSong + early) * frameTime
+        shifter.take(ready) { c in (shifted + c * blockFrames, 1) }
+        if buffers.contains(where: { $0.mData == nil }) { Self.point(buffers, at: block, each: blockFrames, frames: frames) }
+        let fades = fadeLeft > 0
+        for c in 0..<shifter.channels {
+            guard let to = Self.channel(c, of: buffers) else { continue }
+            let from = shifted + c * blockFrames
+            for i in 0..<frames {
+                let before: Float = fades && i < got ? to.start[i * to.step] : 0
+                guard i >= early else {
+                    to.start[i * to.step] = before
+                    continue
+                }
+                let left = Float(max(0, fadeLeft - (i - early))) / Float(Self.fadeFrames)
+                to.start[i * to.step] = from[i - early] * (1 - left) + before * left
+            }
+        }
+        fadeLeft = max(0, fadeLeft - ready)
+
+        // Ended only once the last of the song has been handed on.
+        let song = min(ready, waitingSong)
+        waiting -= ready
+        waitingSong -= song
+        framesOut.pointee = CMItemCount(hasEnded ? early + song : frames)
+        if hasEnded { flagsOut.pointee = waitingSong > 0 ? flagsOut.pointee & ~end : flagsOut.pointee | end }
+        // Nothing shifted in it yet: the song as it was, still in time.
+        guard ready > 0, frameTime > 0 else { return nil }
+        return CMTimeRange(start: CMTime(seconds: start, preferredTimescale: 1_000_000),
+                           duration: CMTime(seconds: Double(framesOut.pointee) * frameTime, preferredTimescale: 1_000_000))
+    }
+
+    /// The list's buffers sit inline after its count; read them in place (the CoreAudio
+    /// overlay's UnsafeMutableAudioBufferListPointer isn't in every SDK this builds with).
+    private static func buffers(of list: UnsafeMutablePointer<AudioBufferList>) -> UnsafeMutableBufferPointer<AudioBuffer> {
+        let offset = MemoryLayout<AudioBufferList>.offset(of: \AudioBufferList.mBuffers) ?? MemoryLayout<UInt32>.stride * 2
+        let first = UnsafeMutableRawPointer(list).advanced(by: offset).assumingMemoryBound(to: AudioBuffer.self)
+        return UnsafeMutableBufferPointer(start: first, count: Int(list.pointee.mNumberBuffers))
+    }
+
+    /// Makes `memory`, room for `each` frames a channel, what the buffers hold.
+    private static func point(_ buffers: UnsafeMutableBufferPointer<AudioBuffer>, at memory: UnsafeMutablePointer<Float>, each: Int, frames: Int) {
+        for i in buffers.indices {
+            buffers[i].mData = UnsafeMutableRawPointer(memory + i * each)
+            buffers[i].mDataByteSize = UInt32(frames * Int(buffers[i].mNumberChannels) * MemoryLayout<Float>.size)
+        }
+    }
+
+    /// Where a channel's samples start and how far apart they are: a buffer of its own, or
+    /// every so many samples of one that holds them all.
+    private static func channel(_ c: Int, of buffers: UnsafeMutableBufferPointer<AudioBuffer>) -> (start: UnsafeMutablePointer<Float>, step: Int)? {
+        guard !buffers.isEmpty else { return nil }
+        let isShared = buffers.count == 1
+        guard isShared || c < buffers.count, let data = buffers[isShared ? 0 : c].mData else { return nil }
+        let step = max(1, Int(buffers[isShared ? 0 : c].mNumberChannels))
+        guard !isShared || c < step else { return nil }
+        return (data.assumingMemoryBound(to: Float.self) + (isShared ? c : 0), step)
+    }
+
     private func process(_ list: UnsafeMutablePointer<AudioBufferList>, frames: Int, range: CMTimeRange) {
         if let fresh = shared.withLockIfAvailable({ $0.version == version ? nil : ($0.automation, $0.version) }), let fresh {
             automation = fresh.0
             version = fresh.1
         }
         guard isFloat, frames > 0, range.start.isValid else { return }
-        // The list's buffers sit inline after its count; read them in place (the CoreAudio
-        // overlay's UnsafeMutableAudioBufferListPointer isn't in every SDK this builds with).
-        let offset = MemoryLayout<AudioBufferList>.offset(of: \AudioBufferList.mBuffers) ?? MemoryLayout<UInt32>.stride * 2
-        let first = UnsafeMutableRawPointer(list).advanced(by: offset).assumingMemoryBound(to: AudioBuffer.self)
-        let buffers = UnsafeMutableBufferPointer(start: first, count: Int(list.pointee.mNumberBuffers))
+        let buffers = Self.buffers(of: list)
         applyEqualizer(buffers, frames: frames)
         let start = range.start.seconds
         // Item seconds per frame: faster than 1 / sampleRate while the song plays sped up.
@@ -245,9 +434,11 @@ final class TransitionDSP: @unchecked Sendable {
         var samples = 0
         for buffer in buffers { samples += Int(buffer.mDataByteSize) / MemoryLayout<Float>.size }
         samples = max(1, samples)
+        blocks += 1
         let meter = Meter(peak: peak, rms: (sumSquares / Float(samples)).squareRoot(), time: start,
                           gain: automation.gain(at: start), highPass: highPassOn ? lastHighPass : Automation.highPassOff,
-                          lowPass: lowPassOn ? lastLowPass : 20_000)
+                          lowPass: lowPassOn ? lastLowPass : 20_000, blocks: blocks,
+                          delay: isShifting && fadeLeft == 0 ? Double(waiting) * frameTime : 0)
         _ = shared.withLockIfAvailable { $0.meter = meter }
     }
 

@@ -7,7 +7,7 @@ This file holds what every session needs. How each area works lives in `.claude/
 | Rules file | Covers |
 |---|---|
 | `mac.md` | The `KodaMac` target, windows and menus, the sidebar, the side panel, window sizing, Interface Size |
-| `playback.md` | Streaming, crossfade, AutoMix, equalizer, audio quality, queue panel, lyrics extras, skip and volume |
+| `playback.md` | Streaming, crossfade, AutoMix, speed and pitch, equalizer, audio quality, queue panel, lyrics extras, skip and volume |
 | `motion-art.md` | Animated covers and Apple artist profiles from Apple Music's catalogue |
 | `screens.md` | Home, Radio, artist and album pages, Library, pins, playlists, selection, library search, history |
 | `accounts.md` | YouTube sign-in and two-way sync, profiles, onboarding and taste, YouTube history, Last.fm, Android import |
@@ -47,7 +47,7 @@ KodaCore/          Swift package below the UI, with the tests (Swift Testing, fi
   InnerTube/         YouTubeMusic API, PageCache (10 min, per profile), StreamResolver, VisitorIdentity, Clients.swift (client versions)
   Parsing/           JSON → models (Pages, Rows, AccountPages)
   Models/            Song, Artwork, summaries, Shelf, MusicItem, Mood, YouTubeLink, Placeholders
-  Playback/          Player, PlayQueue, CachingLoader, Equalizer, NetworkPath, ListeningLedger, AutoMix/
+  Playback/          Player, PlayQueue, CachingLoader, Equalizer, PitchShifter, NetworkPath, ListeningLedger, AutoMix/
   Library/           Library (library.json, plays.jsonl), PlayLog, Taste, HomePicks, Pin, AccountMirror, TasteProfile, AndroidBackup,
                      LibrarySearch, and the Cloud* files (what Koda Cloud syncs)
   Storage/           AudioStore, Downloads, VideoDownloads, OfflineKeeper, ZipReader

@@ -201,10 +201,11 @@ public struct LastFMListeningClock: Sendable {
         isSubmitted = isSubmitted || submitted
     }
 
-    /// Adds `seconds` of sound; true the moment the play first qualifies.
-    public mutating func add(_ seconds: TimeInterval, to occurrence: UUID, duration: TimeInterval, at date: Date) -> Bool {
+    /// Adds `seconds` of sound; true the moment the play first qualifies. Played at another
+    /// `speed`, more or less of the song goes by in them, and it is the song that has to be half heard.
+    public mutating func add(_ seconds: TimeInterval, speed: Double = 1, to occurrence: UUID, duration: TimeInterval, at date: Date) -> Bool {
         if occurrence != self.occurrence { start(occurrence, at: date.addingTimeInterval(-seconds)) }
-        heard += max(0, min(seconds, 6))
+        heard += max(0, min(seconds, 6)) * speed
         guard !isSubmitted, Self.qualifies(heard: heard, duration: duration) else { return false }
         isSubmitted = true
         return true

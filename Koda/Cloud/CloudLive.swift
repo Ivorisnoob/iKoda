@@ -536,7 +536,7 @@ final class CloudLive {
             "position_ms": Int64(player.position() * 1000),
             "at_server_ms": serverNow,
             "playing": player.wantsToPlay && song != nil,
-            "rate_permille": 1000,
+            "rate_permille": Int((player.restingRate * 1000).rounded()),
             "queue_length": player.upcoming.count,
             "volume_percent": Int((volumeLevel * 100).rounded()),
         ]
@@ -860,7 +860,7 @@ final class CloudLive {
             "position_ms": Int64(player.position() * 1000),
             "at_server_ms": serverNow,
             "playing": player.wantsToPlay,
-            "rate_permille": 1000,
+            "rate_permille": Int((player.restingRate * 1000).rounded()),
             "shuffle": queue.isShuffled,
             "unshuffled_order": queue.isShuffled ? order.map(Self.hex) : [],
             "repeat": queue.repeatMode.rawValue,

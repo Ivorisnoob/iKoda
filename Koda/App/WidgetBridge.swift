@@ -97,7 +97,8 @@ final class WidgetBridge {
         let upcoming = player.upcoming.prefix(4).map(\.song)
         let snapshot = NowPlayingSnapshot(
             song: widgetSong(song), isPlaying: player.wantsToPlay, position: player.position(at: now), date: now,
-            duration: song.duration ?? player.duration, colors: palettes[song.id], upNext: upcoming.map(widgetSong))
+            duration: song.duration ?? player.duration, rate: player.restingRate, colors: palettes[song.id],
+            upNext: upcoming.map(widgetSong))
         // The widget's bar runs by itself, so the clock ticking on is no news; a seek is.
         if let written = nowWritten {
             var same = snapshot

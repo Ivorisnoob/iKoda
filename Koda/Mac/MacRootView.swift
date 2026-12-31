@@ -293,6 +293,7 @@ struct MacRootView: View {
         .task(id: player.current?.artwork) { await model.nowPlayingPalette.load(player.current?.artwork) }
         .playlistPicker(whenOnTop: !showsNowPlaying)
         .songSharer(whenOnTop: !showsNowPlaying)
+        .speedAndPitch(whenOnTop: !showsNowPlaying)
         .videoDownloader(whenOnTop: !showsNowPlaying)
         .spotifyImporter(whenOnTop: !showsNowPlaying)
         // Settings is a window of its own on the Mac; one, brought forward if it's already open.
@@ -321,7 +322,7 @@ struct MacRootView: View {
     /// No sheet or alert of the window is up, which a second one would wait behind unseen.
     private var isUncovered: Bool {
         model.onboarding == nil && !model.isAddingProfile && model.linkError == nil && model.sentOffer == nil && model.playlistTarget == nil
-            && model.shareTarget == nil && model.videoDownloadTarget == nil && model.spotifyTarget == nil
+            && model.shareTarget == nil && !model.isAdjustingSpeed && model.videoDownloadTarget == nil && model.spotifyTarget == nil
             && !namingPlaylist && renaming == nil && deleting == nil
     }
 

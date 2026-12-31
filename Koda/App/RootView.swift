@@ -71,7 +71,7 @@ struct RootView: View {
         model.onboarding == nil && !model.isProfilePresented && model.updates.offered == nil && !showsNowPlaying
             && recapStory == nil && model.recapStory == nil && remoteSheet == nil && !model.isAddingProfile
             && model.playlistTarget == nil && model.shareTarget == nil && model.videoDownloadTarget == nil
-            && model.spotifyTarget == nil && model.linkError == nil && model.sentOffer == nil
+            && model.spotifyTarget == nil && !model.isAdjustingSpeed && model.linkError == nil && model.sentOffer == nil
     }
 
     /// The splash due now, if nothing else is in front, in music mode (Recap is the music's).
@@ -216,6 +216,7 @@ struct RootView: View {
         .task(id: player.current?.artwork) { await model.nowPlayingPalette.load(player.current?.artwork) }
         .playlistPicker(whenOnTop: !showsNowPlaying)
         .songSharer(whenOnTop: !showsNowPlaying)
+        .speedAndPitch(whenOnTop: !showsNowPlaying)
         .videoDownloader(whenOnTop: !showsNowPlaying)
         .spotifyImporter(whenOnTop: !showsNowPlaying)
         .friendsLayer(whenOnTop: !showsNowPlaying && !model.videos.isFullScreen, isFree: isUncovered && recapSplash == nil)

@@ -14,6 +14,9 @@ struct ArtistView: View {
     /// Apple Music's artist, once matched: moving portrait, biography, colours, newest release.
     @State private var apple: AppleArtist?
     @State private var listening: ArtistListening?
+    /// All their songs (iPhone), which the page's own five start; empty until they arrive.
+    @State private var allSongs: [Song] = []
+    @State private var isShuffling = false
     /// The loop rests while the portrait is scrolled out of sight.
     @State private var portraitOnScreen = true
     /// Whether Apple's moving portrait is what shows, so the colours behind it come from it.
@@ -208,6 +211,11 @@ struct ArtistView: View {
         .revealsTitle(state.value?.artist.name ?? summary.name, after: 330)
         #if os(iOS)
         .toolbar {
+            if let route = songsRoute(searching: true) {
+                ToolbarItem(placement: .topBarTrailing) {
+                    NavigationLink(value: route) { Label("Search Songs", systemImage: "magnifyingglass") }
+                }
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 LibraryToggleButton(isSaved: library.isSaved(artist: summary.id)) {
                     library.toggleSave(state.value?.artist ?? summary)
@@ -232,6 +240,33 @@ struct ArtistView: View {
         .task { if apple == nil { apple = await app.motionArtwork.knownArtist(summary.id) } }
         .task { if state.value == nil { await load() } }
         .task(id: summary.id) { listening = ArtistListening(artistID: summary.id, library: library) }
+        .task(id: state.value?.allSongsPlaylistId) { await loadSongs() }
+    }
+
+    /// What Play, Shuffle and Top songs play: all their songs, or the page's five until then.
+    private var songs: [Song] { allSongs.isEmpty ? state.value?.topSongs ?? [] : allSongs }
+
+    private func songsRoute(searching: Bool = false) -> Route? {
+        guard let page = state.value, let id = page.allSongsPlaylistId else { return nil }
+        return .artistSongs(page.artist, playlistId: id, searching: searching)
+    }
+
+    private func loadSongs() async {
+        guard allSongs.isEmpty, let id = state.value?.allSongsPlaylistId,
+              let songs = try? await app.music.artistSongs(id) else { return }
+        allSongs = songs
+    }
+
+    /// Shuffles all their songs, waiting for the list when it isn't here yet.
+    private func shuffle() {
+        guard !isShuffling else { return }
+        isShuffling = true
+        Task {
+            await loadSongs()
+            isShuffling = false
+            guard !songs.isEmpty else { return }
+            player.play(songs, startAt: Int.random(in: 0..<songs.count), shuffled: true)
+        }
     }
 
     private var ambienceArtwork: Artwork? {
@@ -247,7 +282,7 @@ struct ArtistView: View {
 
     /// The top of the page, as Music lays out a record's: the artist large and round in the
     /// middle (Apple's moving portrait over their photo when there is one), their name and
-    /// audience under it, then Play and Radio. It all sits below the toolbar, so the bar's soft
+    /// audience under it, then Play, Shuffle and Radio. It all sits below the toolbar, so the bar's soft
     /// edge never covers a face, on a field of the portrait's own colours that runs up under the
     /// bars and past a pull, and melts into the page with no edge. A pull grows the portrait.
     private var stage: some View {
@@ -286,12 +321,20 @@ struct ArtistView: View {
             }
             .padding(.horizontal, 24)
             .padding(.top, 22)
-            PlayShuffleButtons(shuffleTitle: "Radio",
-                               play: { if !topSongs.isEmpty { player.play(topSongs) } },
-                               shuffle: { if let first = topSongs.first { player.startRadio(from: first) } })
-                .disabled(topSongs.isEmpty)
-                .padding(.horizontal, 20)
-                .padding(.top, 18)
+            HStack(spacing: 12) {
+                PlayShuffleButtons(play: { if !songs.isEmpty { player.play(songs) } }, shuffle: shuffle)
+                Button("Radio", systemImage: "dot.radiowaves.left.and.right") {
+                    if let first = topSongs.first { player.startRadio(from: first) }
+                }
+                .labelStyle(.iconOnly)
+                .font(.scaled(.body).weight(.semibold))
+                .controlSize(.large)
+                .buttonStyle(.glass)
+                .buttonBorderShape(.circle)
+            }
+            .disabled(topSongs.isEmpty)
+            .padding(.horizontal, 20)
+            .padding(.top, 18)
         }
         .frame(maxWidth: .infinity)
         .background { ArtistAmbience(palette: palette.palette) }
@@ -305,9 +348,9 @@ struct ArtistView: View {
         }
         if !page.topSongs.isEmpty {
             SongColumnsShelf(title: "Top songs",
-                             seeAll: page.allSongsPlaylistId.map { .playlist(PlaylistSummary(id: $0, title: "\(page.artist.name): Songs", artwork: page.banner)) },
-                             songs: page.topSongs) { index in
-                player.play(page.topSongs, startAt: index)
+                             seeAll: songsRoute(),
+                             songs: allSongs.isEmpty ? page.topSongs : Array(allSongs.prefix(20))) { index in
+                player.play(allSongs.isEmpty ? page.topSongs : allSongs, startAt: index)
             }
         }
         if let listening {

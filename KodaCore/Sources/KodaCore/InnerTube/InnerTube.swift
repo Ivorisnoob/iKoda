@@ -350,6 +350,22 @@ public final class YouTubeMusic: Sendable {
         }
     }
 
+    /// An artist's songs, most played first, from `ArtistPage.allSongsPlaylistId`: up to 150,
+    /// where YouTube's list stops, starting with the page's own top songs.
+    public func artistSongs(_ playlistId: String) async throws -> [Song] {
+        try await page("artist-songs|\(playlistId)") {
+            var seen = Set<String>()
+            let songs = try await self.playlistSongs("VL" + playlistId.trimmingPrefix("VL")).filter { seen.insert($0.id).inserted }
+            if songs.isEmpty { throw MusicError.badResponse(200) }
+            return songs
+        }
+    }
+
+    /// Songs `artist` is credited on that YouTube Music's search finds for `text`.
+    public func songs(by artist: ArtistSummary, matching text: String) async throws -> [Song] {
+        try await search("\(artist.name) \(text)", filter: .songs).songs.filter { $0.artists.contains { $0.id == artist.id } }
+    }
+
     public func playlist(_ id: String) async throws -> PlaylistPage {
         try await page("playlist|\(id)") { try await self.fetchPlaylist(id) }
     }

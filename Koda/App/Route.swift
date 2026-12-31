@@ -6,6 +6,8 @@ enum Route: Hashable {
     case album(AlbumSummary)
     case artist(ArtistSummary)
     case playlist(PlaylistSummary)
+    /// All of an artist's songs, by the playlist YouTube keeps them in (iPhone).
+    case artistSongs(ArtistSummary, playlistId: String, searching: Bool = false)
     case mood(Mood)
     /// A plain list of songs the app already holds: liked, recently played.
     case songs(title: String, source: SongSource)
@@ -132,6 +134,7 @@ private struct RouteDestinations: ViewModifier {
         case .album(let album): AlbumView(summary: album)
         case .artist(let artist): ArtistView(summary: artist)
         case .playlist(let playlist): PlaylistView(summary: playlist)
+        case .artistSongs(let artist, let id, let searching): ArtistSongsView(artist: artist, playlistId: id, searching: searching)
         case .mood(let mood): MoodView(mood: mood)
         case .songs(let title, let source): SavedSongsView(title: title, source: source)
         case .shelf(let shelf): ShelfGridView(shelf: shelf)

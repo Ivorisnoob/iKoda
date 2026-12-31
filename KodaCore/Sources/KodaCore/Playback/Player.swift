@@ -635,8 +635,8 @@ public final class Player {
             guard let self, !Task.isCancelled, self.isSounding, self.avPlayer.currentItem === item else { return }
             self.isPitchUnheard = false
             let channel = TransitionDSP.of(item)?.meter
-            if self.pitch != 0 || (channel?.blocks ?? 0) > 0 {
-                let ahead = channel.map { $0.blocks > 0 ? $0.time - item.currentTime().seconds : .infinity } ?? .infinity
+            if self.pitch != 0 || (channel?.rendered ?? 0) > 0 {
+                let ahead = channel.map { $0.rendered > 0 ? $0.time - item.currentTime().seconds : .infinity } ?? .infinity
                 if ahead > 3 {
                     AutoMixLog.note("pitch: rendered \(ahead.isFinite ? ahead.s1 : "nothing") s ahead, seeking in place")
                     self.seekHere(to: self.exactPosition ?? self.position())
@@ -645,7 +645,7 @@ public final class Player {
             guard self.pitch != 0 else { return }
             try? await Task.sleep(for: .seconds(2))
             guard !Task.isCancelled, self.isSounding, self.avPlayer.currentItem === item else { return }
-            self.isPitchUnavailable = (TransitionDSP.of(item)?.meter.blocks ?? 0) == 0
+            self.isPitchUnavailable = (TransitionDSP.of(item)?.meter.rendered ?? 0) == 0
             if self.isPitchUnavailable { AutoMixLog.note("pitch: the song's audio can't be reached") }
         }
     }

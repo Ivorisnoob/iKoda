@@ -10,7 +10,8 @@ extension SpeedAndPitchTests {
 /// A song read through its mixer channel as AVFoundation plays one, only without waiting: a
 /// pitch reaches the audio, a steady moment late, the song keeps its length, and without one it is untouched.
 @Suite struct PitchChannelTests {
-    private static let rate = 44_100
+    /// Half a song's usual, for a quarter of the work: see `read`.
+    private static let rate = 22_050
     /// How far a shifted song sounds behind its item.
     private static let late = PitchShifter(sampleRate: Double(rate), channels: 2, maxTake: 1).lookahead
 
@@ -31,8 +32,25 @@ extension SpeedAndPitchTests {
         return file
     }
 
-    /// The left channel of `file` as it comes out of its channel.
-    @MainActor private func read(_ file: URL, automation: Automation? = nil, midway: (() -> Void)? = nil) async throws -> [Float] {
+    /// The left channel of `file` as it comes out of its channel, `semitones` higher, and from
+    /// two seconds in `later` higher instead.
+    ///
+    /// AVFoundation leaves out whole stretches of a song whose blocks take longer to render than
+    /// they last, from a file too, and gives silence for them. The app is far from that, but tests
+    /// run unoptimized beside hundreds of others, so a reading with stretches missing is taken again.
+    @MainActor private func read(_ file: URL, semitones: Int, later: Int? = nil, automation: Automation? = nil) async throws -> [Float] {
+        defer { TransitionDSP.setPitch(semitones: 0) }
+        for _ in 1...6 {
+            let (music, rendered) = try await readOnce(file, semitones: semitones, later: later, automation: automation)
+            if rendered >= music.count { return music }
+        }
+        throw TooBusy()
+    }
+
+    private struct TooBusy: Error {}
+
+    @MainActor private func readOnce(_ file: URL, semitones: Int, later: Int?, automation: Automation?) async throws -> (music: [Float], rendered: Int) {
+        TransitionDSP.setPitch(semitones: semitones)
         let item = AVPlayerItem(url: file)
         let channel = try #require(await TransitionDSP.attach(to: item, label: "test"))
         automation.map(channel.set)
@@ -46,18 +64,18 @@ extension SpeedAndPitchTests {
         reader.add(output)
         #expect(reader.startReading())
         var left: [Float] = []
-        var midway = midway
+        var later = later
         while let sample = output.copyNextSampleBuffer(), let block = CMSampleBufferGetDataBuffer(sample) {
             var samples = [Float](repeating: 0, count: CMBlockBufferGetDataLength(block) / 4)
             CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: samples.count * 4, destination: &samples)
             left += stride(from: 0, to: samples.count, by: 2).map { samples[$0] }
-            if left.count > Self.rate * 2, let change = midway {
-                change()
-                midway = nil
+            if left.count > Self.rate * 2, let next = later {
+                TransitionDSP.setPitch(semitones: next)
+                later = nil
             }
         }
         #expect(reader.status == .completed, "\(String(describing: reader.error))")
-        return left
+        return (left, channel.meter.rendered)
     }
 
     private func crossings(_ music: ArraySlice<Float>) -> Double {
@@ -68,10 +86,8 @@ extension SpeedAndPitchTests {
     @MainActor @Test func aPitchMovesTheNoteAndNothingElse() async throws {
         let file = try song(seconds: 4)
         defer { try? FileManager.default.removeItem(at: file) }
-        TransitionDSP.setPitch(semitones: 12)
-        defer { TransitionDSP.setPitch(semitones: 0) }
 
-        let shifted = try await read(file)
+        let shifted = try await read(file, semitones: 12)
 
         // The last of it comes out after the end, where there is still time for it.
         #expect((Self.rate * 4 - 4096...Self.rate * 4 + Self.late + 4096).contains(shifted.count), "\(shifted.count) frames")
@@ -85,11 +101,9 @@ extension SpeedAndPitchTests {
     @MainActor @Test func transitionsStayWithTheMusic() async throws {
         let file = try song(seconds: 4)
         defer { try? FileManager.default.removeItem(at: file) }
-        TransitionDSP.setPitch(semitones: 3)
-        defer { TransitionDSP.setPitch(semitones: 0) }
         var cut = Automation()
         cut.gain = Automation.ramp(2, 2.001, from: 1, to: 0)
-        let music = try await read(file, automation: cut)
+        let music = try await read(file, semitones: 3, automation: cut)
         let last = music.lastIndex { abs($0) > 0.1 } ?? 0
         #expect(abs(last - Self.rate * 2 - Self.late) < Self.rate / 100, "the cut comes at \(last)")
     }
@@ -97,8 +111,7 @@ extension SpeedAndPitchTests {
     @MainActor @Test func withoutAPitchTheSongIsUntouched() async throws {
         let file = try song(seconds: 2)
         defer { try? FileManager.default.removeItem(at: file) }
-        TransitionDSP.setPitch(semitones: 0)
-        let music = try await read(file)
+        let music = try await read(file, semitones: 0)
         #expect(abs(music.count - Self.rate * 2) < 4096)
         #expect(abs(crossings(music[Self.rate..<Self.rate * 3 / 2]) - 440) < 5)
         let worst = (0..<min(music.count, Self.rate * 2)).map { n in
@@ -110,15 +123,13 @@ extension SpeedAndPitchTests {
     @MainActor @Test func aPitchChangedMidSongIsHeardFromThere() async throws {
         let file = try song(seconds: 8)
         defer { try? FileManager.default.removeItem(at: file) }
-        TransitionDSP.setPitch(semitones: 0)
-        defer { TransitionDSP.setPitch(semitones: 0) }
-        let music = try await read(file) { TransitionDSP.setPitch(semitones: -12) }
+        let music = try await read(file, semitones: 0, later: -12)
         #expect((Self.rate * 8 - 4096...Self.rate * 8 + Self.late + 4096).contains(music.count), "\(music.count) frames")
         #expect(abs(crossings(music[Self.rate..<Self.rate * 3 / 2]) - 440) < 5)
         #expect(abs(crossings(music[(Self.rate * 6)..<(Self.rate * 7)]) - 220) < 5)
         // No click where it changed: never a steeper step than the note's own, with room for a blend.
         let steepest = zip(music[Self.rate...], music[(Self.rate + 1)...]).map { abs($0 - $1) }.max() ?? 1
-        #expect(steepest < 0.08, "a step of \(steepest)")
+        #expect(steepest < 0.12, "a step of \(steepest)")
         // Nor a gap: the song goes on as it was until the shifted one is there.
         let quietest = stride(from: Self.rate, to: Self.rate * 7, by: 441).map { at in music[at..<at + 441].map { abs($0) }.max() ?? 0 }.min() ?? 0
         #expect(quietest > 0.2, "a gap down to \(quietest)")

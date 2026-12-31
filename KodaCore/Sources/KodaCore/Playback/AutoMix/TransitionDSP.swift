@@ -21,8 +21,8 @@ final class TransitionDSP: @unchecked Sendable {
         var gain: Float = 1
         var highPass: Float = Automation.highPassOff
         var lowPass: Float = 20_000
-        /// Blocks rendered so far: none means the item's audio doesn't come through its channel.
-        var blocks = 0
+        /// Frames rendered so far: none means the item's audio doesn't come through its channel.
+        var rendered = 0
         /// How far the sound runs behind the item, in item seconds: 0 but for a shifted song.
         var delay: Double = 0
     }
@@ -51,7 +51,7 @@ final class TransitionDSP: @unchecked Sendable {
     private var equalizerVersion = -1
     private var equalizer: Equalizer.Design?
     private var equalizerStages: [[Biquad]] = []
-    private var blocks = 0
+    private var rendered = 0
     private var pitchVersion = -1
     private var pitchRatio = 1.0
     /// Made as the channel is prepared, so turning a pitch on allocates nothing while rendering.
@@ -124,11 +124,6 @@ final class TransitionDSP: @unchecked Sendable {
     }
 
     // MARK: Pitch
-
-    /// Temporary: what each block was given, when out of the ordinary.
-    static let trace = OSAllocatedUnfairLock(initialState: [String]())
-    private var traced = 0
-    private var expected = 0.0
 
     /// One pitch for every channel, as the ratio every frequency moves by.
     private static let pitch = OSAllocatedUnfairLock(initialState: (ratio: 1.0, version: 0))
@@ -254,17 +249,7 @@ final class TransitionDSP: @unchecked Sendable {
         // Once a block and no more: AVFoundation hands a second read in the same block the same
         // audio again, or fails and leaves the song silent. The player also never gives more
         // than the block it asked for, so nothing can be read ahead of what is played.
-        let status = MTAudioProcessingTapGetSourceAudio(tap, frames, list, flagsOut, &range, framesOut)
-        if label == "trace" {
-            traced += 1
-            let start = range.start.seconds * sampleRate
-            if status != noErr || framesOut.pointee != frames || flagsOut.pointee != 0 || abs(start - expected) > 1 {
-                let line = "#\(traced) frames \(frames) status \(status) got \(framesOut.pointee) flags \(flagsOut.pointee) at \(start)+\(range.duration.seconds * sampleRate) expected \(expected) shifting \(isShifting) waiting \(waiting)"
-                Self.trace.withLock { if $0.count < 40 { $0.append(line) } }
-            }
-            expected = start + Double(framesOut.pointee)
-        }
-        if status != noErr {
+        if MTAudioProcessingTapGetSourceAudio(tap, frames, list, flagsOut, &range, framesOut) != noErr {
             guard isShifting, hasEnded else { return }
             framesOut.pointee = 0
         }
@@ -449,10 +434,10 @@ final class TransitionDSP: @unchecked Sendable {
         var samples = 0
         for buffer in buffers { samples += Int(buffer.mDataByteSize) / MemoryLayout<Float>.size }
         samples = max(1, samples)
-        blocks += 1
+        rendered += frames
         let meter = Meter(peak: peak, rms: (sumSquares / Float(samples)).squareRoot(), time: start,
                           gain: automation.gain(at: start), highPass: highPassOn ? lastHighPass : Automation.highPassOff,
-                          lowPass: lowPassOn ? lastLowPass : 20_000, blocks: blocks,
+                          lowPass: lowPassOn ? lastLowPass : 20_000, rendered: rendered,
                           delay: isShifting && fadeLeft == 0 ? Double(waiting) * frameTime : 0)
         _ = shared.withLockIfAvailable { $0.meter = meter }
     }

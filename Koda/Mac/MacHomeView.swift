@@ -171,6 +171,8 @@ struct MacHomeView: View {
                 ForEach(content.charts) { MacItemCard(item: .playlist($0)) }
             }
         }
+        // Signed out since, the account's Home has nothing more to give.
+        if let more = model.moreShelves, app.roster.active.isSignedIn { MoreShelves(list: more) }
     }
 
     /// Your Mix and Quick picks side by side; stacked when the window is too narrow for both.

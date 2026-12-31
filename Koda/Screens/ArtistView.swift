@@ -135,25 +135,25 @@ struct ArtistView: View {
                 .padding(.horizontal, MacMetrics.gutter)
         }
         if !page.albums.isEmpty {
-            MacShelf(title: "Albums") { ForEach(page.albums) { MacItemCard(item: .album($0)) } }
+            MacShelf(title: "Albums", seeAll: Route.seeAll(page.shelf(.albums))) { ForEach(page.albums) { MacItemCard(item: .album($0)) } }
         }
         if !page.singles.isEmpty {
-            MacShelf(title: "Singles & EPs") { ForEach(page.singles) { MacItemCard(item: .album($0)) } }
+            MacShelf(title: "Singles & EPs", seeAll: Route.seeAll(page.shelf(.singles))) { ForEach(page.singles) { MacItemCard(item: .album($0)) } }
         }
         if !page.videos.isEmpty {
-            VideoShelf(title: "Videos", videos: page.videos)
+            VideoShelf(title: "Videos", videos: page.videos, seeAll: Route.seeAll(page.shelf(.videos)))
         }
         if !page.livePerformances.isEmpty {
-            VideoShelf(title: "Live performances", videos: page.livePerformances)
+            VideoShelf(title: "Live performances", videos: page.livePerformances, seeAll: Route.seeAll(page.shelf(.livePerformances)))
         }
         if !page.playlists.isEmpty {
-            MacShelf(title: "Playlists") { ForEach(page.playlists) { MacItemCard(item: .playlist($0)) } }
+            MacShelf(title: "Playlists", seeAll: Route.seeAll(page.shelf(.playlists))) { ForEach(page.playlists) { MacItemCard(item: .playlist($0)) } }
         }
         if !page.featuredOn.isEmpty {
-            MacShelf(title: "Featured on") { ForEach(page.featuredOn) { MacItemCard(item: .playlist($0)) } }
+            MacShelf(title: "Featured on", seeAll: Route.seeAll(page.shelf(.featuredOn))) { ForEach(page.featuredOn) { MacItemCard(item: .playlist($0)) } }
         }
         if !page.similar.isEmpty {
-            MacShelf(title: "Fans also like") { ForEach(page.similar) { MacArtistCard(artist: $0) } }
+            MacShelf(title: "Fans also like", seeAll: Route.seeAll(page.shelf(.similar))) { ForEach(page.similar) { MacArtistCard(artist: $0) } }
         }
         if let about = apple?.bio ?? page.description {
             // Apple's biography in the serif Apple sets long reading in, with its facts beside
@@ -315,38 +315,37 @@ struct ArtistView: View {
                 .padding(.horizontal, 20)
         }
         if !page.albums.isEmpty {
-            ShelfView(title: "Albums") {
+            ShelfView(title: "Albums", seeAll: Route.seeAll(page.shelf(.albums))) {
                 ForEach(page.albums) { album in
-                    ItemCard(item: .album(album), subtitle: album.year.map(String.init) ?? "Album") { _ in }
+                    ItemCard(item: .album(album), subtitle: album.releaseLine) { _ in }
                 }
             }
         }
         if !page.singles.isEmpty {
-            ShelfView(title: "Singles & EPs") {
+            ShelfView(title: "Singles & EPs", seeAll: Route.seeAll(page.shelf(.singles))) {
                 ForEach(page.singles) { single in
-                    ItemCard(item: .album(single),
-                             subtitle: [single.kind?.rawValue, single.year.map(String.init)].compactMap { $0 }.joined(separator: " · ")) { _ in }
+                    ItemCard(item: .album(single), subtitle: single.releaseLine) { _ in }
                 }
             }
         }
         if !page.videos.isEmpty {
-            VideoShelf(title: "Videos", videos: page.videos)
+            VideoShelf(title: "Videos", videos: page.videos, seeAll: Route.seeAll(page.shelf(.videos)))
         }
         if !page.livePerformances.isEmpty {
-            VideoShelf(title: "Live performances", videos: page.livePerformances)
+            VideoShelf(title: "Live performances", videos: page.livePerformances, seeAll: Route.seeAll(page.shelf(.livePerformances)))
         }
         if !page.playlists.isEmpty {
-            ShelfView(title: "Playlists") {
+            ShelfView(title: "Playlists", seeAll: Route.seeAll(page.shelf(.playlists))) {
                 ForEach(page.playlists) { ItemCard(item: .playlist($0)) { _ in } }
             }
         }
         if !page.featuredOn.isEmpty {
-            ShelfView(title: "Featured on") {
+            ShelfView(title: "Featured on", seeAll: Route.seeAll(page.shelf(.featuredOn))) {
                 ForEach(page.featuredOn) { ItemCard(item: .playlist($0)) { _ in } }
             }
         }
         if !page.similar.isEmpty {
-            ShelfView(title: "Fans also like") {
+            ShelfView(title: "Fans also like", seeAll: Route.seeAll(page.shelf(.similar))) {
                 ForEach(page.similar) { ItemCard(item: .artist($0), width: 150) { _ in } }
             }
         }
@@ -511,41 +510,52 @@ private struct LatestReleaseCard: View {
 private struct VideoShelf: View {
     let title: String
     let videos: [Song]
+    var seeAll: Route?
     @Environment(Player.self) private var player
 
     var body: some View {
         if Platform.isMac {
-            MacShelf(title: title) { cards }
+            MacShelf(title: title, seeAll: seeAll) { cards }
         } else {
-            ShelfView(title: title) { cards }
+            ShelfView(title: title, seeAll: seeAll) { cards }
         }
     }
 
     private var cards: some View {
-        let width = CGFloat(260).scaled
-        return ForEach(Array(videos.enumerated()), id: \.element.id) { index, video in
-            Button { player.play(videos, startAt: index) } label: {
-                VStack(alignment: .leading, spacing: 6) {
-                    Color.clear
-                        .frame(width: width, height: width * 9 / 16)
-                        .overlay { ArtworkView(artwork: video.artwork, size: width, cornerRadius: 12, fillsFrame: true) }
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(video.title)
-                            .font(.scaled(.subheadline).weight(.medium))
-                            .foregroundStyle(.primary)
-                            .lineLimit(1)
-                        Text(video.artistLine)
-                            .font(.scaled(.footnote))
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
-                }
-                .frame(width: width, alignment: .leading)
-                .contentShape(.rect)
-            }
-            .buttonStyle(.plain)
-            .contextMenu { SongMenuItems(song: video) } preview: { SongPreview(song: video) }
+        ForEach(Array(videos.enumerated()), id: \.element.id) { index, video in
+            MusicVideoCard(video: video, width: CGFloat(260).scaled) { player.play(videos, startAt: index) }
         }
+    }
+}
+
+/// A music video or live performance in its wide frame, playing as a song does.
+struct MusicVideoCard: View {
+    let video: Song
+    let width: CGFloat
+    let play: () -> Void
+
+    var body: some View {
+        Button(action: play) {
+            VStack(alignment: .leading, spacing: 6) {
+                Color.clear
+                    .frame(width: width, height: width * 9 / 16)
+                    .overlay { ArtworkView(artwork: video.artwork, size: width, cornerRadius: 12, fillsFrame: true) }
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(video.title)
+                        .font(.scaled(.subheadline).weight(.medium))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                    Text(video.artistLine)
+                        .font(.scaled(.footnote))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
+            .frame(width: width, alignment: .leading)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .contextMenu { SongMenuItems(song: video) } preview: { SongPreview(song: video) }
     }
 }
 

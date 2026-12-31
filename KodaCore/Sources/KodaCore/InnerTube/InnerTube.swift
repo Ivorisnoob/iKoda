@@ -218,7 +218,14 @@ public final class YouTubeMusic: Sendable {
             root = try await api.music("browse", ["continuation": token])
             page.append(Pages.shelves(root))
         }
+        page.continuation = Pages.searchContinuation(root)
         return page
+    }
+
+    /// The next page of the account's Home, from `ShelfPage.continuation` on.
+    public func homeMore(_ continuation: String) async throws -> ListPage<Shelf> {
+        let root = try await api.music("browse", ["continuation": continuation])
+        return ListPage(items: Pages.shelves(root).shelves, continuation: Pages.searchContinuation(root))
     }
 
     /// How many more pages of Home are read looking for Quick picks and the account's shelves.
@@ -285,6 +292,24 @@ public final class YouTubeMusic: Sendable {
     /// Forget fetched pages, for a pull to refresh that should really fetch again.
     public func clearPageCache() async {
         await pages.removeAll()
+    }
+
+    /// A page of the whole list behind a shelf's More: its first, or the one `continuation` names.
+    public func list(of shelf: Shelf, continuation: String? = nil) async throws -> ListPage<MusicItem> {
+        guard let more = shelf.more else { return ListPage(items: shelf.items) }
+        return try await page("list|\(more.browseId)|\(more.params ?? "")|\(continuation ?? "")") { [api] in
+            var payload: [String: Any] = [:]
+            if let continuation {
+                payload["continuation"] = continuation
+            } else {
+                payload["browseId"] = more.browseId
+                if let params = more.params { payload["params"] = params }
+            }
+            let list = Pages.list(try await api.music("browse", payload))
+            // A first page with nothing Koda can read isn't an empty list: the shelf had cards.
+            if continuation == nil, list.items.isEmpty { throw MusicError.badResponse(200) }
+            return ListPage(items: list.items.map { Pages.release($0, from: shelf) }, continuation: list.continuation)
+        }
     }
 
     // MARK: Search

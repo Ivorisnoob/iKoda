@@ -74,6 +74,17 @@ enum Route: Hashable {
         }
     }
 
+    /// See All for a shelf: the whole list behind it on YouTube Music, or a grid of its own cards
+    /// when that is all there is but more than sits on screen at once. Nil for a short row.
+    static func seeAll(_ shelf: Shelf) -> Route? {
+        if let playlistId = shelf.more?.playlistId {
+            // As Top songs opens its own: songs to play, on a playlist's page.
+            let title = shelf.artist.map { "\($0): \(shelf.title)" } ?? shelf.title
+            return .playlist(PlaylistSummary(id: playlistId, title: title, artwork: shelf.items.first?.artwork))
+        }
+        return shelf.more != nil || shelf.items.count > (Platform.isMac ? 8 : 6) ? .shelf(shelf) : nil
+    }
+
     /// The page of something a device or a friend sent; nil for a song or a video, which play.
     init?(_ item: CloudSendItem) {
         let artwork = item.artwork

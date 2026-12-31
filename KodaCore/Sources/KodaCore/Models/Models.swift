@@ -179,12 +179,33 @@ public struct Shelf: Identifiable, Hashable, Codable, Sendable {
     /// The small line YouTube puts above some titles ("FOR FEELING GOOD").
     public var strapline: String?
     public var items: [MusicItem]
+    /// The whole list, when YouTube says the shelf is only the start of one.
+    public var more: ShelfMore?
+    /// Whose page the shelf is from. Its cards then show years, not the name they all share.
+    public var artist: String?
 
-    public init(title: String, strapline: String? = nil, items: [MusicItem]) {
+    public init(title: String, strapline: String? = nil, items: [MusicItem], more: ShelfMore? = nil, artist: String? = nil) {
         self.title = title
         self.strapline = strapline
         self.items = items
+        self.more = more
+        self.artist = artist
     }
+}
+
+/// Where a shelf's "More" leads on YouTube Music. A shelf comes with its first ten or twenty
+/// cards; the rest are behind this.
+public struct ShelfMore: Hashable, Codable, Sendable {
+    public var browseId: String
+    public var params: String?
+
+    public init(browseId: String, params: String? = nil) {
+        self.browseId = browseId
+        self.params = params
+    }
+
+    /// The playlist it opens, when the whole list is one: an artist's music videos, Trending.
+    public var playlistId: String? { browseId.hasPrefix("VL") ? String(browseId.dropFirst(2)) : nil }
 }
 
 /// A mood or genre chip; browsing it opens a page of shelves.
@@ -207,11 +228,14 @@ public struct ShelfPage: Sendable {
     /// The songs of the page's first shelf of song rows: signed in, the account's Quick picks on
     /// YouTube Music's Home, which is what Koda for Android takes for its own.
     public var quickPicks: [Song]
+    /// The token for the shelves after these; nil at the end of the page.
+    public var continuation: String?
 
-    public init(shelves: [Shelf], moods: [Mood], quickPicks: [Song] = []) {
+    public init(shelves: [Shelf], moods: [Mood], quickPicks: [Song] = [], continuation: String? = nil) {
         self.shelves = shelves
         self.moods = moods
         self.quickPicks = quickPicks
+        self.continuation = continuation
     }
 
     /// The next page of the same list: its shelves after these, Quick picks from the first that has them.
@@ -284,6 +308,33 @@ public struct ArtistPage: Sendable {
     public var livePerformances: [Song] = []
     /// Playlists the artist's channel made.
     public var playlists: [PlaylistSummary] = []
+    /// The whole list behind each shelf YouTube cut short: it sends ten of each.
+    public var more: [Section: ShelfMore] = [:]
+
+    /// The page's shelves, by the title Koda gives them.
+    public enum Section: String, Hashable, Sendable, CaseIterable {
+        case albums = "Albums"
+        case singles = "Singles & EPs"
+        case videos = "Videos"
+        case livePerformances = "Live performances"
+        case playlists = "Playlists"
+        case featuredOn = "Featured on"
+        case similar = "Fans also like"
+    }
+
+    /// A section as a shelf, which carries what See All needs to show all of it.
+    public func shelf(_ section: Section) -> Shelf {
+        let items: [MusicItem] = switch section {
+        case .albums: albums.map(MusicItem.album)
+        case .singles: singles.map(MusicItem.album)
+        case .videos: videos.map(MusicItem.song)
+        case .livePerformances: livePerformances.map(MusicItem.song)
+        case .playlists: playlists.map(MusicItem.playlist)
+        case .featuredOn: featuredOn.map(MusicItem.playlist)
+        case .similar: similar.map(MusicItem.artist)
+        }
+        return Shelf(title: section.rawValue, strapline: artist.name, items: items, more: more[section], artist: artist.name)
+    }
 }
 
 public struct PlaylistPage: Sendable {

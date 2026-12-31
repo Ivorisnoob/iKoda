@@ -20,6 +20,35 @@ Koda plays music from YouTube Music and videos from YouTube, without ads. Use it
 
 ## Screenshots
 
+### iPhone
+
+<table>
+  <tr>
+    <td align="center"><img src="Screenshots/iphone/home.png" width="200" alt="Home"><br><sub>Home</sub></td>
+    <td align="center"><img src="Screenshots/iphone/now-playing.png" width="200" alt="Now Playing"><br><sub>Now Playing</sub></td>
+    <td align="center"><img src="Screenshots/iphone/lyrics.png" width="200" alt="Lyrics, word by word"><br><sub>Lyrics, word by word</sub></td>
+    <td align="center"><img src="Screenshots/iphone/up-next.png" width="200" alt="Up Next"><br><sub>Up Next</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="Screenshots/iphone/artist.png" width="200" alt="Artist"><br><sub>Artist</sub></td>
+    <td align="center"><img src="Screenshots/iphone/artist-songs.png" width="200" alt="Search an artist's songs"><br><sub>Search an artist's songs</sub></td>
+    <td align="center"><img src="Screenshots/iphone/album.png" width="200" alt="Album"><br><sub>Album</sub></td>
+    <td align="center"><img src="Screenshots/iphone/library.png" width="200" alt="Library"><br><sub>Library</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="Screenshots/iphone/recap-top-songs.png" width="200" alt="Recap: your top songs"><br><sub>Recap: your top songs</sub></td>
+    <td align="center"><img src="Screenshots/iphone/recap-artists.png" width="200" alt="Recap: your artists"><br><sub>Recap: your artists</sub></td>
+    <td align="center"><img src="Screenshots/iphone/recap-record.png" width="200" alt="Recap: your record"><br><sub>Recap: your record</sub></td>
+    <td align="center"><img src="Screenshots/iphone/recap-share.png" width="200" alt="Share your Recap"><br><sub>Share your Recap</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="Screenshots/iphone/search.png" width="200" alt="Search"><br><sub>Search</sub></td>
+    <td align="center"><img src="Screenshots/iphone/speed-and-pitch.png" width="200" alt="Speed and Pitch"><br><sub>Speed and Pitch</sub></td>
+    <td align="center"><img src="Screenshots/iphone/settings.png" width="200" alt="Settings"><br><sub>Settings</sub></td>
+    <td align="center"><img src="Screenshots/iphone/video-search.png" width="200" alt="Video mode"><br><sub>Video mode</sub></td>
+  </tr>
+</table>
+
 ### Mac
 
 <table>

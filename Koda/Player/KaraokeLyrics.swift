@@ -123,6 +123,7 @@ struct SyncedLyrics: View {
                     .padding(.top, 12)
                     .padding(.bottom, 380)
                     .padding(.horizontal, SyncedLyrics.bleed)
+                    .id(Self.top)
                     .animation(.spring(response: 0.5, dampingFraction: 0.85), value: current)
                     .animation(.spring(response: 0.45, dampingFraction: 0.8), value: interlude?.after)
                 }
@@ -134,12 +135,12 @@ struct SyncedLyrics: View {
                     if phase == .interacting { userScrolled = true }
                 }
                 .onChange(of: current) { _, index in
-                    guard let index, !userScrolled else { return }
-                    withAnimation(.spring(response: 0.55, dampingFraction: 0.9)) { proxy.scrollTo(index, anchor: UnitPoint(x: 0, y: 0.32)) }
+                    guard !userScrolled else { return }
+                    follow(index, with: proxy)
                 }
                 .onChange(of: userScrolled) { _, scrolled in
-                    guard !scrolled, let current else { return }
-                    withAnimation(.spring(response: 0.55, dampingFraction: 0.9)) { proxy.scrollTo(current, anchor: UnitPoint(x: 0, y: 0.32)) }
+                    guard !scrolled else { return }
+                    follow(current, with: proxy)
                 }
                 .onAppear {
                     if let current { proxy.scrollTo(current, anchor: UnitPoint(x: 0, y: 0.32)) }
@@ -186,6 +187,21 @@ struct SyncedLyrics: View {
 }
 
 extension SyncedLyrics {
+    /// The whole list, for going back to its start.
+    private static let top = "top"
+
+    /// Bring the line being sung to the reading position, or the list to its start before the
+    /// first one: a song that starts over (Repeat One, a seek back) would keep showing its last lines.
+    private func follow(_ line: Int?, with proxy: ScrollViewProxy) {
+        withAnimation(.spring(response: 0.55, dampingFraction: 0.9)) {
+            if let line {
+                proxy.scrollTo(line, anchor: UnitPoint(x: 0, y: 0.32))
+            } else {
+                proxy.scrollTo(Self.top, anchor: .top)
+            }
+        }
+    }
+
     /// Translation or Pronunciation under each line, as Music offers them for lyrics in
     /// another language or script; shown only when one of them is possible.
     private var extraMenu: some View {

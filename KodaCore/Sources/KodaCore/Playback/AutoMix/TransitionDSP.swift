@@ -125,6 +125,11 @@ final class TransitionDSP: @unchecked Sendable {
 
     // MARK: Pitch
 
+    /// Temporary: what each block was given, when out of the ordinary.
+    static let trace = OSAllocatedUnfairLock(initialState: [String]())
+    private var traced = 0
+    private var expected = 0.0
+
     /// One pitch for every channel, as the ratio every frequency moves by.
     private static let pitch = OSAllocatedUnfairLock(initialState: (ratio: 1.0, version: 0))
 
@@ -249,7 +254,17 @@ final class TransitionDSP: @unchecked Sendable {
         // Once a block and no more: AVFoundation hands a second read in the same block the same
         // audio again, or fails and leaves the song silent. The player also never gives more
         // than the block it asked for, so nothing can be read ahead of what is played.
-        if MTAudioProcessingTapGetSourceAudio(tap, frames, list, flagsOut, &range, framesOut) != noErr {
+        let status = MTAudioProcessingTapGetSourceAudio(tap, frames, list, flagsOut, &range, framesOut)
+        if label == "trace" {
+            traced += 1
+            let start = range.start.seconds * sampleRate
+            if status != noErr || framesOut.pointee != frames || flagsOut.pointee != 0 || abs(start - expected) > 1 {
+                let line = "#\(traced) frames \(frames) status \(status) got \(framesOut.pointee) flags \(flagsOut.pointee) at \(start)+\(range.duration.seconds * sampleRate) expected \(expected) shifting \(isShifting) waiting \(waiting)"
+                Self.trace.withLock { if $0.count < 40 { $0.append(line) } }
+            }
+            expected = start + Double(framesOut.pointee)
+        }
+        if status != noErr {
             guard isShifting, hasEnded else { return }
             framesOut.pointee = 0
         }

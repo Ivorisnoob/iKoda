@@ -243,13 +243,23 @@ final class AppModel {
             if player.wantsToPlay { player.pauseHere(from: "a video starting") }
         }
         player.onListened = { [library] song, seconds in
-            if settings.savesListeningHistory { library.addListening(seconds, to: song) }
+            if settings.savesListeningHistory, !song.isEpisode { library.addListening(seconds, to: song) }
+        }
+        // Episodes have their own place, Podcasts, with how far each got: not the history that
+        // Recap, Home and the mixes are made from.
+        player.resumePoint = { [library] episode in library.podcasts.resumePoint(of: episode) }
+        player.onEpisodeProgress = { [library] episode, position, duration in
+            if settings.savesListeningHistory { library.podcasts.note(episode, at: position, of: duration) }
+        }
+        player.onEpisodeFinished = { [library] episode in
+            if settings.savesListeningHistory { library.podcasts.setPlayed(episode, true) }
         }
         player.isUnwanted = { [library] song in library.isHidden(song) }
         let lastFM = LastFM(directory: directory)
         self.lastFM = lastFM
         player.onItemStarted = { [lastFM, player] item in
             let song = item.song
+            guard !song.isEpisode else { return }
             lastFM.started(item.id, artist: song.scrobbleArtist, track: song.title, album: song.album?.title ?? "",
                            duration: song.duration ?? player.duration, isVideo: song.isVideo)
         }
@@ -268,6 +278,7 @@ final class AppModel {
         }
         player.onItemHeard = { [lastFM, player] item, seconds in
             let song = item.song
+            guard !song.isEpisode else { return }
             lastFM.heard(seconds, speed: player.restingRate, of: item.id, artist: song.scrobbleArtist, track: song.title, album: song.album?.title ?? "",
                          duration: song.duration ?? player.duration, isVideo: song.isVideo)
         }
@@ -440,7 +451,7 @@ final class AppModel {
     /// Lyrics or the queue: beside the page on the Mac (the same one again closes it), in Now
     /// Playing on the iPhone.
     func toggleLyricsOrQueue(_ panel: MacSidePanel) {
-        guard player.current != nil else { return }
+        guard let song = player.current, panel != .lyrics || !song.isEpisode || sidePanel == .lyrics else { return }
         if Platform.isMac {
             sidePanel = sidePanel == panel ? nil : panel
         } else {
@@ -458,6 +469,21 @@ final class AppModel {
     enum Collection {
         case album(AlbumSummary)
         case playlist(PlaylistSummary)
+    }
+
+    /// Play a podcast from its card: the episode being heard, where it was left, or else the
+    /// newest one not heard yet.
+    func playPodcast(_ podcast: PodcastSummary) {
+        Task {
+            do {
+                let episodes = try await music.podcast(podcast.id).episodes
+                guard !episodes.isEmpty else { return }
+                let next = library.podcasts.next(among: episodes)
+                if player.current?.id == episodes[next].id { player.resume() } else { player.play(episodes, startAt: next) }
+            } catch {
+                linkError = error.friendlyMessage
+            }
+        }
     }
 
     /// Play an album or playlist from its card, without opening its page.

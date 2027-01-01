@@ -6,12 +6,16 @@ public struct AccountLibrary: Sendable {
     public var albums: [AlbumSummary]
     public var playlists: [PlaylistSummary]
     public var artists: [ArtistSummary]
+    /// Podcasts it follows; nil when they couldn't be read, and then nothing is taken from it.
+    public var podcasts: [PodcastSummary]?
 
-    public init(liked: [Song] = [], albums: [AlbumSummary] = [], playlists: [PlaylistSummary] = [], artists: [ArtistSummary] = []) {
+    public init(liked: [Song] = [], albums: [AlbumSummary] = [], playlists: [PlaylistSummary] = [], artists: [ArtistSummary] = [],
+                podcasts: [PodcastSummary]? = nil) {
         self.liked = liked
         self.albums = albums
         self.playlists = playlists
         self.artists = artists
+        self.podcasts = podcasts
     }
 }
 
@@ -25,6 +29,7 @@ public struct AccountMirror: Codable, Sendable, Equatable {
     public var albums: Set<String> = []
     public var playlists: Set<String> = []
     public var artists: Set<String> = []
+    public var podcasts: Set<String> = []
     /// Oldest first, one per item: a newer change to the same item replaces the older.
     public private(set) var pending: [LibraryChange] = []
     /// Changes the account took that no read has shown yet. YouTube's library pages lag a write
@@ -70,6 +75,7 @@ public struct AccountMirror: Codable, Sendable, Equatable {
         albums = try c.decodeIfPresent(Set<String>.self, forKey: .albums) ?? []
         playlists = try c.decodeIfPresent(Set<String>.self, forKey: .playlists) ?? []
         artists = try c.decodeIfPresent(Set<String>.self, forKey: .artists) ?? []
+        podcasts = try c.decodeIfPresent(Set<String>.self, forKey: .podcasts) ?? []
         pending = try c.decodeIfPresent([LibraryChange].self, forKey: .pending) ?? []
         settling = try c.decodeIfPresent([Settling].self, forKey: .settling) ?? []
         // A mirror saved before the field existed was read from the Songs list.
@@ -88,9 +94,11 @@ public struct AccountMirror: Codable, Sendable, Equatable {
         let held: [LibraryChange.Kind: Set<String>] = [
             .liked: Set(account.liked.map(\.id)), .album: Set(account.albums.map(\.id)),
             .playlist: Set(account.playlists.map(\.id)), .artist: Set(account.artists.map(\.id)),
+            .podcast: Set((account.podcasts ?? []).map(\.id)),
         ]
         settling.removeAll { item in
             let target = item.change.target
+            if target.kind == .podcast, account.podcasts == nil { return now.timeIntervalSince(item.sent) > Self.settleTime }
             let shown = held[target.kind, default: []].contains(target.id) == item.change.isOn
             return shown || now.timeIntervalSince(item.sent) > Self.settleTime
         }
@@ -132,6 +140,10 @@ extension Library {
                         albums: Set(albums.map(\.id)).subtracting(goneAlbums),
                         playlists: Set(playlists.map(\.id)).subtracting(gonePlaylists),
                         artists: Set(artists.map(\.id)).subtracting(goneArtists))
+        }
+        if let shows = account.podcasts {
+            podcasts.merge(incoming(shows, .podcast), dropping: gone(mirror.podcasts, shows.map(\.id), .podcast))
+            mirror.podcasts = Set(shows.map(\.id))
         }
         mirror.liked = Set(account.liked.map(\.id))
         mirror.albums = Set(account.albums.map(\.id))

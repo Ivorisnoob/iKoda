@@ -39,7 +39,7 @@ public struct LyricsClient: Sendable {
 
     /// Lyrics for `song` from the given services, ranked in the order given.
     public func lyrics(for song: Song, sources: [LyricsSource] = LyricsSource.allCases) async -> Lyrics? {
-        guard !sources.isEmpty else { return nil }
+        guard !sources.isEmpty, !song.isEpisode else { return nil }
         let key = song.id + "|" + sources.map(\.rawValue).joined(separator: ",")
         if let cached = await Self.cache[key] { return cached }
         let query = Query(title: song.title, artist: song.artists.first?.name ?? song.artistLine,

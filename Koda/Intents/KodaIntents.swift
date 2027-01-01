@@ -210,6 +210,11 @@ struct SearchAndPlayIntent: AudioPlaybackIntent {
             guard !songs.isEmpty else { break }
             app.player.play(songs)
             return .result(dialog: "Playing \(playlist.title).")
+        case .podcast(let podcast):
+            let episodes = try await app.music.podcast(podcast.id).episodes
+            guard !episodes.isEmpty else { break }
+            app.player.play(episodes, startAt: app.library.podcasts.next(among: episodes))
+            return .result(dialog: "Playing \(podcast.title).")
         case .artist(let artist):
             let page = try await app.music.artist(artist.id)
             guard let first = page.topSongs.first else { break }
@@ -251,6 +256,7 @@ struct LikeCurrentSongIntent: AppIntent {
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
         guard let song = app.player.current else { return .result(dialog: "Nothing is playing in Koda.") }
+        if song.isEpisode { return .result(dialog: "Liked Songs is for music. Follow \(song.artistLine) on its page in Koda instead.") }
         if app.library.isLiked(song) { return .result(dialog: "\(song.title) is already in your liked songs.") }
         app.library.toggleLike(song)
         return .result(dialog: "Liked \(song.title).")

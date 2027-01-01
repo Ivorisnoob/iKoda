@@ -182,6 +182,12 @@ final class AppSettings {
     /// Buttons beside previous and next that jump back or ahead within the song.
     var showsSkipButtons: Bool { didSet { defaults.set(showsSkipButtons, forKey: Keys.skipButtons) } }
     var skipInterval: SkipInterval { didSet { defaults.set(skipInterval.rawValue, forKey: Keys.skipInterval) } }
+    /// The skip buttons for what is playing, or nil for none. An episode always has them, 15
+    /// seconds back and 30 ahead as Podcasts has: they are how one gets past an advert.
+    func skips(for song: Song?) -> (back: SkipInterval, ahead: SkipInterval)? {
+        if song?.isEpisode == true { return (.fifteen, .thirty) }
+        return showsSkipButtons ? (skipInterval, skipInterval) : nil
+    }
     /// The playing song on the listener's Discord profile, through the Discord app on the Mac.
     var sharesOnDiscord: Bool { didSet { defaults.set(sharesOnDiscord, forKey: Keys.discordPresence) } }
     var mode: Mode { didSet { defaults.set(mode.rawValue, forKey: Keys.mode) } }

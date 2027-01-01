@@ -111,6 +111,7 @@ Koda has two modes, as Koda for Android does. Switch between them from the butto
 - Gapless playback or **crossfade**, in the background, with the Lock Screen, Control Center and AirPlay
 - Shuffle, repeat, autoplay radio, and a queue you can drag, swipe and undo
 - Skip buttons, a sleep timer, volume normalization, and swiping the mini player to skip
+- **Podcasts**: find and follow shows, download episodes, and pick each one up where you left off
 
 ### Video
 

@@ -34,7 +34,7 @@ struct LibraryView: View {
 
     private var isEmpty: Bool {
         library.liked.isEmpty && library.albums.isEmpty && library.playlists.isEmpty && library.artists.isEmpty
-            && library.recent.isEmpty && library.userPlaylists.isEmpty
+            && library.recent.isEmpty && library.userPlaylists.isEmpty && library.podcasts.shows.isEmpty
     }
 
     var body: some View {
@@ -48,8 +48,11 @@ struct LibraryView: View {
                                 route: .songs(title: "Liked Songs", source: .liked))
                         .contextMenu { PinMenuItem(pin: .liked) }
                     Divider().padding(.leading, 56)
-                    LibraryLink(title: "Downloads", systemImage: "arrow.down.circle.fill", tint: .blue, count: downloads.songs.count,
+                    LibraryLink(title: "Downloads", systemImage: "arrow.down.circle.fill", tint: .blue, count: downloads.tracks.count,
                                 route: .songs(title: "Downloads", source: .downloaded))
+                    Divider().padding(.leading, 56)
+                    LibraryLink(title: "Podcasts", systemImage: "mic.fill", tint: .purple, count: library.podcasts.shows.count,
+                                route: .podcasts)
                     Divider().padding(.leading, 56)
                     LibraryLink(title: "Ready Offline", systemImage: "airplane", tint: .green, count: 0,
                                 route: .songs(title: "Ready Offline", source: .offline))

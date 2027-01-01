@@ -123,19 +123,18 @@ struct MacPlayerBar: View {
         // is the host's in any case.
         let offersTransport = player.offersTransport
         let hasModes = !isCompact && player.room != .following
+        let skips = app.settings.skips(for: player.current)
         return HStack(spacing: isNarrow ? 8 : 18) {
             if hasModes {
                 iconButton("shuffle", help: "Shuffle", isOn: player.isShuffled) { player.setShuffle(!player.isShuffled) }
             }
             iconButton("backward.fill", help: "Previous") { player.previous() }.disabled(!offersTransport)
-            if app.settings.showsSkipButtons {
-                let interval = app.settings.skipInterval
+            if let interval = skips?.back {
                 iconButton(interval.backSymbol, help: "Back \(interval.rawValue) Seconds (⌥⌘←)") { player.skip(by: -interval.seconds) }
                     .disabled(player.phase != .ready || !offersTransport)
             }
             PlayPauseButton(size: 18)
-            if app.settings.showsSkipButtons {
-                let interval = app.settings.skipInterval
+            if let interval = skips?.ahead {
                 iconButton(interval.forwardSymbol, help: "Ahead \(interval.rawValue) Seconds (⌥⌘→)") { player.skip(by: interval.seconds) }
                     .disabled(player.phase != .ready || !offersTransport)
             }
@@ -195,7 +194,7 @@ struct MacPlayerBar: View {
             RoomPill(style: .compact)
             if !app.live.peers.isEmpty { LiveDevicesButton() }
             iconButton("quote.bubble", help: "Lyrics", isOn: app.sidePanel == .lyrics) { app.toggleLyricsOrQueue(.lyrics) }
-                .disabled(player.current == nil)
+                .disabled(player.current == nil || (player.current?.isEpisode == true && app.sidePanel != .lyrics))
             iconButton("list.bullet", help: "Up Next", isOn: app.sidePanel == .queue) { app.toggleLyricsOrQueue(.queue) }
                 .disabled(player.current == nil)
             BarVolume(showsSlider: !isNarrow)
@@ -394,11 +393,13 @@ struct KodaCommands: Commands {
                     .keyboardShortcut(.leftArrow, modifiers: .command)
                     .disabled(!hasSong || !player.offersTransport)
             }
-            let interval = model.settings.skipInterval
-            Button("Skip Ahead \(interval.rawValue) Seconds") { player.skip(by: interval.seconds) }
+            let skips = model.settings.skips(for: player.current)
+            let ahead = skips?.ahead ?? model.settings.skipInterval
+            let back = skips?.back ?? model.settings.skipInterval
+            Button("Skip Ahead \(ahead.rawValue) Seconds") { player.skip(by: ahead.seconds) }
                 .keyboardShortcut(.rightArrow, modifiers: [.command, .option])
                 .disabled(player.phase != .ready || !player.offersTransport)
-            Button("Skip Back \(interval.rawValue) Seconds") { player.skip(by: -interval.seconds) }
+            Button("Skip Back \(back.rawValue) Seconds") { player.skip(by: -back.seconds) }
                 .keyboardShortcut(.leftArrow, modifiers: [.command, .option])
                 .disabled(player.phase != .ready || !player.offersTransport)
             #if DEBUG
@@ -428,6 +429,8 @@ struct KodaCommands: Commands {
                 if let album = song.album {
                     model.open(.album(AlbumSummary(id: album.id, title: album.title, artistLine: song.artistLine,
                                                    artists: song.artists, artwork: song.artwork)))
+                } else if let show = song.show {
+                    model.open(.podcast(show))
                 } else {
                     model.isNowPlayingPresented = true
                 }
@@ -442,7 +445,7 @@ struct KodaCommands: Commands {
             .disabled(!hasSong)
             Button("Lyrics") { model.toggleLyricsOrQueue(.lyrics) }
                 .keyboardShortcut("l", modifiers: [.command, .shift])
-                .disabled(!hasSong)
+                .disabled(!hasSong || (player.current?.isEpisode == true && model.sidePanel != .lyrics))
             Button("Queue") { model.toggleLyricsOrQueue(.queue) }
                 .keyboardShortcut("u", modifiers: [.command, .shift])
                 .disabled(!hasSong)

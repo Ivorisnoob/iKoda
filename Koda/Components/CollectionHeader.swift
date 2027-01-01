@@ -17,13 +17,14 @@ struct CollectionHeader: View {
     var detail: String?
     var description: String?
     var accent: Color
+    var playTitle = "Play"
     var shuffleTitle = "Shuffle"
     /// The album's animated covers: the square loop plays over the still cover.
     var motion: MotionArtwork.Covers?
     /// Off when the page draws the art itself above the header (an album's tall loop).
     var showsArtwork = true
     let play: () -> Void
-    let shuffle: () -> Void
+    let shuffle: (() -> Void)?
 
     @State private var expanded = false
     @Environment(\.colorScheme) private var colorScheme
@@ -68,7 +69,7 @@ struct CollectionHeader: View {
                 }
             }
             .padding(.horizontal, 24)
-            PlayShuffleButtons(shuffleTitle: shuffleTitle, play: play, shuffle: shuffle)
+            PlayShuffleButtons(playTitle: playTitle, shuffleTitle: shuffleTitle, play: play, shuffle: shuffle)
                 .padding(.horizontal, 20)
                 .padding(.top, 4)
             if let description, !description.isEmpty {

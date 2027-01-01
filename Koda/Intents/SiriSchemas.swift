@@ -407,11 +407,12 @@ extension SchemaAudioItem {
                 IntentSongs.remember(found.songs + found.topSongs)
                 var items: [SchemaAudioItem] = []
                 switch found.top {
-                case .song(let song): items.append(.song(SchemaSongEntity(song)))
+                case .song(let song) where !song.isEpisode: items.append(.song(SchemaSongEntity(song)))
                 case .album(let album): items.append(.album(SchemaAlbumEntity(album)))
                 case .artist(let artist): items.append(.artist(SchemaArtistEntity(id: artist.id, name: artist.name)))
                 case .playlist(let playlist): items.append(.playlist(SchemaPlaylistEntity(playlist)))
-                case nil: break
+                // Siri's audio kinds here are music; a podcast plays from the Search intent.
+                case .song, .podcast, nil: break
                 }
                 items += found.songs.prefix(5).map { .song(SchemaSongEntity($0)) }
                 items += found.albums.prefix(3).map { .album(SchemaAlbumEntity($0)) }

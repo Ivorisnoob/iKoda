@@ -11,6 +11,7 @@ This file holds what every session needs. How each area works lives in `.claude/
 | `motion-art.md` | Animated covers and Apple artist profiles from Apple Music's catalogue |
 | `screens.md` | Home, Radio, artist and album pages, Library, pins, playlists, selection, library search, history |
 | `accounts.md` | YouTube sign-in and two-way sync, profiles, onboarding and taste, YouTube history, Last.fm, Android import |
+| `podcasts.md` | Podcast shows and episodes: reading them, resuming, following, what music features leave out |
 | `video.md` | Video mode on the WEB client: feeds, the player, comments, channels, downloads, Watch Later |
 | `recap.md` | When a play counts and how plays are kept, and Recap |
 | `system.md` | Widgets, Siri and Shortcuts, the Live Activity, the share extension, Share Song, Spotify links, Discord |
@@ -52,13 +53,14 @@ KodaCore/          Swift package below the UI, with the tests (Swift Testing, fi
                      LibrarySearch, and the Cloud* files (what Koda Cloud syncs)
   Storage/           AudioStore, Downloads, VideoDownloads, OfflineKeeper, ZipReader
   Account/, Profiles/ signed-in YouTube Music, profile roster and avatars
+  Library/PodcastLibrary, Models/Podcast, Parsing/PodcastPages   podcasts
   Video/             YouTube on the WEB client: models, page parsers, RichText, VideoTube, download formats, extras
   Recap/, Lyrics/, LastFM/, MotionArtwork/, Discord/, Share/, Seasonal/, Updates/
 Koda/              the app target
   App/               KodaApp, AppModel, AppSettings, Route, RootView (iPhone tabs), MacShell, Snapshot, Accounts, Updates, WidgetBridge
   Screens/           iPhone screens and the Mac bodies of shared ones
   Mac/               Mac-only views: root and sidebar, Home, search, settings, side panel, video window, mini player, updater
-  Player/, Video/, Recap/, Onboarding/, Cloud/, Seasonal/, Intents/, Components/, Images/
+  Player/, Podcasts/, Video/, Recap/, Onboarding/, Cloud/, Seasonal/, Intents/, Components/, Images/
 Shared/            compiled into the app and the widget extensions (playback intents, widget data, widget taps, Live Activity attributes)
 KodaWidgets/       widgets, built twice: KodaWidgets (iPhone) and KodaMacWidgets (embedded in KodaMac)
 KodaShare/         the share extension (iPhone only)

@@ -61,10 +61,14 @@ struct NowPlayingView: View {
         .foregroundStyle(.white)
         .environment(\.colorScheme, .dark)
         .onChange(of: player.current == nil) { _, isEmpty in if isEmpty { close() } }
+        // An episode has no lyrics: one starting while they show brings the cover back.
+        .onChange(of: player.current?.isEpisode == true, initial: true) { _, isEpisode in
+            if isEpisode, panel == .lyrics { setPanel(.artwork) }
+        }
         .onChange(of: app.requestedPanel, initial: true) { _, requested in
             guard let requested else { return }
             app.requestedPanel = nil
-            setPanel(requested)
+            setPanel(requested == .lyrics && player.current?.isEpisode == true ? .artwork : requested)
         }
         .playlistPicker(whenOnTop: true)
         .songSharer(whenOnTop: true)
@@ -278,8 +282,21 @@ struct NowPlayingView: View {
         songLines(title: .title3.bold(), byline: .title3)
     }
 
-    /// The byline: one artist opens at a tap, several offer a choice.
+    /// The byline: one artist opens at a tap, several offer a choice, and an episode's opens its show.
+    @ViewBuilder
     private func artistButton(font: Font) -> some View {
+        if let show = player.current?.show {
+            Button { app.open(.podcast(show)) } label: {
+                MarqueeText(text: show.title, font: font).foregroundStyle(.white.opacity(0.7))
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Opens the podcast")
+        } else {
+            artistLinks(font: font)
+        }
+    }
+
+    private func artistLinks(font: Font) -> some View {
         ArtistLinks(line: player.current?.artistLine ?? "", artists: player.current?.artists ?? [], open: { app.open(.artist($0)) }) {
             MarqueeText(text: player.current?.artistLine ?? "", font: font)
                 .foregroundStyle(.white.opacity(0.7))
@@ -296,7 +313,7 @@ struct NowPlayingView: View {
                     artistButton(font: byline)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                if let song = player.current {
+                if let song = player.current, !song.isEpisode {
                     LikeButton(song: song)
                 }
             }
@@ -321,8 +338,10 @@ struct NowPlayingView: View {
     /// centred in the same third of the width as the control above it.
     private var bottomBar: some View {
         HStack(spacing: 0) {
-            panelButton(.lyrics, systemImage: "quote.bubble", activeImage: "quote.bubble.fill", label: "Lyrics")
-                .frame(maxWidth: .infinity)
+            if player.current?.isEpisode != true {
+                panelButton(.lyrics, systemImage: "quote.bubble", activeImage: "quote.bubble.fill", label: "Lyrics")
+                    .frame(maxWidth: .infinity)
+            }
             AirPlayButton()
                 #if os(macOS)
                 // AppKit's route button draws its symbol as large as its view, so the view is the
@@ -412,7 +431,8 @@ struct LikeButton: View {
 
 /// Previous, play/pause and next, each centred in a third of the width, the same thirds
 /// the bottom bar uses, so the two rows line up. With skip buttons on (Settings), they sit
-/// at either end, smaller, and the row is shared five ways.
+/// at either end, smaller, and the row is shared five ways. An episode has skip buttons in the
+/// place of previous and next, as Podcasts does; what plays after it is in the queue.
 struct TransportControls: View {
     @Environment(AppModel.self) private var app
     @Environment(Player.self) private var player
@@ -422,35 +442,41 @@ struct TransportControls: View {
     @State private var advances = 0
 
     var body: some View {
-        let settings = app.settings
-        let interval = settings.skipInterval
+        let isEpisode = player.current?.isEpisode == true
+        let skips = app.settings.skips(for: player.current)
+        // Full size on their own, smaller at the ends of the row beside previous and next.
+        let skipSize: CGFloat = isEpisode ? 32 : 24
         // In a room somebody else controls, only play and pause are this listener's.
         let offersTransport = player.offersTransport
         HStack(spacing: 0) {
-            if settings.showsSkipButtons {
-                skipButton(interval.backSymbol, label: "Back \(interval.rawValue) Seconds", size: 24, taps: rewinds) {
+            if let interval = skips?.back {
+                skipButton(interval.backSymbol, label: "Back \(interval.rawValue) Seconds", size: skipSize, taps: rewinds) {
                     rewinds += 1
                     player.skip(by: -interval.seconds)
                 }
                 .frame(maxWidth: .infinity)
                 .disabled(player.phase != .ready || !offersTransport)
             }
-            skipButton("backward.fill", label: "Previous", taps: backs) {
-                backs += 1
-                player.previous()
+            if !isEpisode {
+                skipButton("backward.fill", label: "Previous", taps: backs) {
+                    backs += 1
+                    player.previous()
+                }
+                .frame(maxWidth: .infinity)
+                .disabled(!offersTransport)
             }
-            .frame(maxWidth: .infinity)
-            .disabled(!offersTransport)
             PlayPauseButton(size: 44)
                 .frame(maxWidth: .infinity)
-            skipButton("forward.fill", label: "Next", taps: forwards) {
-                forwards += 1
-                player.next()
+            if !isEpisode {
+                skipButton("forward.fill", label: "Next", taps: forwards) {
+                    forwards += 1
+                    player.next()
+                }
+                .frame(maxWidth: .infinity)
+                .disabled(!offersTransport)
             }
-            .frame(maxWidth: .infinity)
-            .disabled(!offersTransport)
-            if settings.showsSkipButtons {
-                skipButton(interval.forwardSymbol, label: "Ahead \(interval.rawValue) Seconds", size: 24, taps: advances) {
+            if let interval = skips?.ahead {
+                skipButton(interval.forwardSymbol, label: "Ahead \(interval.rawValue) Seconds", size: skipSize, taps: advances) {
                     advances += 1
                     player.skip(by: interval.seconds)
                 }

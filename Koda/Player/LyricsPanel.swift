@@ -14,7 +14,7 @@ struct LyricsPanel: View {
             case .loading:
                 LyricsLoading()
             case .failed, .loaded(nil):
-                ContentUnavailableView("No Lyrics", systemImage: "quote.bubble", description: Text("Lyrics for this song aren't available."))
+                ContentUnavailableView("No Lyrics", systemImage: "quote.bubble", description: Text(player.current?.isEpisode == true ? "Podcasts don't have lyrics." : "Lyrics for this song aren't available."))
                     .foregroundStyle(Color.primary)
             case .loaded(.plain(let text)?):
                 ScrollView {

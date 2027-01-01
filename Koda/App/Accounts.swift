@@ -161,7 +161,10 @@ extension AppModel {
                 async let albums = music.libraryAlbums()
                 async let playlists = music.libraryPlaylists()
                 async let artists = music.libraryArtists()
-                let account = try await AccountLibrary(liked: liked, albums: albums, playlists: playlists, artists: artists)
+                // On their own: a podcasts page that can't be read holds up nothing else.
+                async let podcasts = try? music.libraryPodcasts()
+                var account = try await AccountLibrary(liked: liked, albums: albums, playlists: playlists, artists: artists)
+                account.podcasts = await podcasts
                 let info = try? await music.accountInfo()
                 // Switched away (or away and back) while it read: these pages may not all be this account's.
                 guard !Task.isCancelled, roster.activeID == id else { return }
@@ -254,6 +257,9 @@ extension AppModel {
                 try await music.setLiked(videoId: song.id, liked: on)
             case .playlist(let playlist, let on):
                 try await music.setSaved(playlistId: playlist.id, saved: on)
+            case .podcast(let podcast, let on):
+                // Following a show is saving the playlist under it.
+                try await music.setSaved(playlistId: podcast.playlistId, saved: on)
             case .artist(let artist, let on):
                 try await music.setSubscribed(channelId: artist.id, subscribed: on)
             case .album(let album, let on):

@@ -106,6 +106,16 @@ struct QueuePanel: View {
                 Button("Remove from Queue", systemImage: "minus.circle", role: .destructive) { remove(item) }
             }
         }
+        if item.song.isEpisode {
+            if let show = item.song.show {
+                Button("Go to Podcast", systemImage: "mic") { model.open(.podcast(show)) }
+            }
+        } else {
+            songItems(for: item)
+        }
+    }
+
+    private func songItems(for item: QueueItem) -> some View {
         Section {
             let liked = library.isLiked(item.song)
             Button(liked ? "Remove from Liked" : "Like", systemImage: liked ? "heart.slash" : "heart") { library.toggleLike(item.song) }

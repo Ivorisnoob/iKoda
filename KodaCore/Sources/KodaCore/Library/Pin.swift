@@ -28,6 +28,8 @@ public enum Pin: Codable, Hashable, Sendable, Identifiable {
         case .album(let album): self = .album(album)
         case .artist(let artist): self = .artist(artist)
         case .playlist(let playlist): self = .playlist(playlist)
+        // Followed podcasts have a page of their own in Library.
+        case .podcast: return nil
         }
     }
 
